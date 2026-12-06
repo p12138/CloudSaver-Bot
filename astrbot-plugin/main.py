@@ -327,13 +327,15 @@ class CloudSaverWatchPlugin(Star):
             yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
             return
 
-        # 只留跟最佳候选同一档位的，差 60 分以上基本是蹭片名的短剧
+        # 只留跟最佳候选同一档位的候选
         score_title = self._mods["score_title"]
         best_score = score_title(ranked[0].title or "", cores, year) or 0
         same_tier = [
             item for item in ranked
-            if (score_title(item.title or "", cores, year) or 0) >= best_score - 60
+            if (score_title(item.title or "", cores, year) or 0) >= best_score - 70
         ][:60]
+        matched = len(same_tier)
+        filtered = total_found - matched
 
         # 探测真实体积，顺手把已失效的链接挑出去
         pairs = await self._probe_shares(qas, same_tier)
@@ -341,7 +343,6 @@ class CloudSaverWatchPlugin(Star):
         total_alive = sum(pair[1].alive is True for pair in pairs)
         total_dead = sum(pair[1].alive is False for pair in pairs)
         unknown = len(pairs) - total_alive - total_dead
-        unprobed = total_found - len(pairs)
         chosen = alive or pairs
         entries = []
         for item, info in chosen:
@@ -396,15 +397,15 @@ class CloudSaverWatchPlugin(Star):
             "total_alive": total_alive,
             "total_dead": total_dead,
             "unknown": unknown,
-            "unprobed": unprobed,
+            "matched": matched,
+            "filtered": filtered,
             "probed": len(pairs),
             "created": time.time(),
         }
         grid = None
         try:
             grid = await self._render_page(
-                entries, 0, poster, info, total_found, total_alive, total_dead,
-                unknown, unprobed,
+                entries, 0, poster, info, total_found, matched, total_alive, total_dead,
             )
         except Exception:
             logger.exception("海报墙渲染失败，退回文字列表")
@@ -412,14 +413,14 @@ class CloudSaverWatchPlugin(Star):
         if grid:
             yield event.image_result(grid)
             first_line = self._stats_line(
-                0, pages, total_found, total_alive, total_dead, unknown, unprobed
+                0, pages, total_found, matched, total_alive, total_dead, unknown, filtered
             )
             turn_page = '，回"下一页"翻页' if pages > 1 else ""
             yield event.plain_result(first_line + f'\n回复序号保存{turn_page}，/取消 退出。')
             return
 
         yield event.plain_result(self._page_fallback(
-            entries, 0, pages, total_found, total_alive, total_dead, unknown, unprobed
+            entries, 0, pages, total_found, matched, total_alive, total_dead, unknown, filtered
         ))
 
     def _cards_for_page(self, entries, page: int):
@@ -439,46 +440,39 @@ class CloudSaverWatchPlugin(Star):
 
     async def _render_page(
         self, entries, page: int, poster, header: str, total_found: int,
-        total_alive: int, total_dead: int, unknown: int, unprobed: int,
+        matched: int, total_alive: int, total_dead: int,
     ):
         cards = self._cards_for_page(entries, page)
         pages = self._mods["total_pages"](len(entries))
         subheader = f"第 {page + 1}/{pages} 页" if pages > 1 else ""
-        stats_note = f"共 {total_found} 条 · 有效 {total_alive} · 失效 {total_dead}"
-        if unprobed:
-            stats_note += f" · 未检 {unprobed}"
+        stats_note = f"共 {total_found} · 匹配 {matched} · 有效 {total_alive} · 失效 {total_dead}"
         note = stats_note + "\n" + self._mods["note_for"](page + 1, pages)
         return await asyncio.to_thread(
             self._mods["render_sheet"], cards, poster, header, subheader,
             note,
         )
 
-    def _stats_line(self, page: int, pages: int, total_found: int, total_alive: int,
-                    total_dead: int, unknown: int, unprobed: int) -> str:
+    def _stats_line(self, page: int, pages: int, total_found: int, matched: int,
+                    total_alive: int, total_dead: int, unknown: int, filtered: int) -> str:
+        tail = f"（其余 {filtered} 条与本片无关，已跳过）" if filtered else ""
         if total_alive == 0 and total_dead == 0 and unknown > 0:
-            return f"共 {total_found} 条资源：有效性未确认（探测超时），可逐条尝试。第 {page + 1}/{pages} 页。"
-        if total_alive == 0 and unknown == 0 and unprobed == 0:
-            line = f"共 {total_found} 条资源：失效 {total_dead} 条，全部已失效。第 {page + 1}/{pages} 页"
+            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：有效性未确认（探测超时），可逐条尝试"
+        elif total_alive == 0 and unknown == 0:
+            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：失效 {total_dead} 条，全部已失效"
         else:
-            line = f"共 {total_found} 条资源：有效 {total_alive} 条、失效 {total_dead} 条"
-            if unprobed:
-                line += f"、未检测 {unprobed} 条"
-            line += f"。第 {page + 1}/{pages} 页"
-        if unknown:
-            line += f"，另有 {unknown} 条超时未确认"
-        return line + "。"
+            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：有效 {total_alive} 条、失效 {total_dead} 条"
+            if unknown:
+                body += f"、超时未确认 {unknown} 条"
+        return f"{body}{tail}。第 {page + 1}/{pages} 页。"
 
-    def _page_fallback(self, entries, page: int, pages: int, total_found: int, total_alive: int,
-                       total_dead: int, unknown: int, unprobed: int) -> str:
+    def _page_fallback(self, entries, page: int, pages: int, total_found: int, matched: int,
+                       total_alive: int, total_dead: int, unknown: int, filtered: int) -> str:
         current = self._mods["page_entries"](entries, page)
-        lines = [self._stats_line(page, pages, total_found, total_alive, total_dead, unknown, unprobed)]
+        lines = [self._stats_line(page, pages, total_found, matched, total_alive, total_dead, unknown, filtered)]
         for index, entry in enumerate(current, 1):
             lines.append(f"{index}. {entry['title']}  |  {'/'.join(entry['tags'])}  |  {entry['meta']}")
-        lines.append(self._mods["note_for"](page + 1, pages))
-        if pages > 1:
-            lines.append('回"下一页"翻页，/取消 退出。')
-        else:
-            lines.append("/取消 退出。")
+        hint = '，回"下一页"翻页' if pages > 1 else ""
+        lines.append(f"回复序号保存{hint}，/取消 退出。")
         return "\n".join(lines)
 
     async def _probe_shares(self, qas, items):
@@ -584,22 +578,21 @@ class CloudSaverWatchPlugin(Star):
         try:
             image = await self._render_page(
                 state["entries"], target, state["poster"], state["info"],
-                state["total_found"], state["total_alive"], state["total_dead"],
-                state["unknown"], state["unprobed"],
+                state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
             )
             if image:
                 yield event.image_result(image)
                 yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
             else:
                 yield event.plain_result(self._page_fallback(
-                    state["entries"], target, pages, state["total_found"], state["total_alive"],
-                    state["total_dead"], state["unknown"], state["unprobed"],
+                    state["entries"], target, pages, state["total_found"], state["matched"],
+                    state["total_alive"], state["total_dead"], state["unknown"], state["filtered"],
                 ))
         except Exception:
             logger.exception("翻页卡片渲染失败，退回文字列表")
             yield event.plain_result(self._page_fallback(
-                state["entries"], target, pages, state["total_found"], state["total_alive"],
-                state["total_dead"], state["unknown"], state["unprobed"],
+                state["entries"], target, pages, state["total_found"], state["matched"],
+                state["total_alive"], state["total_dead"], state["unknown"], state["filtered"],
             ))
         event.stop_event()
 

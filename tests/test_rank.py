@@ -60,6 +60,33 @@ class RankTests(unittest.TestCase):
         ranked = rank_items(items, ["繁花"], "2023")
         self.assertEqual(len(ranked), 1)
 
+    def test_sequels_are_demoted(self):
+        base = score_title("流浪地球", ["流浪地球"], "2019")
+        self.assertGreater(base, score_title("流浪地球2", ["流浪地球"], "2019"))
+        self.assertGreater(base, score_title("流浪地球2 (2023) 4K HDR", ["流浪地球"], "2019"))
+
+    def test_derivatives_are_demoted(self):
+        self.assertLess(
+            score_title("流浪地球之大夏战狼（52集）", ["流浪地球"], "2019"),
+            score_title("流浪地球", ["流浪地球"], "2019"),
+        )
+
+    def test_episode_part_one_and_resolution_guards(self):
+        self.assertGreater(score_title("流浪地球4K", ["流浪地球"], "2019"), 100)
+        self.assertGreater(score_title("流浪地球第一部4K", ["流浪地球"], "2019"), 100)
+        self.assertGreaterEqual(score_title("卸下枷锁见繁花（30集）", ["繁花"], "2023"), 0)
+
+    def test_core_prefix_of_another_show_is_penalised(self):
+        base = score_title("繁花", ["繁花"], "2023")
+        self.assertLessEqual(score_title("繁花将逝", ["繁花"], "2023"), base - 60)
+        self.assertLess(score_title("繁花灼心（80集）", ["繁花"], "2023"), base)
+
+    def test_benign_tail_is_not_penalised(self):
+        base = score_title("繁花", ["繁花"], "2023")
+        self.assertGreaterEqual(score_title("繁花 剧版", ["繁花"], "2023"), base)
+        self.assertGreaterEqual(score_title("三体 第一季", ["三体"], "2023"), 100)
+        self.assertGreaterEqual(score_title("三体真人版", ["三体"], "2023"), 100)
+
 
 if __name__ == "__main__":
     unittest.main()

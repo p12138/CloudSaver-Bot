@@ -36,7 +36,23 @@ QUALITY_WORDS = (
     "webdl",
 )
 
+# 片名后面紧跟这些词，仍属同一部片子的不同版本/画质说法
+BENIGN_TAIL = (
+    "剧版", "电视剧", "真人版", "动画版", "臻彩", "高码", "蓝光", "原盘",
+    "杜比", "国语", "粤语", "沪语", "双语", "中字", "内封", "内嵌", "系列",
+    "全集", "完结", "特别版", "导演", "加长", "重制", "修复", "珍藏", "收藏",
+    "高清", "超清", "无水印", "未删减", "无删减", "两", "全", "第", "共", "更新",
+    "remux", "web", "hdr", "sdr", "imax",
+)
+
 _YEAR = re.compile(r"(?:19|20)\d{2}")
+_EPISODE = re.compile(r"^\d{1,4}(?:集|话|期|回)")
+_PART_ONE = re.compile(r"^第?[一1](?:部|季|集)")
+_RESOLUTION = re.compile(r"^(?:(?:2160|1080|720|480)p|[248]k|\d{1,3}帧)")
+_SEQUEL = re.compile(
+    r"^(?:\d{1,2}[部季集]|\d|第[一二三四五六七八九\d]{1,2}[部季集]"
+    r"|[二三四五六七八九][部季集]|(?:ii|iii|iv)\b)"
+)
 
 
 def norm_text(text: str) -> str:
@@ -58,6 +74,28 @@ def score_title(title: str, cores: list[str], year: str | None = None) -> int | 
             continue
         score = 0
         starts_with_core = t.startswith(c)
+        pos = t.find(c)
+        tail = t[pos + len(c):]
+        guarded = (
+            _YEAR.match(tail)
+            or _EPISODE.match(tail)
+            or _PART_ONE.match(tail)
+            or _RESOLUTION.match(tail)
+        )
+        penalised = False
+        if not guarded and _SEQUEL.match(tail):
+            score -= 90
+            penalised = True
+        elif re.match(r"^(?:之|外传|前传|后传|番外)", tail):
+            score -= 70
+            penalised = True
+        if (
+            not penalised
+            and tail
+            and "\u4e00" <= tail[0] <= "\u9fff"
+            and not tail.startswith(BENIGN_TAIL)
+        ):
+            score -= 60
         if starts_with_core:
             score += 100
         elif t.find(c) <= 8:
