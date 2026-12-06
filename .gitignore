@@ -14,3 +14,6 @@ data/
 logs/
 config.json
 .crontab.new
+
+# WorkBuddy 项目数据，不入库
+.workbuddy/
