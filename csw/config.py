@@ -74,6 +74,8 @@ class ManageConfig:
     scan_workers: int = 8
     delete_workers: int = 4
     state_ttl_seconds: int = 600
+    max_ops_per_run: int = 50
+    ops_preview_ttl: int = 300
 
 
 @dataclass
@@ -147,6 +149,8 @@ class AppConfig:
                 scan_workers=max(1, int(manage_raw.get("scan_workers") or 8)),
                 delete_workers=max(1, int(manage_raw.get("delete_workers") or 4)),
                 state_ttl_seconds=max(1, int(manage_raw.get("state_ttl_seconds") or 600)),
+                max_ops_per_run=max(1, int(manage_raw.get("max_ops_per_run") or 50)),
+                ops_preview_ttl=max(1, int(manage_raw.get("ops_preview_ttl") or 300)),
             ),
             source_path=str(raw_path),
         )

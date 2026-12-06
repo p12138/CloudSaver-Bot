@@ -1,0 +1,177 @@
+"""Synchronous client for Quark Drive's PC endpoints."""
+
+from __future__ import annotations
+
+import posixpath
+import time
+from dataclasses import dataclass
+
+import requests
+
+BASE = "https://drive-pc.quark.cn/1/clouddrive"
+BASE_PARAMS = {"pr": "ucpro", "fr": "pc", "uc_param_str": ""}
+_PAGE_SIZE = 50
+
+
+class DriveError(RuntimeError):
+    def __init__(self, message: str, code: int = 0):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class DriveItem:
+    fid: str
+    name: str
+    is_dir: bool
+    size: int
+    path: str = ""
+
+
+class QuarkDrive:
+    def __init__(self, cookie: str, timeout: int = 25):
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update({
+            "Cookie": cookie,
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Referer": "https://pan.quark.cn/",
+            "Content-Type": "application/json",
+        })
+
+    def _request(self, method: str, endpoint: str, *, params=None, json=None):
+        merged_params = dict(BASE_PARAMS)
+        if params:
+            merged_params.update(params)
+        try:
+            response = self.session.request(
+                method, f"{BASE}{endpoint}", params=merged_params,
+                json=json, timeout=self.timeout,
+            )
+            try:
+                payload = response.json()
+            except ValueError:
+                raise DriveError(
+                    f"夸克网盘返回了非 JSON 响应（HTTP {response.status_code}），登录可能已失效"
+                )
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise DriveError(f"夸克网盘请求失败：{exc}") from exc
+        except TypeError as exc:
+            raise DriveError("夸克网盘返回了无效响应") from exc
+        code = int(payload.get("code") or 0)
+        if code != 0 or payload.get("status") != 200:
+            message = str(payload.get("message") or "夸克网盘操作失败")
+            raise DriveError(message, code=code)
+        return payload.get("data") or {}
+
+    @staticmethod
+    def _item(raw: dict) -> DriveItem:
+        return DriveItem(
+            fid=str(raw.get("fid") or ""),
+            name=str(raw.get("file_name") or ""),
+            is_dir=int(raw.get("dir") or 0) == 1,
+            size=int(raw.get("size") or 0),
+        )
+
+    def list_dir(self, pdir_fid: str = "0") -> list[DriveItem]:
+        items: list[DriveItem] = []
+        page = 1
+        while True:
+            data = self._request("GET", "/file/sort", params={
+                "pdir_fid": str(pdir_fid), "_page": page, "_size": _PAGE_SIZE,
+                "_fetch_total": 1, "_sort": "file_type:asc,file_name:asc",
+            })
+            rows = data.get("list") or []
+            items.extend(self._item(row) for row in rows)
+            metadata = data.get("metadata") or {}
+            total = metadata.get("_total")
+            has_more = metadata.get("_has_more")
+            if has_more is False:
+                break
+            if total is not None:
+                if page * _PAGE_SIZE >= int(total):
+                    break
+            elif len(rows) < _PAGE_SIZE:
+                break
+            if not rows:
+                break
+            page += 1
+        return items
+
+    @staticmethod
+    def _parts(path: str) -> list[str]:
+        normalized = posixpath.normpath("/" + (path or "").lstrip("/"))
+        if normalized == "/":
+            return []
+        return [part for part in normalized.split("/") if part]
+
+    def resolve_path(self, path: str) -> str:
+        parts = self._parts(path)
+        fid = "0"
+        for part in parts:
+            child = next((item for item in self.list_dir(fid) if item.name == part), None)
+            if child is None:
+                raise DriveError(f"找不到夸克网盘路径：{path}")
+            fid = child.fid
+            if part != parts[-1] and not child.is_dir:
+                raise DriveError(f"路径中间项不是目录：{part}")
+        return fid
+
+    def stat(self, path: str) -> DriveItem:
+        parts = self._parts(path)
+        if not parts:
+            return DriveItem(fid="0", name="/", is_dir=True, size=0, path="/")
+        parent_fid = self.resolve_path("/" + "/".join(parts[:-1])) if len(parts) > 1 else "0"
+        target = next((item for item in self.list_dir(parent_fid) if item.name == parts[-1]), None)
+        if target is None:
+            raise DriveError(f"找不到夸克网盘路径：{path}")
+        return DriveItem(target.fid, target.name, target.is_dir, target.size, "/" + "/".join(parts))
+
+    def mkdir(self, pdir_fid: str, name: str) -> str:
+        data = self._request("POST", "/file", json={
+            "pdir_fid": str(pdir_fid), "file_name": name,
+            "dir_path": "", "dir_init_lock": False,
+        })
+        fid = data.get("fid")
+        if not fid:
+            raise DriveError("创建目录成功，但响应中缺少 fid")
+        return str(fid)
+
+    def rename(self, fid: str, name: str) -> None:
+        self._request("POST", "/file/rename", json={"fid": str(fid), "file_name": name})
+
+    def move(self, fids: list[str], to_pdir_fid: str) -> str:
+        return self._transfer("/file/move", 1, fids, to_pdir_fid)
+
+    def copy(self, fids: list[str], to_pdir_fid: str) -> str:
+        return self._transfer("/file/copy", 2, fids, to_pdir_fid)
+
+    def _transfer(self, endpoint: str, action_type: int, fids: list[str], to_pdir_fid: str) -> str:
+        # current_dir_fid must not be sent: Quark rejects it together with filelist.
+        data = self._request("POST", endpoint, json={
+            "action_type": action_type,
+            "filelist": [str(fid) for fid in fids],
+            "to_pdir_fid": str(to_pdir_fid),
+            "exclude_fids": [],
+        })
+        task_id = data.get("task_id")
+        if not task_id:
+            raise DriveError("操作已提交，但响应中缺少 task_id")
+        return str(task_id)
+
+    def wait_task(self, task_id: str, timeout: float = 120.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while True:
+            data = self._request("GET", "/task", params={"task_id": str(task_id), "retry_index": 0})
+            status = int(data.get("status") or 0)
+            if status == 2:
+                return True
+            if status in (3, 4, -1):
+                raise DriveError(str(data.get("message") or f"夸克任务失败，状态 {status}"))
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))

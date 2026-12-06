@@ -34,6 +34,8 @@
     "max_files_per_run": 3000,
     "scan_workers": 8,
     "delete_workers": 4,
-    "state_ttl_seconds": 600
+    "state_ttl_seconds": 600,
+    "max_ops_per_run": 50,
+    "ops_preview_ttl": 300
   }
 }

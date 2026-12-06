@@ -25,6 +25,9 @@ class CloudSaverWatchPlugin(Star):
         self._pending: dict[str, dict] = {}
         self._clean: dict[str, dict] = {}
         self._clean_tasks: dict[str, asyncio.Task] = {}
+        self._dirs: dict[str, dict] = {}
+        self._ops: dict[str, dict] = {}
+        self._op_tasks: dict[str, asyncio.Task] = {}
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
@@ -43,6 +46,8 @@ class CloudSaverWatchPlugin(Star):
             dedupe = importlib.import_module("csw.dedupe")
             netdisk = importlib.import_module("csw.netdisk")
             clean = importlib.import_module("csw.clean")
+            drive = importlib.import_module("csw.quark_drive")
+            ops = importlib.import_module("csw.ops")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -75,6 +80,14 @@ class CloudSaverWatchPlugin(Star):
                 "top_dirs": clean.top_dirs,
                 "is_within": clean.is_within,
                 "norm_path": clean.norm_path,
+                "QuarkDrive": drive.QuarkDrive,
+                "DriveError": drive.DriveError,
+                "DriveItem": drive.DriveItem,
+                "parse_move": ops.parse_move,
+                "parse_rename": ops.parse_rename,
+                "is_index": ops.is_index,
+                "pick_indices": ops.pick_indices,
+                "fmt_size": ops.fmt_size,
                 "parse_page_command": paging.parse_page_command,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
@@ -635,6 +648,368 @@ class CloudSaverWatchPlugin(Star):
         except Exception as exc:
             logger.warning("网盘管理日志写入失败: %s", exc)
 
+    async def _drive_client(self, cfg):
+        qas = self._mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
+        cookie = await asyncio.to_thread(qas.quark_cookie)
+        if not cookie:
+            raise self._mods["DriveError"]("qas 里没有夸克 cookie，请先在 qas 重新登录。")
+        return self._mods["QuarkDrive"](cookie)
+
+    def _drive_error_text(self, exc):
+        if "qas 里没有夸克 cookie" in str(exc):
+            return "qas 里没有夸克 cookie，请先在 qas 重新登录。"
+        if getattr(exc, "code", 0) == 31001 or "登录" in str(exc):
+            return "夸克登录已失效，请在 qas 重新登录后再试。"
+        return str(exc)
+
+    def _allowed_drive_path(self, path: str, roots: list[str]) -> bool:
+        norm = self._mods["norm_path"]
+        within = self._mods["is_within"]
+        return any(within(root, norm(path)) for root in roots)
+
+    @filter.command("目录")
+    async def drive_directory(self, event: AstrMessageEvent):
+        cfg = self._config()
+        text = (event.message_str or "").strip()
+        arg = text[len("/目录"):].strip()
+        path = self._mods["norm_path"](arg) if arg else cfg.manage.roots[0]
+        if not self._allowed_drive_path(path, cfg.manage.roots):
+            yield event.plain_result("只能浏览这些目录：" + "、".join(cfg.manage.roots))
+            return
+        try:
+            drive = await self._drive_client(cfg)
+            stat = await asyncio.to_thread(drive.stat, path)
+            if not stat.is_dir:
+                yield event.plain_result(f"{path} 是文件，不是目录。发「目录 {path.rsplit('/', 1)[0] or '/'}」看它上一级。")
+                return
+            fid, items = await asyncio.to_thread(self._list_drive_dir, drive, path)
+        except Exception as exc:
+            if "找不到夸克网盘路径" in str(exc):
+                yield event.plain_result(f"没找到这个目录：{path}")
+                return
+            yield event.plain_result(self._drive_error_text(exc))
+            return
+        umo = event.unified_msg_origin
+        self._dirs[umo] = {"path": path, "fid": fid, "items": items, "at": time.time()}
+        if not items:
+            yield event.plain_result("这个目录是空的。")
+            return
+        shown = items[:30]
+        lines = [f"{path}（共 {len(items)} 项，显示前 {len(shown)}）"]
+        lines.extend(f"{index:2d} {'/' if item.is_dir else ' '} {item.name}" for index, item in enumerate(shown, 1))
+        lines.append("发「移动 1,3 到 个人影视」「重命名 1 新名字」；目录加 / 前缀")
+        if len(items) > 30:
+            lines.append(f"（还有 {len(items) - 30} 项，发「目录 /子目录名」缩小范围）")
+        yield event.plain_result("\n".join(lines))
+
+    def _list_drive_dir(self, drive, path):
+        fid = drive.resolve_path(path)
+        raw = drive.list_dir(fid)
+        items = [self._mods["DriveItem"](it.fid, it.name, it.is_dir, it.size,
+                                           self._mods["norm_path"](path + "/" + it.name)) for it in raw]
+        items.sort(key=lambda it: (not it.is_dir, it.name.casefold()))
+        return fid, items
+
+    @filter.command("移动")
+    async def drive_move(self, event: AstrMessageEvent):
+        async for result in self._prepare_op(event, "move"):
+            yield result
+
+    @filter.command("复制")
+    async def drive_copy(self, event: AstrMessageEvent):
+        async for result in self._prepare_op(event, "copy"):
+            yield result
+
+    def _find_drive_matches(self, drive, roots, query, dirs_only=False, exact=False, stop_at_first: bool = False):
+        matches, frontier, visited = [], [], 0
+        for root in roots:
+            root_fid = drive.resolve_path(root)
+            frontier.append((root, root_fid, 0))
+        while frontier and visited < 200:
+            next_frontier, layer_found = [], False
+            for path, fid, depth in frontier:
+                if visited >= 200:
+                    break
+                visited += 1
+                for item in drive.list_dir(fid):
+                    item_path = self._mods["norm_path"](path + "/" + item.name)
+                    enriched = self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size, item_path)
+                    left, right = item.name.strip(), query.strip()
+                    name_matches = left == right if exact else (left == right or right.casefold() in left.casefold())
+                    if (not dirs_only or item.is_dir) and name_matches:
+                        matches.append(enriched)
+                        layer_found = True
+                    if item.is_dir and depth < 2 and visited + len(next_frontier) < 200:
+                        next_frontier.append((item_path, item.fid, depth + 1))
+            if stop_at_first and layer_found:
+                break
+            frontier = next_frontier
+        return matches
+
+    async def _prepare_op(self, event, kind: str):
+        cfg = self._config()
+        umo = event.unified_msg_origin
+        text = (event.message_str or "").strip()
+        parsed = self._mods["parse_move"](text)
+        if not parsed:
+            yield event.plain_result(f"用法：{kind == 'move' and '移动' or '复制'} 1,3 到 目标目录")
+            return
+        source_specs, target_spec = parsed
+        directory = self._dirs.get(umo)
+        if any(self._mods["is_index"](spec) for spec in source_specs) and not directory:
+            yield event.plain_result("先发「目录」看一下有哪些文件。")
+            return
+        try:
+            drive = await self._drive_client(cfg)
+            sources = []
+            for spec in source_specs:
+                if spec == "*" or spec.casefold() == "全部" or (spec.startswith("*.") and len(spec) > 2):
+                    if not directory:
+                        raise ValueError("先发「目录」看一下有哪些文件。")
+                    view_files = [it for it in directory["items"] if not it.is_dir]
+                    if spec == "*" or spec.casefold() == "全部":
+                        selected = view_files
+                    else:
+                        extension = spec[1:].casefold()
+                        selected = [it for it in view_files if Path(it.name).suffix.casefold() == extension]
+                    if not selected:
+                        raise ValueError(f"当前目录没有匹配 {spec} 的文件。")
+                    sources.extend(selected)
+                elif self._mods["is_index"](spec):
+                    picked = self._mods["pick_indices"](directory["items"], spec)
+                    if not picked:
+                        raise ValueError(f"序号无效：{spec}")
+                    sources.extend(picked)
+                elif spec.startswith("/"):
+                    item = await asyncio.to_thread(drive.stat, spec)
+                    sources.append(self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size,
+                                                            self._mods["norm_path"](spec)))
+                else:
+                    in_view = [it for it in (directory or {}).get("items", [])
+                               if it.name.strip() == spec.strip() or spec.strip().casefold() in it.name.strip().casefold()]
+                    found = in_view or await asyncio.to_thread(
+                        self._find_drive_matches, drive, cfg.manage.roots, spec, False
+                    )
+                    if len(found) > 1:
+                        raise ValueError("找到多个匹配项，请改用序号或完整路径：" + "、".join(it.path for it in found[:10]))
+                    if not found:
+                        raise ValueError(f"没找到源项目 {spec}")
+                    sources.extend(found)
+            target = await self._resolve_op_target(drive, cfg.manage.roots, directory, target_spec)
+            if not target.is_dir:
+                raise ValueError("目标必须是目录。")
+            if len(sources) > cfg.manage.max_ops_per_run:
+                sources = sources[:cfg.manage.max_ops_per_run]
+                clipped = True
+            else:
+                clipped = False
+            for source in sources:
+                if not self._allowed_drive_path(source.path, cfg.manage.roots):
+                    raise ValueError(f"源路径不在允许范围内：{source.path}")
+                if source.path in cfg.manage.roots:
+                    raise ValueError("不能操作白名单根目录本身。")
+                if not self._allowed_drive_path(target.path, cfg.manage.roots):
+                    raise ValueError(f"目标路径不在允许范围内：{target.path}")
+                if target.path == source.path or self._mods["is_within"](source.path, target.path) and target.path != source.path:
+                    raise ValueError("不能把项目移动或复制到自身或其子目录。")
+            sizes = [int(it.size or 0) for it in sources]
+            self._ops[umo] = {"kind": kind, "fids": [it.fid for it in sources],
+                              "names": [it.path for it in sources], "target_fid": target.fid,
+                              "target_path": target.path, "sizes": sizes, "at": time.time()}
+            total_size = sum(size for source, size in zip(sources, sizes) if not source.is_dir and size > 0)
+            size_text = f"、共 {self._mods['fmt_size'](total_size)} " if total_size else ""
+            lines = [f"将{'移动' if kind == 'move' else '复制'} {len(sources)} 项{size_text}到 {target.path}："]
+            lines.extend(
+                f" {i}. {source.path}" + (f"（{self._mods['fmt_size'](size)}）" if size > 0 else "")
+                for i, (source, size) in enumerate(zip(sources, sizes), 1)
+            )
+            if kind == "copy" and total_size:
+                lines.append(f"复制会额外占用 {self._mods['fmt_size'](total_size)} 空间。")
+            lines.append("回「确认操作」执行，/取消操作 放弃（5 分钟内有效）。")
+            if clipped:
+                lines.insert(-1, f"（超过单次上限 {cfg.manage.max_ops_per_run}，已截断）")
+            yield event.plain_result("\n".join(lines))
+        except Exception as exc:
+            yield event.plain_result(self._drive_error_text(exc))
+
+    async def _resolve_op_target(self, drive, roots, directory, spec):
+        if self._mods["is_index"](spec):
+            if not directory:
+                raise ValueError("先发「目录」看一下有哪些文件。")
+            selected = self._mods["pick_indices"](directory["items"], spec)
+            if len(selected) != 1 or not selected[0].is_dir:
+                raise ValueError("目标序号必须对应一个目录。")
+            return selected[0]
+        if spec.startswith("/"):
+            item = await asyncio.to_thread(drive.stat, spec)
+            return self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size,
+                                            self._mods["norm_path"](spec))
+        current = [it for it in (directory or {}).get("items", [])
+                   if it.is_dir and it.name.strip() == spec.strip()]
+        found = current or await asyncio.to_thread(self._find_drive_matches, drive, roots, spec, True, True, True)
+        if len(found) > 1:
+            raise ValueError("找到多个目标目录，请用完整路径：" + "、".join(it.path for it in found[:10]))
+        if not found:
+            raise ValueError(f"没找到目标目录 {spec}，可用「目录 父路径」先看一眼")
+        return found[0]
+
+    @filter.command("重命名")
+    async def drive_rename(self, event: AstrMessageEvent):
+        cfg = self._config()
+        umo = event.unified_msg_origin
+        parsed = self._mods["parse_rename"]((event.message_str or "").strip())
+        if not parsed:
+            yield event.plain_result("用法：重命名 序号 新名字")
+            return
+        spec, new_name = parsed
+        directory = self._dirs.get(umo)
+        try:
+            drive = await self._drive_client(cfg)
+            if self._mods["is_index"](spec):
+                if not directory:
+                    raise ValueError("先发「目录」看一下有哪些文件。")
+                picked = self._mods["pick_indices"](directory["items"], spec)
+                if len(picked) != 1:
+                    raise ValueError("重命名一次只能指定一个序号。")
+                item = picked[0]
+            elif spec.startswith("/"):
+                item = await asyncio.to_thread(drive.stat, spec)
+                item = self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size,
+                                               self._mods["norm_path"](spec))
+            else:
+                matches = [it for it in (directory or {}).get("items", [])
+                           if it.name == spec or spec.casefold() in it.name.casefold()]
+                matches = matches or await asyncio.to_thread(
+                    self._find_drive_matches, drive, cfg.manage.roots, spec, False
+                )
+                if len(matches) > 1:
+                    raise ValueError("找到多个匹配项，请使用序号或完整路径：" + "、".join(it.path for it in matches[:10]))
+                if not matches:
+                    raise ValueError(f"没找到源项目 {spec}")
+                item = matches[0]
+            if not new_name or "/" in new_name or len(new_name) > 100:
+                raise ValueError("新名字必须非空、不含 / 且不超过 100 字。")
+            parent_path = item.path.rsplit("/", 1)[0] or "/"
+            parent_fid = await asyncio.to_thread(drive.resolve_path, parent_path)
+            siblings = await asyncio.to_thread(drive.list_dir, parent_fid)
+            if any(sibling.name.strip() == new_name.strip() and sibling.fid != item.fid for sibling in siblings):
+                raise ValueError("同目录已存在这个名字。")
+            if not self._allowed_drive_path(item.path, cfg.manage.roots):
+                raise ValueError("源路径不在允许范围内。")
+            if item.path in cfg.manage.roots:
+                raise ValueError("不能操作白名单根目录本身。")
+            self._ops[umo] = {"kind": "rename", "fids": [item.fid], "names": [item.path],
+                              "new_name": new_name, "sizes": [item.size], "at": time.time()}
+            yield event.plain_result(f"将把 {item.path} 重命名为 {new_name}。回「确认操作」执行，/取消操作 放弃（5 分钟内有效）。")
+        except Exception as exc:
+            yield event.plain_result(self._drive_error_text(exc))
+
+    @filter.command("确认操作")
+    async def drive_confirm(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        running = self._op_tasks.get(umo)
+        if running and not running.done():
+            yield event.plain_result("上一个操作还在跑。")
+            return
+        op = self._ops.get(umo)
+        cfg = self._config()
+        if not op or time.time() - op["at"] > cfg.manage.ops_preview_ttl:
+            self._ops.pop(umo, None)
+            yield event.plain_result("没有待确认的操作。")
+            return
+        self._op_tasks[umo] = asyncio.create_task(self._run_op(umo))
+        yield event.plain_result(f"开始执行 {len(op['fids'])} 项，完成后推给你。")
+
+    @filter.command("取消操作")
+    async def drive_cancel(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        task = self._op_tasks.get(umo)
+        if task and not task.done():
+            task.cancel()
+        self._op_tasks.pop(umo, None)
+        self._ops.pop(umo, None)
+        yield event.plain_result("已取消。")
+
+    async def _run_op(self, umo: str):
+        op = self._ops.get(umo)
+        if not op:
+            return
+        cfg = self._config()
+        try:
+            drive = await self._drive_client(cfg)
+            kind = op["kind"]
+            if kind in ("move", "copy"):
+                task_id = await asyncio.to_thread(getattr(drive, kind), op["fids"], op["target_fid"])
+                done = await asyncio.to_thread(drive.wait_task, task_id)
+                action = "移动" if kind == "move" else "复制"
+                result = (f"{action}完成：{len(op['fids'])} 项已{'移到' if kind == 'move' else '复制到'} {op['target_path']}。"
+                          if done else f"{action}已提交，可能还在后台处理。")
+                for path in op["names"]:
+                    self._manage_log(ts=int(time.time()), action=kind, root=op["target_path"], path=path,
+                                     ok=done, error="" if done else "task timeout")
+            else:
+                failures = []
+                for fid, old_path in zip(op["fids"], op["names"]):
+                    try:
+                        await asyncio.to_thread(drive.rename, fid, op["new_name"])
+                        self._manage_log(ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
+                                         path=old_path, ok=True, error="")
+                    except Exception as exc:
+                        failures.append(str(exc))
+                        self._manage_log(ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
+                                         path=old_path, ok=False, error=str(exc))
+                success = len(op["fids"]) - len(failures)
+                result = f"重命名完成：成功 {success} 项，失败 {len(failures)} 项"
+                if failures:
+                    result += "\n失败原因：" + "；".join(failures[:3])
+            await self._send_clean(umo, result)
+        except Exception as exc:
+            await self._send_clean(umo, self._drive_error_text(exc))
+        finally:
+            self._ops.pop(umo, None)
+            self._op_tasks.pop(umo, None)
+            self._dirs.pop(umo, None)
+
+    @filter.command("新建")
+    async def drive_mkdir(self, event: AstrMessageEvent):
+        cfg = self._config()
+        umo = event.unified_msg_origin
+        text = (event.message_str or "").strip()
+        name_or_path = re.sub(r"^/?新建\s*", "", text).strip()
+        if not name_or_path:
+            yield event.plain_result("用法：新建 目录名，或新建 /绝对/路径/目录名")
+            return
+        if name_or_path.startswith("/"):
+            full_path = self._mods["norm_path"](name_or_path)
+            parent_path, name = full_path.rsplit("/", 1)
+            parent_path = parent_path or "/"
+        else:
+            directory = self._dirs.get(umo)
+            if not directory:
+                yield event.plain_result("先发「目录」选择要新建目录的父目录。")
+                return
+            parent_path = directory["path"]
+            name = name_or_path
+            full_path = self._mods["norm_path"](parent_path + "/" + name)
+        if not name or "/" in name or len(name) > 100:
+            yield event.plain_result("目录名必须非空、不含 / 且不超过 100 字。")
+            return
+        if not self._allowed_drive_path(parent_path, cfg.manage.roots):
+            yield event.plain_result("只能在这些目录内新建：" + "、".join(cfg.manage.roots))
+            return
+        try:
+            drive = await self._drive_client(cfg)
+            parent_fid = await asyncio.to_thread(drive.resolve_path, parent_path)
+            siblings = await asyncio.to_thread(drive.list_dir, parent_fid)
+            if any(item.name.strip() == name.strip() for item in siblings):
+                yield event.plain_result(f"这个目录下已经有 {name} 了。")
+                return
+            await asyncio.to_thread(drive.mkdir, parent_fid, name)
+            self._dirs.pop(umo, None)
+            yield event.plain_result(f"已新建 {full_path}，发「目录 {full_path}」看看。")
+        except Exception as exc:
+            yield event.plain_result(self._drive_error_text(exc))
+
     @filter.command("清理")
     async def clean_start(self, event: AstrMessageEvent):
         text = (event.message_str or "").strip()
@@ -704,13 +1079,8 @@ class CloudSaverWatchPlugin(Star):
         finally:
             self._clean_tasks.pop(umo, None)
 
-    @staticmethod
-    def _format_bytes(size: int) -> str:
-        if size >= 1024 ** 3:
-            return f"{size / 1024**3:.1f} GB"
-        if size >= 1024 ** 2:
-            return f"{size / 1024**2:.1f} MB"
-        return f"{size / 1024:.1f} KB"
+    def _format_bytes(self, size: int) -> str:
+        return self._mods["fmt_size"](size)
 
     @filter.command("确认清理")
     async def clean_confirm(self, event: AstrMessageEvent):
@@ -799,3 +1169,6 @@ class CloudSaverWatchPlugin(Star):
             task.cancel()
         self._clean_tasks.clear()
         self._clean.clear()
+        for task in self._op_tasks.values():
+            task.cancel()
+        self._op_tasks.clear()
