@@ -5,6 +5,48 @@ from __future__ import annotations
 import re
 import posixpath
 
+VIDEO_EXTS = (".mp4", ".mkv", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".flv", ".rmvb", ".iso")
+ARTIFACT_SUFFIXES = ("-poster", "-fanart", "-thumb", "-banner", "-backdrop", ".poster")
+
+
+def is_episode_name(name: str) -> bool:
+    stem, ext = posixpath.splitext(name or "")
+    return stem.isdigit() and ext.casefold() in VIDEO_EXTS
+
+
+def group_files(items) -> tuple[list[dict], dict]:
+    skipped = {"episodes": [], "orphan": [], "conflict": []}
+    grouped = {}
+    for item in items:
+        if getattr(item, "is_dir", False):
+            continue
+        name = getattr(item, "name", "") or ""
+        if is_episode_name(name):
+            skipped["episodes"].append(name)
+            continue
+        stem = posixpath.splitext(name)[0]
+        lower_stem = stem.casefold()
+        while True:
+            suffix = next((value for value in ARTIFACT_SUFFIXES if stem.casefold().endswith(value.casefold())), None)
+            if suffix is None:
+                break
+            stem = stem[:-len(suffix)]
+        dir_name = stem.strip()
+        if not dir_name or "/" in dir_name or len(dir_name) > 100:
+            skipped["orphan"].append(name)
+            continue
+        grouped.setdefault(dir_name, []).append(item)
+
+    groups = []
+    for dir_name, files in grouped.items():
+        if not any(posixpath.splitext(getattr(item, "name", ""))[1].casefold() in VIDEO_EXTS for item in files):
+            skipped["orphan"].extend(getattr(item, "name", "") for item in files)
+            continue
+        files.sort(key=lambda item: getattr(item, "name", ""))
+        size = sum(int(getattr(item, "size", 0) or 0) for item in files if int(getattr(item, "size", 0) or 0) > 0)
+        groups.append({"dir_name": dir_name, "files": files, "bytes": size})
+    return groups, skipped
+
 
 def match_root(roots: list[str], spec: str) -> str | None:
     """Match a whitelist root by its final directory name."""

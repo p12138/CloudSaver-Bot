@@ -1,6 +1,7 @@
 import unittest
+from types import SimpleNamespace
 
-from csw.ops import fmt_size, is_index, match_root, parse_move, parse_rename, pick_indices
+from csw.ops import fmt_size, group_files, is_episode_name, is_index, match_root, parse_move, parse_rename, pick_indices
 
 
 class OpsTests(unittest.TestCase):
@@ -36,6 +37,26 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(match_root(roots, "影视"), "/来自：分享/影视")
         self.assertEqual(match_root(roots, " 个人影视 "), "/来自：分享/个人影视")
         self.assertIsNone(match_root(roots, "不存在"))
+
+    def test_group_files(self):
+        rows = [
+            SimpleNamespace(name="镖人：风起大漠.mkv", size=100, is_dir=False),
+            SimpleNamespace(name="镖人：风起大漠.nfo", size=20, is_dir=False),
+            SimpleNamespace(name="功夫女足.4K HDR 高码率.mkv", size=200, is_dir=False),
+            SimpleNamespace(name="功夫女足.4K HDR 高码率-poster.jpg", size=10, is_dir=False),
+            SimpleNamespace(name="26.mp4", size=1, is_dir=False),
+            SimpleNamespace(name="27.mp4", size=1, is_dir=False),
+            SimpleNamespace(name="readme.nfo", size=5, is_dir=False),
+            SimpleNamespace(name="ignored.mkv", size=0, is_dir=True),
+        ]
+        groups, skipped = group_files(rows)
+        self.assertEqual([group["dir_name"] for group in groups], ["镖人：风起大漠", "功夫女足.4K HDR 高码率"])
+        self.assertEqual(len(groups[0]["files"]), 2)
+        self.assertEqual(groups[1]["bytes"], 210)
+        self.assertEqual(skipped["episodes"], ["26.mp4", "27.mp4"])
+        self.assertEqual(skipped["orphan"], ["readme.nfo"])
+        self.assertEqual(skipped["conflict"], [])
+        self.assertTrue(is_episode_name("07.MKV"))
 
 
 if __name__ == "__main__":

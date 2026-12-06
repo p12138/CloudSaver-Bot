@@ -28,6 +28,8 @@ class CloudSaverWatchPlugin(Star):
         self._dirs: dict[str, dict] = {}
         self._ops: dict[str, dict] = {}
         self._op_tasks: dict[str, asyncio.Task] = {}
+        self._organize: dict[str, dict] = {}
+        self._organize_tasks: dict[str, asyncio.Task] = {}
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
@@ -89,6 +91,8 @@ class CloudSaverWatchPlugin(Star):
                 "pick_indices": ops.pick_indices,
                 "fmt_size": ops.fmt_size,
                 "match_root": ops.match_root,
+                "group_files": ops.group_files,
+                "is_episode_name": ops.is_episode_name,
                 "parse_page_command": paging.parse_page_command,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
@@ -977,6 +981,121 @@ class CloudSaverWatchPlugin(Star):
             self._op_tasks.pop(umo, None)
             self._dirs.pop(umo, None)
 
+    @filter.command("归位")
+    async def organize_preview(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        directory = self._dirs.get(umo)
+        if not directory:
+            yield event.plain_result("先发「目录」看一下。")
+            return
+        cfg = self._config()
+        parent_path = directory["path"]
+        if not self._allowed_drive_path(parent_path, cfg.manage.roots):
+            yield event.plain_result("当前目录不在允许范围内，不能归位。")
+            return
+        groups, skipped = self._mods["group_files"](directory["items"])
+        existing_dirs = {item.name.strip() for item in directory["items"] if item.is_dir}
+        kept = []
+        for group in groups:
+            if group["dir_name"].strip() in existing_dirs:
+                skipped["conflict"].append(group["dir_name"])
+            else:
+                kept.append(group)
+        limit = cfg.manage.max_ops_per_run
+        truncated = len(kept) > limit
+        groups = kept[:limit]
+        if not groups:
+            yield event.plain_result(
+                f"没有可归位的文件。跳过：纯数字散集 {len(skipped['episodes'])} 个、"
+                f"无视频的孤立文件 {len(skipped['orphan'])} 个、已存在同名目录 {len(skipped['conflict'])} 个。"
+            )
+            return
+        self._organize[umo] = {"groups": groups, "parent_fid": directory["fid"],
+                               "parent_path": parent_path, "at": time.time(), "truncated": truncated}
+        total_files = sum(len(group["files"]) for group in groups)
+        total_bytes = sum(group["bytes"] for group in groups)
+        lines = [f"归位预览：将新建 {len(groups)} 个目录、归入 {total_files} 个文件（共 {self._mods['fmt_size'](total_bytes)}）："]
+        for index, group in enumerate(groups[:8], 1):
+            names = "、".join(item.name for item in group["files"][:3])
+            if len(group["files"]) > 3:
+                names += "、…"
+            lines.append(f" {index}. {group['dir_name']}/  ← {names}")
+        if len(groups) > 8:
+            lines.append(f" … 还有 {len(groups) - 8} 组")
+        lines.append(
+            f"跳过：纯数字散集 {len(skipped['episodes'])} 个、无视频的孤立文件 {len(skipped['orphan'])} 个、"
+            f"已存在同名目录 {len(skipped['conflict'])} 个"
+        )
+        if truncated:
+            lines.append(f"（超过单次上限 {limit} 组，本次只处理前 {limit} 组）")
+        lines.append("回「确认归位」执行，/取消归位 放弃（5 分钟内有效）。")
+        yield event.plain_result("\n".join(lines))
+
+    @filter.command("确认归位")
+    async def organize_confirm(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        running = self._organize_tasks.get(umo)
+        if running and not running.done():
+            yield event.plain_result("上一个归位还在跑。")
+            return
+        state = self._organize.get(umo)
+        cfg = self._config()
+        if not state or time.time() - state["at"] > cfg.manage.ops_preview_ttl:
+            self._organize.pop(umo, None)
+            yield event.plain_result("没有待确认的归位。")
+            return
+        self._organize_tasks[umo] = asyncio.create_task(self._run_organize(umo))
+        yield event.plain_result(f"开始归位 {len(state['groups'])} 组，完成后推给你。")
+
+    @filter.command("取消归位")
+    async def organize_cancel(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        task = self._organize_tasks.get(umo)
+        if task and not task.done():
+            task.cancel()
+        self._organize_tasks.pop(umo, None)
+        self._organize.pop(umo, None)
+        yield event.plain_result("已取消。")
+
+    async def _run_organize(self, umo: str):
+        state = self._organize.get(umo)
+        if not state:
+            return
+        succeeded = 0
+        file_count = 0
+        failures = []
+        try:
+            cfg = self._config()
+            if not self._allowed_drive_path(state["parent_path"], cfg.manage.roots):
+                raise ValueError("当前目录不在允许范围内，已拒绝归位。")
+            drive = await self._drive_client(cfg)
+            for group in state["groups"]:
+                error = ""
+                try:
+                    new_fid = await asyncio.to_thread(drive.mkdir, state["parent_fid"], group["dir_name"])
+                    fids = [item.fid for item in group["files"]]
+                    task_id = await asyncio.to_thread(drive.move, fids, new_fid)
+                    ok = await asyncio.to_thread(drive.wait_task, task_id, 60)
+                    if not ok:
+                        raise TimeoutError("夸克任务超时")
+                    succeeded += 1
+                    file_count += len(fids)
+                except Exception as exc:
+                    error = self._drive_error_text(exc)
+                    failures.append(f"{group['dir_name']}（{error}）")
+                self._manage_log(ts=int(time.time()), action="organize", root=state["parent_path"],
+                                 path=group["dir_name"], ok=not error, error=error)
+            message = f"归位完成：{succeeded} 组 / {file_count} 个文件。"
+            if failures:
+                message += f"\n失败 {len(failures)} 组：" + "、".join(failures)
+            await self._send_clean(umo, message)
+        except Exception as exc:
+            await self._send_clean(umo, self._drive_error_text(exc))
+        finally:
+            self._organize.pop(umo, None)
+            self._organize_tasks.pop(umo, None)
+            self._dirs.pop(umo, None)
+
     @filter.command("新建")
     async def drive_mkdir(self, event: AstrMessageEvent):
         cfg = self._config()
@@ -1179,3 +1298,7 @@ class CloudSaverWatchPlugin(Star):
         for task in self._op_tasks.values():
             task.cancel()
         self._op_tasks.clear()
+        for task in self._organize_tasks.values():
+            task.cancel()
+        self._organize_tasks.clear()
+        self._organize.clear()
