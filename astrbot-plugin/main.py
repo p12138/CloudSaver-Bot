@@ -24,6 +24,10 @@ class CloudSaverWatchPlugin(Star):
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
+            # 插件重载不会重载 csw.*，清掉旧缓存才能读到仓库里的最新代码
+            for module_name in [name for name in sys.modules if name == "csw" or name.startswith("csw.")]:
+                del sys.modules[module_name]
+            importlib.invalidate_caches()
             qas = importlib.import_module("csw.qas")
             cloudsaver = importlib.import_module("csw.cloudsaver")
             douban = importlib.import_module("csw.douban")
