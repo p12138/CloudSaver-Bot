@@ -49,10 +49,16 @@ _URL_RE = re.compile(r"https?://\S+")
 # 资源站标题常在结尾挂发布者标记，如「繁花 33集全|11壹肆|」
 _TRAILING_TAG_RE = re.compile(r"\s*\|[^|]{0,12}\|?\s*$")
 
+# 资源站爱在标题前加 🗄 🎬 之类的图标，卡片字体没这些字形会变成方块
+_EMOJI_RE = re.compile(
+    "[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u2190-\u21ff\ufe0f\u20e3]"
+)
+
 
 def display_title(name: str) -> str:
-    """清洗资源标题用于聊天展示：去链接、去结尾发布者标记、压缩空白。"""
+    """清洗资源标题用于聊天展示：去链接、去图标、去结尾发布者标记、压缩空白。"""
     text = _URL_RE.sub(" ", name or "")
+    text = _EMOJI_RE.sub("", text)
     for _ in range(3):
         stripped = _TRAILING_TAG_RE.sub("", text)
         if stripped == text:

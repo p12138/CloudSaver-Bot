@@ -19,6 +19,10 @@ class DisplayTitleTests(unittest.TestCase):
     def test_collapses_tabs_and_spaces(self):
         self.assertEqual(display_title("赘婿\t2021\t大陆"), "赘婿 2021 大陆")
 
+    def test_strips_leading_emoji(self):
+        self.assertEqual(display_title("🗄 流浪地球 (2019) 4K HDR"), "流浪地球 (2019) 4K HDR")
+        self.assertEqual(display_title("🎬 《繁花全30集（2023）4K》"), "《繁花全30集（2023）4K》")
+
     def test_empty_and_none(self):
         self.assertEqual(display_title(""), "")
         self.assertEqual(display_title(None), "")
