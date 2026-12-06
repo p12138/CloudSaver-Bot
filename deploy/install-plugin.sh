@@ -190,7 +190,7 @@ pick_jwt_python() {
     "${ASTRBOT_PYTHON:-}"
     "$ASTRBOT_DATA/../penv/bin/python3"
     "$ASTRBOT_DATA/../venv/bin/python3"
-    "${ASTRBOT_DATA/@appdata/@apphome}/penv/bin/python3"
+    "$(dirname "${ASTRBOT_DATA/@appdata/@apphome}")/penv/bin/python3"
     "$(command -v python3 2>/dev/null || true)"
   )
   for c in "${candidates[@]}"; do
