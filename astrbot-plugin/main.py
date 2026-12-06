@@ -322,7 +322,7 @@ class CloudSaverWatchPlugin(Star):
                 cores.append(title)
         year = (detail or {}).get("year") or (main_movie or {}).get("year")
         total_found = len(results)
-        ranked = self._mods["rank_items"](results, cores, year, limit=24)
+        ranked = self._mods["rank_items"](results, cores, year, limit=60)
         if not ranked:
             yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
             return
@@ -333,12 +333,15 @@ class CloudSaverWatchPlugin(Star):
         same_tier = [
             item for item in ranked
             if (score_title(item.title or "", cores, year) or 0) >= best_score - 60
-        ][:24]
+        ][:60]
 
         # 探测真实体积，顺手把已失效的链接挑出去
         pairs = await self._probe_shares(qas, same_tier)
         alive = [pair for pair in pairs if pair[1].alive is not False]
-        total_alive = len(alive)
+        total_alive = sum(pair[1].alive is True for pair in pairs)
+        total_dead = sum(pair[1].alive is False for pair in pairs)
+        unknown = len(pairs) - total_alive - total_dead
+        unprobed = total_found - len(pairs)
         chosen = alive or pairs
         entries = []
         for item, info in chosen:
@@ -391,26 +394,33 @@ class CloudSaverWatchPlugin(Star):
             "page": 0,
             "total_found": total_found,
             "total_alive": total_alive,
+            "total_dead": total_dead,
+            "unknown": unknown,
+            "unprobed": unprobed,
             "probed": len(pairs),
             "created": time.time(),
         }
         grid = None
         try:
-            grid = await self._render_page(entries, 0, poster, info, total_found, total_alive, len(pairs))
+            grid = await self._render_page(
+                entries, 0, poster, info, total_found, total_alive, total_dead,
+                unknown, unprobed,
+            )
         except Exception:
             logger.exception("海报墙渲染失败，退回文字列表")
 
         if grid:
             yield event.image_result(grid)
-            if total_alive:
-                first_line = f"共 {total_found} 条资源，{total_alive} 条可转存。第 1/{pages} 页。"
-            else:
-                first_line = f"共 {total_found} 条资源，全部已失效。第 1/{pages} 页。"
+            first_line = self._stats_line(
+                0, pages, total_found, total_alive, total_dead, unknown, unprobed
+            )
             turn_page = '，回"下一页"翻页' if pages > 1 else ""
             yield event.plain_result(first_line + f'\n回复序号保存{turn_page}，/取消 退出。')
             return
 
-        yield event.plain_result(self._page_fallback(entries, 0, pages, total_found, total_alive))
+        yield event.plain_result(self._page_fallback(
+            entries, 0, pages, total_found, total_alive, total_dead, unknown, unprobed
+        ))
 
     def _cards_for_page(self, entries, page: int):
         start = page * self._mods["PAGE_SIZE"]
@@ -427,25 +437,41 @@ class CloudSaverWatchPlugin(Star):
             for index, entry in enumerate(self._mods["page_entries"](entries, page), 1)
         ]
 
-    async def _render_page(self, entries, page: int, poster, header: str, total_found: int, total_alive: int, probed: int):
+    async def _render_page(
+        self, entries, page: int, poster, header: str, total_found: int,
+        total_alive: int, total_dead: int, unknown: int, unprobed: int,
+    ):
         cards = self._cards_for_page(entries, page)
         pages = self._mods["total_pages"](len(entries))
         subheader = f"第 {page + 1}/{pages} 页" if pages > 1 else ""
-        stats_note = f"共 {total_found} 条 · 有效 {total_alive} 条"
-        if total_found > probed:
-            stats_note += f"（检 {probed}）"
+        stats_note = f"共 {total_found} 条 · 有效 {total_alive} · 失效 {total_dead}"
+        if unprobed:
+            stats_note += f" · 未检 {unprobed}"
         note = stats_note + "\n" + self._mods["note_for"](page + 1, pages)
         return await asyncio.to_thread(
             self._mods["render_sheet"], cards, poster, header, subheader,
             note,
         )
 
-    def _page_fallback(self, entries, page: int, pages: int, total_found: int, total_alive: int) -> str:
-        current = self._mods["page_entries"](entries, page)
-        if total_alive:
-            lines = [f"共 {total_found} 条资源，{total_alive} 条可转存。第 {page + 1}/{pages} 页。"]
+    def _stats_line(self, page: int, pages: int, total_found: int, total_alive: int,
+                    total_dead: int, unknown: int, unprobed: int) -> str:
+        if total_alive == 0 and total_dead == 0 and unknown > 0:
+            return f"共 {total_found} 条资源：有效性未确认（探测超时），可逐条尝试。第 {page + 1}/{pages} 页。"
+        if total_alive == 0 and unknown == 0 and unprobed == 0:
+            line = f"共 {total_found} 条资源：失效 {total_dead} 条，全部已失效。第 {page + 1}/{pages} 页"
         else:
-            lines = [f"共 {total_found} 条资源，全部已失效。第 {page + 1}/{pages} 页。"]
+            line = f"共 {total_found} 条资源：有效 {total_alive} 条、失效 {total_dead} 条"
+            if unprobed:
+                line += f"、未检测 {unprobed} 条"
+            line += f"。第 {page + 1}/{pages} 页"
+        if unknown:
+            line += f"，另有 {unknown} 条超时未确认"
+        return line + "。"
+
+    def _page_fallback(self, entries, page: int, pages: int, total_found: int, total_alive: int,
+                       total_dead: int, unknown: int, unprobed: int) -> str:
+        current = self._mods["page_entries"](entries, page)
+        lines = [self._stats_line(page, pages, total_found, total_alive, total_dead, unknown, unprobed)]
         for index, entry in enumerate(current, 1):
             lines.append(f"{index}. {entry['title']}  |  {'/'.join(entry['tags'])}  |  {entry['meta']}")
         lines.append(self._mods["note_for"](page + 1, pages))
@@ -461,8 +487,8 @@ class CloudSaverWatchPlugin(Star):
             return []
         try:
             cookie = await asyncio.to_thread(qas.quark_cookie)
-            probe = self._mods["QuarkShareProbe"](cookie, timeout=6)
-            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items], workers=10)
+            probe = self._mods["QuarkShareProbe"](cookie, timeout=5)
+            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items], workers=14)
         except Exception:
             logger.exception("探测夸克分享体积失败，本次仅按标题展示")
             infos = [self._mods["ShareInfo"]() for _ in items]
@@ -558,19 +584,22 @@ class CloudSaverWatchPlugin(Star):
         try:
             image = await self._render_page(
                 state["entries"], target, state["poster"], state["info"],
-                state["total_found"], state["total_alive"], state["probed"],
+                state["total_found"], state["total_alive"], state["total_dead"],
+                state["unknown"], state["unprobed"],
             )
             if image:
                 yield event.image_result(image)
                 yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
             else:
                 yield event.plain_result(self._page_fallback(
-                    state["entries"], target, pages, state["total_found"], state["total_alive"]
+                    state["entries"], target, pages, state["total_found"], state["total_alive"],
+                    state["total_dead"], state["unknown"], state["unprobed"],
                 ))
         except Exception:
             logger.exception("翻页卡片渲染失败，退回文字列表")
             yield event.plain_result(self._page_fallback(
-                state["entries"], target, pages, state["total_found"], state["total_alive"]
+                state["entries"], target, pages, state["total_found"], state["total_alive"],
+                state["total_dead"], state["unknown"], state["unprobed"],
             ))
         event.stop_event()
 
