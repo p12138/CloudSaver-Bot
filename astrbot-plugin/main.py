@@ -21,14 +21,18 @@ class CloudSaverWatchPlugin(Star):
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
             qas = importlib.import_module("csw.qas")
+            cloudsaver = importlib.import_module("csw.cloudsaver")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
                 "QasError": qas.QasError,
+                "CloudSaverClient": cloudsaver.CloudSaverClient,
+                "CloudSaverError": cloudsaver.CloudSaverError,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
                 "sanitize_name": importlib.import_module("csw.utils").sanitize_name,
+                "extract_uid": importlib.import_module("csw.utils").extract_uid,
             }
 
     async def initialize(self):
@@ -45,6 +49,82 @@ class CloudSaverWatchPlugin(Star):
         if not path.is_absolute():
             path = self.root / path
         return self._mods["StateStore"](path)
+
+    @filter.command("搜索")
+    async def search(self, event: AstrMessageEvent):
+        keyword = (event.message_str or "").strip()[len("/搜索"):].strip()
+        if not keyword:
+            yield event.plain_result("用法：/搜索 <关键词>")
+            return
+        try:
+            config = self._config()
+            watch = next((item for item in config.watch.items if item.keyword == keyword), None)
+            source = watch.source if watch else "qas"
+            if source == "cloudsaver":
+                if not config.cloudsaver.enabled:
+                    yield event.plain_result("CloudSaver 搜索源未启用，请在 config.json 中设置 cloudsaver.enabled=true。")
+                    return
+                client = self._mods["CloudSaverClient"](config.cloudsaver.base_url, config.cloudsaver.username, config.cloudsaver.password)
+                results = client.search(keyword)
+            else:
+                client = self._mods["QasClient"](config.qas.base_url, config.qas.token)
+                results = client.suggestions(keyword)
+            results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
+            if config.filter.require_title_match:
+                results = [item for item in results if keyword.lower() in (item.title or "").lower()]
+            if config.filter.max_age_days > 0:
+                cutoff = (date.today() - timedelta(days=config.filter.max_age_days)).strftime("%Y-%m-%d")
+                results = [item for item in results if not item.published or item.published[:10] >= cutoff]
+            unique = {}
+            for item in results:
+                if item.uid and item.uid not in unique:
+                    unique[item.uid] = item
+            results = list(unique.values())
+            results.sort(key=lambda item: item.published or "", reverse=True)
+            if not results:
+                yield event.plain_result(f"没有找到“{keyword}”的匹配资源。")
+                return
+            lines = [f"“{keyword}”找到 {len(results)} 条，显示前 8 条（来源：{source}）："]
+            for index, item in enumerate(results[:8], 1):
+                lines.append(f"{index}. {item.title or '未命名'}\n{item.url}")
+            lines.append("复制链接后用 /保存 <分享链接> [任务名] 保存到 qas。")
+            yield event.plain_result("\n".join(lines))
+        except Exception as exc:
+            logger.exception("搜索指令发生异常")
+            yield event.plain_result(f"搜索失败：{exc}")
+
+    @filter.command("保存")
+    async def save_share(self, event: AstrMessageEvent):
+        parts = (event.message_str or "").strip()[len("/保存"):].strip().split(maxsplit=1)
+        if not parts or not self._mods["extract_uid"](parts[0]).startswith("quark:"):
+            yield event.plain_result("用法：/保存 <夸克分享链接> [任务名]")
+            return
+        url = parts[0]
+        try:
+            config = self._config()
+            qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
+            name = self._mods["sanitize_name"](parts[1] if len(parts) > 1 else url.split("/s/")[-1].split("?")[0])
+            store_path = self._store(config).path
+            already_exists = False
+            with self._mods["state_lock"](store_path, timeout=30):
+                if name in {task.get("taskname") or "" for task in qas.list_tasks()}:
+                    already_exists = True
+                else:
+                    savepath = f"{config.watch.items[0].save_path.rstrip('/')}/{name}" if config.watch.items and config.watch.items[0].save_path else f"/{name}"
+                    qas.add_task(taskname=name, shareurl=url, savepath=savepath,
+                        enddate=(date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None)
+            if already_exists:
+                yield event.plain_result(f"qas 中已存在任务“{name}”，未重复创建。")
+                return
+            try:
+                qas.run_now()
+            except self._mods["QasError"] as exc:
+                yield event.plain_result(f"任务“{name}”已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
+                return
+            yield event.plain_result(f"已创建任务“{name}”并请求 qas 立即执行，保存目录：{savepath}")
+        except Exception as exc:
+            logger.exception("保存指令发生异常")
+            yield event.plain_result(f"保存失败：{exc}")
     @filter.command("追更")
     async def follow(self, event: AstrMessageEvent):
         message = (event.message_str or "").strip()
