@@ -94,6 +94,9 @@ class CloudSaverWatchPlugin(Star):
                 "group_files": ops.group_files,
                 "is_episode_name": ops.is_episode_name,
                 "parse_page_command": paging.parse_page_command,
+                "directory_total_pages": paging.directory_total_pages,
+                "directory_page_entries": paging.directory_page_entries,
+                "DIR_PAGE_SIZE": paging.DIR_PAGE_SIZE,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
@@ -585,50 +588,61 @@ class CloudSaverWatchPlugin(Star):
     @filter.regex(r"^\s*(下一页|下页|翻页|继续|上一页|上页|第\s*\d{1,2}\s*页)\s*$")
     async def flip_page(self, event: AstrMessageEvent):
         origin = event.unified_msg_origin
-        state = self._pending.get(origin)
-        if not state or time.time() - state["created"] > 600:
-            return
         command = self._mods["parse_page_command"](event.get_message_str())
         if command is None:
-            return
-        direction, value = command
-        current = state["page"]
-        pages = self._mods["total_pages"](len(state["entries"]))
-        if direction == "next":
-            target = current + value
-        elif direction == "prev":
-            target = current - value
-        else:
-            target = value - 1
-        if target == current:
-            yield event.plain_result(f"已经在第 {current + 1} 页了")
+            yield event.plain_result("现在没有可翻页的内容。发‘目录’看网盘，或发‘我想看 片名’搜片。")
             event.stop_event()
             return
-        if target < 0 or target >= pages:
-            yield event.plain_result(f"只有 {pages} 页")
+        state = self._pending.get(origin)
+        if state and time.time() - state["created"] <= 600:
+            direction, value = command
+            current = state["page"]
+            pages = self._mods["total_pages"](len(state["entries"]))
+            target = current + value if direction == "next" else current - value if direction == "prev" else value - 1
+            if target == current:
+                yield event.plain_result(f"已经在第 {current + 1} 页了")
+                event.stop_event()
+                return
+            if target < 0 or target >= pages:
+                yield event.plain_result(f"只有 {pages} 页")
+                event.stop_event()
+                return
+            state["page"] = target
+            try:
+                image = await self._render_page(state["entries"], target, state["poster"], state["info"],
+                    state["total_found"], state["matched"], state["total_alive"], state["total_dead"])
+                if image:
+                    yield event.image_result(image)
+                    yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
+                else:
+                    yield event.plain_result(self._page_fallback(state["entries"], target, pages,
+                        state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
+                        state["unknown"], state["filtered"]))
+            except Exception:
+                logger.exception("翻页卡片渲染失败，退回文字列表")
+                yield event.plain_result(self._page_fallback(state["entries"], target, pages,
+                    state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
+                    state["unknown"], state["filtered"]))
             event.stop_event()
             return
-
-        state["page"] = target
-        try:
-            image = await self._render_page(
-                state["entries"], target, state["poster"], state["info"],
-                state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
-            )
-            if image:
-                yield event.image_result(image)
-                yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
+        directory = self._dirs.get(origin)
+        if directory:
+            direction, value = command
+            current = directory.get("page", 0)
+            pages = self._mods["directory_total_pages"](len(directory["items"]))
+            target = current + value if direction == "next" else current - value if direction == "prev" else value - 1
+            if target == current:
+                yield event.plain_result(f"已经在第 {current + 1} 页了")
+            elif target < 0:
+                yield event.plain_result("已经是第一页了")
+            elif target >= pages:
+                yield event.plain_result(f"只有 {pages} 页")
             else:
-                yield event.plain_result(self._page_fallback(
-                    state["entries"], target, pages, state["total_found"], state["matched"],
-                    state["total_alive"], state["total_dead"], state["unknown"], state["filtered"],
-                ))
-        except Exception:
-            logger.exception("翻页卡片渲染失败，退回文字列表")
-            yield event.plain_result(self._page_fallback(
-                state["entries"], target, pages, state["total_found"], state["matched"],
-                state["total_alive"], state["total_dead"], state["unknown"], state["filtered"],
-            ))
+                directory["page"] = target
+                yield event.plain_result(self._render_dir_page(origin, target))
+            event.stop_event()
+            return
+        yield event.plain_result("现在没有可翻页的内容。发‘目录’看网盘，或发‘我想看 片名’搜片。")
         event.stop_event()
 
     @filter.command("取消")
@@ -677,6 +691,12 @@ class CloudSaverWatchPlugin(Star):
         cfg = self._config()
         text = (event.message_str or "").strip()
         arg = text[len("/目录"):].strip()
+        requested_page = 0
+        page_match = re.search(r"(?:^|\s+)(\d+)$", arg)
+        if page_match:
+            prefix = arg[:page_match.start()].strip()
+            requested_page = max(0, int(page_match.group(1)) - 1)
+            arg = prefix
         root_match = self._mods["match_root"](cfg.manage.roots, arg) if arg and not arg.startswith("/") else None
         path = root_match or (self._mods["norm_path"](arg) if arg else cfg.manage.roots[0])
         if not self._allowed_drive_path(path, cfg.manage.roots):
@@ -696,17 +716,31 @@ class CloudSaverWatchPlugin(Star):
             yield event.plain_result(self._drive_error_text(exc))
             return
         umo = event.unified_msg_origin
-        self._dirs[umo] = {"path": path, "fid": fid, "items": items, "at": time.time()}
+        self._dirs[umo] = {"path": path, "fid": fid, "items": items, "page": 0, "at": time.time()}
         if not items:
             yield event.plain_result("这个目录是空的。")
             return
-        shown = items[:30]
-        lines = [f"{path}（共 {len(items)} 项，显示前 {len(shown)}）"]
-        lines.extend(f"{index:2d} {'/' if item.is_dir else ' '} {item.name}" for index, item in enumerate(shown, 1))
-        lines.append("发「移动 1,3 到 个人影视」「重命名 1 新名字」；目录加 / 前缀")
-        if len(items) > 30:
-            lines.append(f"（还有 {len(items) - 30} 项，发「目录 /子目录名」缩小范围）")
-        yield event.plain_result("\n".join(lines))
+        pages = self._mods["directory_total_pages"](len(items))
+        requested_page = min(requested_page, pages - 1)
+        self._dirs[umo]["page"] = requested_page
+        yield event.plain_result(self._render_dir_page(umo, requested_page))
+
+    def _render_dir_page(self, umo, page):
+        directory = self._dirs[umo]
+        items = directory["items"]
+        pages = self._mods["directory_total_pages"](len(items))
+        shown = self._mods["directory_page_entries"](items, page)
+        offset = page * self._mods["DIR_PAGE_SIZE"]
+        path = directory["path"]
+        count_label = f"第 {page + 1}/{pages} 页" if pages > 1 else f"显示 {len(shown)} 项"
+        lines = [f"{path}（共 {len(items)} 项，{count_label}）"]
+        lines.extend(f"{offset + index:2d} {'/' if item.is_dir else ' '} {item.name}" for index, item in enumerate(shown, 1))
+        if pages > 1:
+            lines.append(f"发「下一页」「上一页」或「第 3 页」翻页（序号是全量序号）；"
+                         f"「移动 1,3 到 个人影视」按上面的序号操作")
+        else:
+            lines.append("发「移动 1,3 到 个人影视」「重命名 1 新名字」；目录加 / 前缀")
+        return "\n".join(lines)
 
     def _list_drive_dir(self, drive, path):
         fid = drive.resolve_path(path)
@@ -985,10 +1019,17 @@ class CloudSaverWatchPlugin(Star):
     async def organize_preview(self, event: AstrMessageEvent):
         umo = event.unified_msg_origin
         directory = self._dirs.get(umo)
-        if not directory:
-            yield event.plain_result("先发「目录」看一下。")
-            return
         cfg = self._config()
+        if not directory:
+            try:
+                parent_path = cfg.manage.roots[0]
+                drive = await self._drive_client(cfg)
+                fid, items = await asyncio.to_thread(self._list_drive_dir, drive, parent_path)
+                directory = {"path": parent_path, "fid": fid, "items": items, "page": 0, "at": time.time()}
+                self._dirs[umo] = directory
+            except Exception as exc:
+                yield event.plain_result(self._drive_error_text(exc))
+                return
         parent_path = directory["path"]
         if not self._allowed_drive_path(parent_path, cfg.manage.roots):
             yield event.plain_result("当前目录不在允许范围内，不能归位。")
@@ -1014,7 +1055,7 @@ class CloudSaverWatchPlugin(Star):
                                "parent_path": parent_path, "at": time.time(), "truncated": truncated}
         total_files = sum(len(group["files"]) for group in groups)
         total_bytes = sum(group["bytes"] for group in groups)
-        lines = [f"归位预览：将新建 {len(groups)} 个目录、归入 {total_files} 个文件（共 {self._mods['fmt_size'](total_bytes)}）："]
+        lines = [f"\u5f53\u524d\u76ee\u5f55\uff1a{parent_path}", f"归位预览：将新建 {len(groups)} 个目录、归入 {total_files} 个文件（共 {self._mods['fmt_size'](total_bytes)}）："]
         for index, group in enumerate(groups[:8], 1):
             names = "、".join(item.name for item in group["files"][:3])
             if len(group["files"]) > 3:
@@ -1088,6 +1129,8 @@ class CloudSaverWatchPlugin(Star):
             message = f"归位完成：{succeeded} 组 / {file_count} 个文件。"
             if failures:
                 message += f"\n失败 {len(failures)} 组：" + "、".join(failures)
+            if state.get("truncated"):
+                message += '\n（本轮受单次上限限制，还有未处理的组，再发「归位」可继续。）'
             await self._send_clean(umo, message)
         except Exception as exc:
             await self._send_clean(umo, self._drive_error_text(exc))

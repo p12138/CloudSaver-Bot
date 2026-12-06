@@ -1,19 +1,19 @@
 {
   "qas": {
-    "base_url": "https://qs.fnfwq.xyz",
-    "token": "在 quark-auto-save 系统配置的 API 区块复制"
+    "base_url": "https://qs.example.com",
+    "token": "填你自己部署的 quark-auto-save 的 API Token"
   },
   "cloudsaver": {
     "enabled": false,
-    "base_url": "https://cloud.fnfwq.xyz",
+    "base_url": "",
     "username": "",
     "password": ""
   },
   "notify": {
     "enabled": true,
-    "base_url": "https://bot.fnfwq.xyz",
+    "base_url": "https://bot.example.com",
     "api_key": "abk_xxx",
-    "umo": "weixin_personal_suvy:FriendMessage:openid@im.wechat"
+    "umo": "weixin_personal_xxx:FriendMessage:openid@im.wechat"
   },
   "watch": {
     "task_enddate_days": 30,

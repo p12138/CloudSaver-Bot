@@ -1,6 +1,7 @@
 import unittest
 
-from csw.paging import PAGE_SIZE, note_for, page_entries, page_hint, parse_page_command, total_pages
+from csw.paging import (PAGE_SIZE, DIR_PAGE_SIZE, directory_page_entries, directory_total_pages,
+                        note_for, page_entries, page_hint, parse_page_command, total_pages)
 
 
 class PagingTests(unittest.TestCase):
@@ -10,6 +11,17 @@ class PagingTests(unittest.TestCase):
         self.assertEqual(total_pages(6), 1)
         self.assertEqual(total_pages(7), 2)
         self.assertEqual(total_pages(18), 3)
+
+    def test_directory_paging_and_global_indices(self):
+        self.assertEqual(DIR_PAGE_SIZE, 30)
+        self.assertEqual(directory_total_pages(143), 5)
+        self.assertEqual(directory_total_pages(0), 1)
+        entries = list(range(143))
+        second = directory_page_entries(entries, 1)
+        self.assertEqual(len(second), 30)
+        self.assertEqual(second[0], 30)  # displayed as global index 31
+        self.assertEqual(second[-1], 59)
+        self.assertEqual(directory_page_entries(entries, 4), list(range(120, 143)))
 
     def test_page_entries_and_out_of_range(self):
         entries = list(range(14))

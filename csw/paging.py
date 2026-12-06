@@ -3,6 +3,7 @@
 import re
 
 PAGE_SIZE = 6
+DIR_PAGE_SIZE = 30
 
 
 def total_pages(count: int) -> int:
@@ -42,3 +43,16 @@ def page_hint(page: int, pages: int) -> str:
 def note_for(page: int, pages: int) -> str:
     hint = page_hint(page, pages)
     return "回复序号保存" + (f"\n{hint}" if hint else "")
+
+
+def directory_total_pages(count: int) -> int:
+    """Return the number of 30-item directory pages (at least one)."""
+    return max(1, (max(0, count) + DIR_PAGE_SIZE - 1) // DIR_PAGE_SIZE)
+
+
+def directory_page_entries(entries, page: int) -> list:
+    """Slice directory entries by zero-based page."""
+    if page < 0:
+        return []
+    start = page * DIR_PAGE_SIZE
+    return list(entries[start:start + DIR_PAGE_SIZE])
