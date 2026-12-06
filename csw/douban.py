@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import tempfile
+from pathlib import Path
 
 import requests
 
@@ -13,6 +16,9 @@ _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
     "Referer": "https://movie.douban.com/",
 }
+
+# 豆瓣图片有防盗链，平台直接抓会返回 418，必须先由本进程带 Referer 取回本地
+_DEFAULT_POSTER_DIR = Path(tempfile.gettempdir()) / "csb_posters"
 
 # 豆瓣标题常带 LTR 标记等零宽字符，并在结尾附「 (年份)」，与详情里的年份重复
 _INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
@@ -63,6 +69,36 @@ class DoubanClient:
         except (requests.RequestException, ValueError, TypeError) as exc:
             logger.warning("豆瓣搜索失败：%s", exc)
             return []
+
+    def download_poster(self, url: str, cache_dir: str | Path | None = None) -> str | None:
+        """把海报下载到本地并返回路径；平台直接抓豆瓣图会被 418 拒绝。"""
+        if not url:
+            return None
+        root = Path(cache_dir) if cache_dir else _DEFAULT_POSTER_DIR
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
+            target = root / name
+            if target.is_file() and target.stat().st_size > 1024:
+                return str(target)
+
+            response = requests.get(url, headers=_HEADERS, timeout=self.timeout)
+            if response.status_code != 200:
+                logger.warning("豆瓣海报返回 HTTP %s", response.status_code)
+                return None
+            content_type = response.headers.get("Content-Type", "")
+            if not content_type.startswith("image/"):
+                logger.warning("豆瓣海报 Content-Type 异常：%s", content_type)
+                return None
+            data = response.content
+            if not data or len(data) < 512:
+                logger.warning("豆瓣海报内容为空或过小")
+                return None
+            target.write_bytes(data)
+            return str(target)
+        except (requests.RequestException, OSError, ValueError) as exc:
+            logger.warning("豆瓣海报下载失败：%s", exc)
+            return None
 
     def detail(self, subject_id: str) -> dict | None:
         try:

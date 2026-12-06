@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import requests
@@ -59,6 +61,40 @@ class DoubanClientTests(unittest.TestCase):
             "r": 0, "subject": {"title": "繁花\u200e (2023)", "release_year": "2023"},
         })
         self.assertEqual(DoubanClient().detail("1")["title"], "繁花")
+
+    def test_download_poster_saves_image_file(self):
+        payload = b"\xff\xd8\xff\xe0" + b"x" * 2048
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.return_value = Mock(
+                status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}
+            )
+            path = DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp)
+            self.assertIsNotNone(path)
+            self.assertEqual(Path(path).read_bytes(), payload)
+            self.assertEqual(get.call_args.kwargs["headers"]["Referer"], "https://movie.douban.com/")
+
+    def test_download_poster_rejects_418(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.return_value = Mock(status_code=418, content=b"", headers={})
+            self.assertIsNone(DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp))
+
+    def test_download_poster_rejects_non_image(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.return_value = Mock(
+                status_code=200, content=b"<html></html>" * 100, headers={"Content-Type": "text/html"}
+            )
+            self.assertIsNone(DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp))
+
+    def test_download_poster_reuses_cache(self):
+        payload = b"\xff\xd8" + b"y" * 2048
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.return_value = Mock(
+                status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}
+            )
+            first = DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp)
+            second = DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp)
+            self.assertEqual(first, second)
+            self.assertEqual(get.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,30 @@ def sanitize_name(name: str, max_length: int = 40) -> str:
     return text
 
 
+_URL_RE = re.compile(r"https?://\S+")
+# 资源站标题常在结尾挂发布者标记，如「繁花 33集全|11壹肆|」
+_TRAILING_TAG_RE = re.compile(r"\s*\|[^|]{0,12}\|?\s*$")
+
+
+def display_title(name: str) -> str:
+    """清洗资源标题用于聊天展示：去链接、去结尾发布者标记、压缩空白。"""
+    text = _URL_RE.sub(" ", name or "")
+    for _ in range(3):
+        stripped = _TRAILING_TAG_RE.sub("", text)
+        if stripped == text:
+            break
+        text = stripped
+    text = re.sub(r"[\t\r\n]+", " ", text)
+    text = re.sub(r"\s{2,}", " ", text)
+    return text.strip(" |")
+
+
+def short_title(name: str, max_length: int = 44) -> str:
+    """展示用的定长标题，超长补省略号。"""
+    text = display_title(name)
+    return text if len(text) <= max_length else text[:max_length].rstrip() + "…"
+
+
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 

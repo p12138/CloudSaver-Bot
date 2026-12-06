@@ -40,6 +40,8 @@ class CloudSaverWatchPlugin(Star):
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
                 "sanitize_name": importlib.import_module("csw.utils").sanitize_name,
+                "display_title": importlib.import_module("csw.utils").display_title,
+                "short_title": importlib.import_module("csw.utils").short_title,
                 "extract_uid": importlib.import_module("csw.utils").extract_uid,
             }
 
@@ -296,11 +298,19 @@ class CloudSaverWatchPlugin(Star):
 
         self._pending[event.unified_msg_origin] = {
             "keyword": keyword,
-            "items": [{"title": item.title or "未命名资源", "url": item.url} for item in candidates],
+            "items": [
+                {"title": self._mods["display_title"](item.title or "") or "未命名资源", "url": item.url}
+                for item in candidates
+            ],
             "created": time.time(),
         }
+        # 豆瓣图有防盗链，平台直连会被 418 拒绝，必须先下载到本地再发
         if main_movie and main_movie.get("img"):
-            yield event.image_result(main_movie["img"])
+            poster = await asyncio.to_thread(douban.download_poster, main_movie["img"])
+            if poster:
+                yield event.image_result(poster)
+            else:
+                logger.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
 
         if detail:
             title = detail.get("title") or main_movie.get("title") or keyword
@@ -324,7 +334,8 @@ class CloudSaverWatchPlugin(Star):
 
         lines = [info, f"匹配 {len(candidates)} 条资源，按相关度排序："]
         for i, item in enumerate(candidates, 1):
-            lines.append(f"{i}. {item.title or '未命名资源'}  |  {(item.published or '')[:10]}  |  夸克")
+            name = self._mods["short_title"](item.title or "")
+            lines.append(f"{i}. {name or '未命名资源'}  |  {(item.published or '')[:10]}  |  夸克")
         lines.append("回复序号保存，回 /取消 退出。")
         yield event.plain_result("\n".join(lines))
 
