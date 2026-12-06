@@ -36,6 +36,7 @@ class CloudSaverWatchPlugin(Star):
             card = importlib.import_module("csw.card")
             quark_share = importlib.import_module("csw.quark_share")
             paging = importlib.import_module("csw.paging")
+            dedupe = importlib.import_module("csw.dedupe")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -58,6 +59,7 @@ class CloudSaverWatchPlugin(Star):
                 "PAGE_SIZE": paging.PAGE_SIZE,
                 "note_for": paging.note_for,
                 "page_entries": paging.page_entries,
+                "merge_pairs": dedupe.merge_pairs,
                 "parse_page_command": paging.parse_page_command,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
@@ -334,15 +336,15 @@ class CloudSaverWatchPlugin(Star):
             item for item in ranked
             if (score_title(item.title or "", cores, year) or 0) >= best_score - 70
         ][:60]
-        matched = len(same_tier)
-        filtered = total_found - matched
-
         # 探测真实体积，顺手把已失效的链接挑出去
         pairs = await self._probe_shares(qas, same_tier)
+        pairs = self._mods["merge_pairs"](pairs)
         alive = [pair for pair in pairs if pair[1].alive is not False]
         total_alive = sum(pair[1].alive is True for pair in pairs)
         total_dead = sum(pair[1].alive is False for pair in pairs)
         unknown = len(pairs) - total_alive - total_dead
+        matched = len(pairs)
+        filtered = total_found - matched
         chosen = alive or pairs
         entries = []
         for item, info in chosen:
@@ -454,7 +456,7 @@ class CloudSaverWatchPlugin(Star):
 
     def _stats_line(self, page: int, pages: int, total_found: int, matched: int,
                     total_alive: int, total_dead: int, unknown: int, filtered: int) -> str:
-        tail = f"（其余 {filtered} 条与本片无关，已跳过）" if filtered else ""
+        tail = f"（其余 {filtered} 条与本片无关或重复，已跳过）" if filtered else ""
         if total_alive == 0 and total_dead == 0 and unknown > 0:
             body = f"共 {total_found} 条资源，匹配本片 {matched} 条：有效性未确认（探测超时），可逐条尝试"
         elif total_alive == 0 and unknown == 0:
