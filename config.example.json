@@ -27,5 +27,13 @@
         "enabled": true
       }
     ]
+  },
+  "manage": {
+    "enabled": true,
+    "roots": ["/来自：分享/影视"],
+    "max_files_per_run": 3000,
+    "scan_workers": 8,
+    "delete_workers": 4,
+    "state_ttl_seconds": 600
   }
 }

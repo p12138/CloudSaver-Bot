@@ -11,6 +11,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from csw.clean import norm_path
 
 
 @dataclass
@@ -66,12 +67,23 @@ class WatchConfig:
 
 
 @dataclass
+class ManageConfig:
+    enabled: bool = True
+    roots: list[str] = field(default_factory=lambda: ["/来自：分享/影视"])
+    max_files_per_run: int = 3000
+    scan_workers: int = 8
+    delete_workers: int = 4
+    state_ttl_seconds: int = 600
+
+
+@dataclass
 class AppConfig:
     qas: QasConfig = field(default_factory=QasConfig)
     cloudsaver: CloudSaverConfig = field(default_factory=CloudSaverConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     watch: WatchConfig = field(default_factory=WatchConfig)
     filter: FilterConfig = field(default_factory=FilterConfig)
+    manage: ManageConfig = field(default_factory=ManageConfig)
     source_path: str = ""
 
     @classmethod
@@ -89,6 +101,8 @@ class AppConfig:
         nt_raw = data.get("notify") or {}
         watch_raw = data.get("watch") or {}
         filter_raw = data.get("filter") or {}
+        manage_raw = data.get("manage") or {}
+        roots = list(dict.fromkeys(norm_path(p) for p in (manage_raw.get("roots") or ManageConfig().roots) if str(p).strip()))
 
         cfg = cls(
             qas=QasConfig(
@@ -126,6 +140,13 @@ class AppConfig:
                 require_title_match=bool(filter_raw.get("require_title_match", True)),
                 max_age_days=int(filter_raw.get("max_age_days") or 60),
                 dedupe_by_title=bool(filter_raw.get("dedupe_by_title", True)),
+            ),
+            manage=ManageConfig(
+                enabled=bool(manage_raw.get("enabled", True)), roots=roots,
+                max_files_per_run=max(1, int(manage_raw.get("max_files_per_run") or 3000)),
+                scan_workers=max(1, int(manage_raw.get("scan_workers") or 8)),
+                delete_workers=max(1, int(manage_raw.get("delete_workers") or 4)),
+                state_ttl_seconds=max(1, int(manage_raw.get("state_ttl_seconds") or 600)),
             ),
             source_path=str(raw_path),
         )
@@ -166,4 +187,5 @@ class AppConfig:
             f"{self.notify.base_url or '(未设置)'} key={mask(self.notify.api_key, 6)} "
             f"umo={self.notify.umo or '(未设置)'}",
             "监听项": len([it for it in self.watch.items if it.enabled]),
+            "网盘管理": f"enabled={self.manage.enabled} roots={self.manage.roots}",
         }

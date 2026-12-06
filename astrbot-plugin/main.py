@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 import asyncio
 import importlib
+import json
+import logging
 import re
 import time
 from datetime import date, timedelta
@@ -21,6 +23,8 @@ class CloudSaverWatchPlugin(Star):
         self.root = Path(configured_root).expanduser() if configured_root else Path(__file__).resolve().parents[1]
         self._mods = None
         self._pending: dict[str, dict] = {}
+        self._clean: dict[str, dict] = {}
+        self._clean_tasks: dict[str, asyncio.Task] = {}
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
@@ -37,6 +41,8 @@ class CloudSaverWatchPlugin(Star):
             quark_share = importlib.import_module("csw.quark_share")
             paging = importlib.import_module("csw.paging")
             dedupe = importlib.import_module("csw.dedupe")
+            netdisk = importlib.import_module("csw.netdisk")
+            clean = importlib.import_module("csw.clean")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -60,6 +66,15 @@ class CloudSaverWatchPlugin(Star):
                 "note_for": paging.note_for,
                 "page_entries": paging.page_entries,
                 "merge_pairs": dedupe.merge_pairs,
+                "NetdiskClient": netdisk.NetdiskClient,
+                "NetdiskError": netdisk.NetdiskError,
+                "Entry": netdisk.Entry,
+                "is_junk": clean.is_junk,
+                "filter_junk": clean.filter_junk,
+                "summarize": clean.summarize,
+                "top_dirs": clean.top_dirs,
+                "is_within": clean.is_within,
+                "norm_path": clean.norm_path,
                 "parse_page_command": paging.parse_page_command,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
@@ -603,5 +618,184 @@ class CloudSaverWatchPlugin(Star):
         removed = self._pending.pop(event.unified_msg_origin, None)
         yield event.plain_result("已取消待选。" if removed else "当前没有待选的搜索结果。")
 
+    async def _send_clean(self, umo: str, text: str):
+        try:
+            from astrbot.api.message_components import Plain
+            from astrbot.core.message.message_event_result import MessageChain
+            await self.context.send_message(umo, MessageChain([Plain(text)]))
+        except Exception as exc:
+            logger.warning("网盘管理消息推送失败: %s", exc)
+
+    def _manage_log(self, **row):
+        try:
+            path = self.root / "data" / "manage_log.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception as exc:
+            logger.warning("网盘管理日志写入失败: %s", exc)
+
+    @filter.command("清理")
+    async def clean_start(self, event: AstrMessageEvent):
+        text = (event.message_str or "").strip()
+        path_arg = text[len("/清理"):].strip()
+        async for result in self._start_clean(event, path_arg):
+            yield result
+
+    @filter.regex(r"^(?:清理|扫描)(?:一下)?(?:网盘)?(?:的)?(?:垃圾文件|垃圾|nfo|\.nfo)$")
+    async def clean_start_nl(self, event: AstrMessageEvent):
+        async for result in self._start_clean(event, ""):
+            yield result
+
+    async def _start_clean(self, event, path_arg: str):
+        cfg = self._config()
+        roots = cfg.manage.roots
+        root = self._mods["norm_path"](path_arg) if path_arg else roots[0]
+        if not any(self._mods["is_within"](allowed, root) for allowed in roots):
+            yield event.plain_result("只能操作这些目录：" + "、".join(roots))
+            return
+        umo = event.unified_msg_origin
+        task = self._clean_tasks.get(umo)
+        if task and not task.done():
+            yield event.plain_result("上一个清理任务还在跑，等它结束再发起。")
+            return
+        if not cfg.manage.enabled:
+            yield event.plain_result("网盘管理功能已关闭。")
+            return
+        self._clean[umo] = {"status": "scanning", "root": root, "started_at": time.time()}
+        self._clean_tasks[umo] = asyncio.create_task(self._clean_scan(umo, root))
+        yield event.plain_result(f"开始扫描 {root}，大目录要 1-3 分钟。扫完我直接推给你，回「取消清理」可中止。")
+
+    async def _clean_scan(self, umo: str, root: str):
+        try:
+            cfg = self._config()
+            client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+            files, dirs = await asyncio.to_thread(client.walk, root, workers=cfg.manage.scan_workers)
+            junk = self._mods["filter_junk"](files)
+            limit = cfg.manage.max_files_per_run
+            truncated = len(junk) > limit
+            junk = junk[:limit]
+            stat = self._mods["summarize"](junk)
+            self._clean[umo] = {"status": "ready", "root": root, "files": junk, "stat": stat,
+                                "dirs": dirs, "scanned_at": time.time()}
+            if not stat["count"]:
+                message = f"扫描完成：{dirs} 个目录，没发现垃圾文件。"
+            else:
+                lines = [f"扫描完成：{dirs} 个目录，{stat['count']} 个垃圾文件，共 {self._format_bytes(stat['bytes'])}"]
+                lines.extend(f"· {ext} {count}" for ext, count in sorted(stat["by_ext"].items()))
+                leaders = []
+                for name, count in self._mods["top_dirs"](junk, 3, root):
+                    if count < 10:
+                        continue
+                    short = name if len(name) <= 12 else name[:11] + "…"
+                    leaders.append(f"{short}({count})")
+                if leaders:
+                    lines.append("垃圾最多的：" + "、".join(leaders))
+                lines.append("回「确认清理」删除（进夸克回收站，可恢复），10 分钟内有效。")
+                if truncated:
+                    lines.append(f"（超过单次上限 {limit}，这次只处理前 {limit} 个）")
+                message = "\n".join(lines)
+            await self._send_clean(umo, message)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._clean.pop(umo, None)
+            await self._send_clean(umo, f"扫描失败：{exc}")
+        finally:
+            self._clean_tasks.pop(umo, None)
+
+    @staticmethod
+    def _format_bytes(size: int) -> str:
+        if size >= 1024 ** 3:
+            return f"{size / 1024**3:.1f} GB"
+        if size >= 1024 ** 2:
+            return f"{size / 1024**2:.1f} MB"
+        return f"{size / 1024:.1f} KB"
+
+    @filter.command("确认清理")
+    async def clean_confirm(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        state = self._clean.get(umo)
+        cfg = self._config()
+        if not state or state.get("status") != "ready" or time.time() - state["scanned_at"] > cfg.manage.state_ttl_seconds:
+            self._clean.pop(umo, None)
+            yield event.plain_result("没有待清理的扫描结果，先发「清理网盘垃圾」。")
+            return
+        state["status"] = "deleting"
+        task = asyncio.create_task(self._clean_delete(umo))
+        self._clean_tasks[umo] = task
+        yield event.plain_result(f"开始删除 {state['stat']['count']} 个文件，预计 1-3 分钟，删完推给你。")
+
+    async def _clean_delete(self, umo: str):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        state = self._clean.get(umo)
+        if not state:
+            return
+        cfg = self._config()
+        client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+        root, files = state["root"], state["files"]
+        ok = fail = bytes_freed = 0
+        errors = []
+
+        def delete_one(entry):
+            if entry.is_dir or not self._mods["is_within"](root, entry.path):
+                return "error", entry, "安全校验失败"
+            try:
+                client.delete(entry.path)
+                return "ok", entry, ""
+            except self._mods["NetdiskError"] as exc:
+                return ("missing" if exc.not_found else "error"), entry, str(exc)
+            except Exception as exc:
+                return "error", entry, str(exc)
+
+        try:
+            def delete_batch():
+                results = []
+                with ThreadPoolExecutor(max_workers=cfg.manage.delete_workers) as pool:
+                    futures = [pool.submit(delete_one, entry) for entry in files]
+                    for future in as_completed(futures):
+                        results.append(future.result())
+                return results
+
+            for status, entry, error in await asyncio.to_thread(delete_batch):
+                    if status in ("ok", "missing"):
+                        ok += 1
+                        bytes_freed += entry.size
+                    else:
+                        fail += 1
+                        if len(errors) < 3:
+                            errors.append(error)
+                    self._manage_log(ts=int(time.time()), action="delete", root=root, path=entry.path,
+                                     ok=status in ("ok", "missing"), error=error)
+            message = f"清理完成：成功 {ok} 个，失败 {fail} 个，释放 {self._format_bytes(bytes_freed)}"
+            if errors:
+                message += "\n失败原因：" + "；".join(errors)
+            message += "\n（已进夸克回收站，30 天内可恢复）"
+            await self._send_clean(umo, message)
+        finally:
+            self._clean.pop(umo, None)
+            self._clean_tasks.pop(umo, None)
+
+    @filter.command("取消清理")
+    async def clean_cancel(self, event: AstrMessageEvent):
+        umo = event.unified_msg_origin
+        task = self._clean_tasks.pop(umo, None)
+        if task:
+            task.cancel()
+            self._clean.pop(umo, None)
+            yield event.plain_result("已取消清理任务。")
+        elif self._clean.pop(umo, None):
+            yield event.plain_result("已清空扫描结果。")
+        else:
+            yield event.plain_result("当前没有清理任务或扫描结果。")
+
+    @filter.regex(r"^(?:清空|删除|格式化)(?:整个|全部|所有)?(?:网盘|云盘|目录|文件)(?:的)?(?:所有)?(?:文件)?$")
+    async def clean_dangerous(self, event: AstrMessageEvent):
+        yield event.plain_result("只能删 .nfo/.txt/.url/.htm/Thumbs.db 这类垃圾文件，不提供整目录删除。")
+
     async def terminate(self):
-        return
+        logger.warning("网盘管理：插件重载会中断正在跑的清理任务")
+        for task in self._clean_tasks.values():
+            task.cancel()
+        self._clean_tasks.clear()
+        self._clean.clear()
