@@ -1,0 +1,8 @@
+# Shell 脚本与配置必须在 Linux/NAS 上保持 LF 行尾
+*.sh text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
