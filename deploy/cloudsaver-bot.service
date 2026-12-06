@@ -1,0 +1,14 @@
+[Unit]
+Description=CloudSaver-Bot watcher (search and create qas tasks)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/CloudSaver-Bot
+ExecStart=/opt/CloudSaver-Bot/.venv/bin/python /opt/CloudSaver-Bot/watcher.py
+Nice=10
+IOSchedulingClass=best-effort
+
+[Install]
+WantedBy=multi-user.target

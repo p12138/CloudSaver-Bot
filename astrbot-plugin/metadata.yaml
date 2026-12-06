@@ -1,0 +1,5 @@
+name: cloud_saver_watch
+display_name: CloudSaver 追更
+desc: 搜索资源并创建 quark-auto-save 追更任务，查看监听词和快照状态。
+version: 1.0.0
+author: CloudSaver-Bot

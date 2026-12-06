@@ -129,49 +129,68 @@ python watcher.py --force
 
 ⚠️ `--force` 会按 `max_new_per_run` 建任务，不会一次全建，但仍然建议先 `--dry-run` 看一眼。
 
-## 部署
+## 部署到 NAS（推荐用一键脚本）
 
-### cron（最简单）
-
-```cron
-# 每天 09:00 和 21:00 各扫一次
-0 9,21 * * * cd /path/to/CloudSaver-Bot && /usr/bin/python3 watcher.py >> logs/cron.log 2>&1
-```
-
-### systemd timer
-
-`/etc/systemd/system/cloudsaver-bot.service`
-
-```ini
-[Unit]
-Description=CloudSaver-Bot watcher
-After=network-online.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/path/to/CloudSaver-Bot
-ExecStart=/usr/bin/python3 watcher.py
-Environment=QAS_TOKEN=xxxx
-Environment=ASTRBOT_API_KEY=abk_xxxx
-```
-
-`cloudsaver-bot.timer`
-
-```ini
-[Unit]
-Description=Run CloudSaver-Bot every 6 hours
-
-[Timer]
-OnCalendar=*-*-* 00/6:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
+适用飞牛 / 群晖 / Debian 系 NAS，不需要容器。
 
 ```bash
-systemctl enable --now cloudsaver-bot.timer
+cd /volume1/docker/CloudSaver-Bot        # 换成你实际的路径
+bash deploy/install.sh                   # 建 venv、装依赖、生成 config、装 cron
 ```
+
+脚本第一次运行会生成 `config.json` 后停下。填好里面的 `qas.token`、
+`notify.api_key` / `notify.umo`、`watch.items` 后**再跑一次** `install.sh`，
+它才会安装定时任务（默认每天 09:00 / 21:00）。
+
+改时间用环境变量：`CSB_HOUR="8,20" bash deploy/install.sh`。
+
+验证与排障：
+
+```bash
+.venv/bin/python watcher.py --dry-run    # 看会建什么任务
+.venv/bin/python watcher.py --list       # 看快照统计
+tail -f logs/cron.log                    # 看定时运行日志
+```
+
+`deploy/run.sh` 用 `flock` 防止上一轮没跑完就被再次触发；日志已由 cron 行重定向到 `logs/cron.log`。
+
+### systemd timer（备选，无 crontab 的系统）
+
+把 `deploy/cloudsaver-bot.service` 和 `deploy/cloudsaver-bot.timer` 里的
+`/opt/CloudSaver-Bot` 全部替换成实际路径，再：
+
+```bash
+sudo cp deploy/cloudsaver-bot.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cloudsaver-bot.timer
+systemctl list-timers cloudsaver-bot.timer
+```
+
+timer 默认每天 09:00 / 21:00，带 2 分钟随机延迟，错过的任务开机后补跑。
+
+### 手动 cron
+
+```cron
+0 9,21 * * * /path/to/CloudSaver-Bot/deploy/run.sh >> /path/to/CloudSaver-Bot/logs/cron.log 2>&1
+```
+
+## AstrBot 插件（微信 / QQ 指令）
+
+`astrbot-plugin/` 目录是 AstrBot 插件，让用户能在微信 / QQ 里直接下指令。
+
+**安装**：把整个 `astrbot-plugin/` 目录复制到 `<AstrBot>/data/plugins/cloud_saver_watch/`，
+在 AstrBot WebUI 的插件页重载；因为新增了 `_conf_schema.json`，需要去插件配置里填
+`repo_path` = **CloudSaver-Bot 仓库在 NAS 上的绝对路径**（该目录下要有 `config.json` 和 `csw/`）。
+填完保存并关闭，再重载一次插件。
+
+| 指令 | 作用 |
+| --- | --- |
+| `/追更 关键词` | 立即搜索该关键词，为未建过任务的新资源建 qas 任务（受 `max_new_per_run` 限流） |
+| `/追更列表` | 列出 config.json 里配置的监听关键词 |
+| `/追更状态` | 查看各关键词的基线 / 已建 / 待建 / 失败数量 |
+
+插件和 cron watcher **共用同一份快照**（`data/state.json`），所以两边不会重复建任务。
+关键词必须先写进 `config.json` 的 `watch.items`，插件才接受它——这是为了防止有人随便发个词就灌一堆任务。
 
 ## 命令行
 

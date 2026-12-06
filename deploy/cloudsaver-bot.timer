@@ -1,0 +1,11 @@
+[Unit]
+Description=Run CloudSaver-Bot watcher twice a day
+
+[Timer]
+# 每天 09:00 和 21:00；错过的任务在开机后补跑
+OnCalendar=*-*-* 09,21:00:00
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

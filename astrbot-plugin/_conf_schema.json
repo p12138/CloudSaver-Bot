@@ -1,0 +1,8 @@
+{
+  "repo_path": {
+    "type": "string",
+    "description": "CloudSaver-Bot 仓库根目录（需含 config.json 和 csw/ 包）",
+    "default": "",
+    "hint": "填 NAS 上的绝对路径，例如 /volume1/docker/CloudSaver-Bot。留空仅在本地开发时可用。"
+  }
+}

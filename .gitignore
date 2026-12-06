@@ -8,3 +8,9 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+__pycache__/
+*.pyc
+data/
+logs/
+config.json
+.crontab.new
