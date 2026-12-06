@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -75,8 +76,9 @@ class QuarkShareProbe:
         pwd_id = extract_pwd_id(url)
         if not pwd_id:
             return ShareInfo(alive=None, note="不是夸克分享链接")
+        deadline = time.monotonic() + self.timeout
         try:
-            token = self._share_token(pwd_id, url)
+            token = self._share_token(pwd_id, url, deadline)
         except requests.RequestException as exc:
             logger.info("夸克分享 token 查询失败：%s", type(exc).__name__)
             return ShareInfo(alive=None, note="接口超时")
@@ -86,22 +88,25 @@ class QuarkShareProbe:
         if not stoken:
             return ShareInfo(alive=None, note=token.get("note", "取不到 stoken"))
         try:
-            return self._walk(pwd_id, stoken)
+            return self._walk(pwd_id, stoken, deadline)
         except requests.RequestException as exc:
             logger.info("夸克分享列表查询失败：%s", type(exc).__name__)
             return ShareInfo(alive=None, note="接口超时")
+        except Exception as exc:
+            logger.info("夸克分享探测异常：%s", type(exc).__name__)
+            return ShareInfo(alive=None, note="探测异常")
 
     def probe_many(self, urls: list[str], workers: int = 6) -> list[ShareInfo]:
         if not urls:
             return []
         if not self.cookie:
             return [ShareInfo(alive=None, note="未取到夸克 cookie") for _ in urls]
-        with ThreadPoolExecutor(max_workers=min(workers, len(urls))) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(urls)))) as pool:
             return list(pool.map(self.probe, urls))
 
     # ---------- 内部 ----------
 
-    def _share_token(self, pwd_id: str, url: str) -> dict:
+    def _share_token(self, pwd_id: str, url: str, deadline: float | None = None) -> dict:
         passcode = _PASSCODE_RE.search(url or "")
         try:
             resp = requests.post(
@@ -109,7 +114,7 @@ class QuarkShareProbe:
                 params={"pr": "ucpro", "fr": "pc"},
                 json={"pwd_id": pwd_id, "passcode": passcode.group(1) if passcode else ""},
                 headers=self.headers,
-                timeout=self.timeout,
+                timeout=self._remaining_timeout(deadline),
             )
             payload = resp.json()
         except ValueError:
@@ -122,15 +127,19 @@ class QuarkShareProbe:
             return {"alive": False, "note": message[:24]}
         return {"alive": None, "note": message[:24] or f"code {payload.get('code')}"}
 
-    def _walk(self, pwd_id: str, stoken: str) -> ShareInfo:
+    def _walk(self, pwd_id: str, stoken: str, deadline: float | None = None) -> ShareInfo:
         info = ShareInfo(alive=True, names=[])
         budget = 6  # 一条链接最多发几次列表请求，防止季包把接口打爆
         queue: list[tuple[str, int]] = [("0", 0)]
         seen = 0
         while queue and budget > 0:
+            if deadline is not None and time.monotonic() >= deadline:
+                info.alive = None
+                info.note = "探测超时"
+                break
             fid, depth = queue.pop(0)
             budget -= 1
-            listing = self._list_dir(pwd_id, stoken, fid)
+            listing = self._list_dir(pwd_id, stoken, fid, deadline)
             files = listing.get("list") or []
             for entry in files:
                 if entry.get("dir"):
@@ -150,7 +159,7 @@ class QuarkShareProbe:
                 info.truncated = True
         return info
 
-    def _list_dir(self, pwd_id: str, stoken: str, fid: str) -> dict:
+    def _list_dir(self, pwd_id: str, stoken: str, fid: str, deadline: float | None = None) -> dict:
         params = {
             "pr": "ucpro",
             "fr": "pc",
@@ -163,6 +172,14 @@ class QuarkShareProbe:
             "_fetch_total": "1",
             "_sort": "file_type:asc,file_name:asc",
         }
-        resp = requests.get(_DETAIL_URL, params=params, headers=self.headers, timeout=self.timeout)
+        resp = requests.get(_DETAIL_URL, params=params, headers=self.headers, timeout=self._remaining_timeout(deadline))
         payload = resp.json()
         return payload.get("data") or {}
+
+    def _remaining_timeout(self, deadline: float | None) -> float:
+        if deadline is None:
+            return self.timeout
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise requests.Timeout("单条分享探测超时")
+        return min(self.timeout, remaining)

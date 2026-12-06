@@ -35,6 +35,7 @@ class CloudSaverWatchPlugin(Star):
             labels = importlib.import_module("csw.labels")
             card = importlib.import_module("csw.card")
             quark_share = importlib.import_module("csw.quark_share")
+            paging = importlib.import_module("csw.paging")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -54,6 +55,11 @@ class CloudSaverWatchPlugin(Star):
                 "card_note": labels.card_note,
                 "format_size": labels.format_size,
                 "episode_count": labels.episode_count,
+                "PAGE_SIZE": paging.PAGE_SIZE,
+                "note_for": paging.note_for,
+                "page_entries": paging.page_entries,
+                "parse_page_command": paging.parse_page_command,
+                "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
@@ -77,6 +83,15 @@ class CloudSaverWatchPlugin(Star):
         if not path.is_absolute():
             path = self.root / path
         return self._mods["StateStore"](path)
+
+    def _ensure_qas_task(self, qas, store_path, taskname, shareurl, savepath, enddate):
+        """把同步锁和锁内 HTTP 请求放在同一工作线程，避免等待锁时卡住事件循环。"""
+        with self._mods["state_lock"](store_path, timeout=30):
+            existing = {task.get("taskname") or "" for task in qas.list_tasks()}
+            if taskname in existing:
+                return True
+            qas.add_task(taskname=taskname, shareurl=shareurl, savepath=savepath, enddate=enddate)
+            return False
 
     @filter.command("搜索")
     async def search(self, event: AstrMessageEvent):
@@ -103,19 +118,16 @@ class CloudSaverWatchPlugin(Star):
             qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
             name = self._mods["sanitize_name"](parts[1] if len(parts) > 1 else url.split("/s/")[-1].split("?")[0])
             store_path = self._store(config).path
-            already_exists = False
-            with self._mods["state_lock"](store_path, timeout=30):
-                if name in {task.get("taskname") or "" for task in qas.list_tasks()}:
-                    already_exists = True
-                else:
-                    savepath = f"{config.watch.items[0].save_path.rstrip('/')}/{name}" if config.watch.items and config.watch.items[0].save_path else f"/{name}"
-                    qas.add_task(taskname=name, shareurl=url, savepath=savepath,
-                        enddate=(date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None)
+            savepath = f"{config.watch.items[0].save_path.rstrip('/')}/{name}" if config.watch.items and config.watch.items[0].save_path else f"/{name}"
+            enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
+            already_exists = await asyncio.to_thread(
+                self._ensure_qas_task, qas, store_path, name, url, savepath, enddate
+            )
             if already_exists:
                 yield event.plain_result(f"qas 中已存在任务“{name}”，未重复创建。")
                 return
             try:
-                qas.run_now()
+                await asyncio.to_thread(qas.run_now)
             except self._mods["QasError"] as exc:
                 yield event.plain_result(f"任务“{name}”已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
                 return
@@ -309,7 +321,8 @@ class CloudSaverWatchPlugin(Star):
             if title and title not in cores:
                 cores.append(title)
         year = (detail or {}).get("year") or (main_movie or {}).get("year")
-        ranked = self._mods["rank_items"](results, cores, year, limit=12)
+        total_found = len(results)
+        ranked = self._mods["rank_items"](results, cores, year, limit=24)
         if not ranked:
             yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
             return
@@ -320,36 +333,27 @@ class CloudSaverWatchPlugin(Star):
         same_tier = [
             item for item in ranked
             if (score_title(item.title or "", cores, year) or 0) >= best_score - 60
-        ]
+        ][:24]
 
         # 探测真实体积，顺手把已失效的链接挑出去
         pairs = await self._probe_shares(qas, same_tier)
         alive = [pair for pair in pairs if pair[1].alive is not False]
-        skipped = len(pairs) - len(alive)
-        chosen = alive[:6] or pairs[:6]
-        cards = []
-        pending_items = []
-        for index, (item, info) in enumerate(chosen, 1):
+        total_alive = len(alive)
+        chosen = alive or pairs
+        entries = []
+        for item, info in chosen:
             clean = self._mods["display_title"](item.title or "")
             name = self._mods["short_title"](clean) or "未命名资源"
             episodes = self._mods["episode_count"](clean)
-            cards.append(
-                self._mods["Card"](
-                    index=index,
-                    title=name,
-                    tags=self._mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
-                    meta=self._mods["card_meta"](info.size, episodes, info.files),
-                    dead=info.alive is False,
-                    size=self._mods["format_size"](info.size) or "未知",
-                    note=self._mods["card_note"](info.size, episodes, info.files, item.published or ""),
-                )
-            )
-            pending_items.append({"title": clean or name, "url": item.url})
-        self._pending[event.unified_msg_origin] = {
-            "keyword": keyword,
-            "items": pending_items,
-            "created": time.time(),
-        }
+            entries.append({
+                "title": name,
+                "url": item.url,
+                "tags": self._mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
+                "size": self._mods["format_size"](info.size) or "未知",
+                "meta": self._mods["card_meta"](info.size, episodes, info.files),
+                "note": self._mods["card_note"](info.size, episodes, info.files, item.published or ""),
+                "dead": info.alive is False,
+            })
 
         if detail:
             title = detail.get("title") or main_movie.get("title") or keyword
@@ -378,35 +382,78 @@ class CloudSaverWatchPlugin(Star):
             if not poster:
                 logger.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
 
+        pages = self._mods["total_pages"](len(entries))
+        self._pending[event.unified_msg_origin] = {
+            "keyword": keyword,
+            "poster": poster,
+            "info": info,
+            "entries": entries,
+            "page": 0,
+            "total_found": total_found,
+            "total_alive": total_alive,
+            "probed": len(pairs),
+            "created": time.time(),
+        }
         grid = None
         try:
-            hint = "回复序号即可保存到网盘" + (f"\n已跳过 {skipped} 条失效链接" if skipped else "")
-            grid = await asyncio.to_thread(
-                self._mods["render_sheet"],
-                cards,
-                poster,
-                info,
-                f"{len(cards)} 个版本 · 回复序号保存",
-                hint,
-            )
+            grid = await self._render_page(entries, 0, poster, info, total_found, total_alive, len(pairs))
         except Exception:
             logger.exception("海报墙渲染失败，退回文字列表")
 
         if grid:
             yield event.image_result(grid)
-            lines = [f"{len(cards)} 个版本，回复序号保存，回 /取消 退出。"]
-            if skipped:
-                lines.append(f"已自动跳过 {skipped} 条失效链接。")
-            yield event.plain_result("\n".join(lines))
+            if total_alive:
+                first_line = f"共 {total_found} 条资源，{total_alive} 条可转存。第 1/{pages} 页。"
+            else:
+                first_line = f"共 {total_found} 条资源，全部已失效。第 1/{pages} 页。"
+            turn_page = '，回"下一页"翻页' if pages > 1 else ""
+            yield event.plain_result(first_line + f'\n回复序号保存{turn_page}，/取消 退出。')
             return
 
-        lines = [info, f"匹配 {len(cards)} 条资源，按相关度排序："]
-        for card in cards:
-            lines.append(f"{card.index}. {card.title}  |  {'/'.join(card.tags)}  |  {card.meta}")
-        if skipped:
-            lines.append(f"已自动跳过 {skipped} 条失效链接。")
-        lines.append("回复序号保存，回 /取消 退出。")
-        yield event.plain_result("\n".join(lines))
+        yield event.plain_result(self._page_fallback(entries, 0, pages, total_found, total_alive))
+
+    def _cards_for_page(self, entries, page: int):
+        start = page * self._mods["PAGE_SIZE"]
+        return [
+            self._mods["Card"](
+                index=index,
+                title=entry["title"],
+                tags=entry["tags"],
+                size=entry["size"],
+                meta=entry["meta"],
+                note=entry["note"],
+                dead=entry["dead"],
+            )
+            for index, entry in enumerate(self._mods["page_entries"](entries, page), 1)
+        ]
+
+    async def _render_page(self, entries, page: int, poster, header: str, total_found: int, total_alive: int, probed: int):
+        cards = self._cards_for_page(entries, page)
+        pages = self._mods["total_pages"](len(entries))
+        subheader = f"第 {page + 1}/{pages} 页" if pages > 1 else ""
+        stats_note = f"共 {total_found} 条 · 有效 {total_alive} 条"
+        if total_found > probed:
+            stats_note += f"（检 {probed}）"
+        note = stats_note + "\n" + self._mods["note_for"](page + 1, pages)
+        return await asyncio.to_thread(
+            self._mods["render_sheet"], cards, poster, header, subheader,
+            note,
+        )
+
+    def _page_fallback(self, entries, page: int, pages: int, total_found: int, total_alive: int) -> str:
+        current = self._mods["page_entries"](entries, page)
+        if total_alive:
+            lines = [f"共 {total_found} 条资源，{total_alive} 条可转存。第 {page + 1}/{pages} 页。"]
+        else:
+            lines = [f"共 {total_found} 条资源，全部已失效。第 {page + 1}/{pages} 页。"]
+        for index, entry in enumerate(current, 1):
+            lines.append(f"{index}. {entry['title']}  |  {'/'.join(entry['tags'])}  |  {entry['meta']}")
+        lines.append(self._mods["note_for"](page + 1, pages))
+        if pages > 1:
+            lines.append('回"下一页"翻页，/取消 退出。')
+        else:
+            lines.append("/取消 退出。")
+        return "\n".join(lines)
 
     async def _probe_shares(self, qas, items):
         """并发探测夸克分享的真实体积；失败时返回「未知」而不是中断整次搜索。"""
@@ -414,8 +461,8 @@ class CloudSaverWatchPlugin(Star):
             return []
         try:
             cookie = await asyncio.to_thread(qas.quark_cookie)
-            probe = self._mods["QuarkShareProbe"](cookie)
-            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items])
+            probe = self._mods["QuarkShareProbe"](cookie, timeout=6)
+            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items], workers=10)
         except Exception:
             logger.exception("探测夸克分享体积失败，本次仅按标题展示")
             infos = [self._mods["ShareInfo"]() for _ in items]
@@ -450,12 +497,12 @@ class CloudSaverWatchPlugin(Star):
             return
         match = re.match(r"^\s*(\d{1,2})\s*$", event.get_message_str())
         idx = int(match.group(1)) if match else 0
-        items = state["items"]
-        if idx < 1 or idx > len(items):
-            yield event.plain_result(f"序号超出范围，当前只有 1-{len(items)}。")
+        current_entries = self._mods["page_entries"](state["entries"], state["page"])
+        if idx < 1 or idx > len(current_entries):
+            yield event.plain_result(f"当前页只有 1-{len(current_entries)} 号。")
             event.stop_event()
             return
-        picked = items[idx - 1]
+        picked = state["entries"][state["page"] * self._mods["PAGE_SIZE"] + idx - 1]
         try:
             config = self._config()
             qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
@@ -464,24 +511,67 @@ class CloudSaverWatchPlugin(Star):
             if not savepath:
                 savepath = "/"
             store_path = self._store(config).path
-            already_exists = False
-            with self._mods["state_lock"](store_path, timeout=30):
-                existing = {task.get("taskname") or "" for task in qas.list_tasks()}
-                if taskname in existing:
-                    already_exists = True
-                else:
-                    enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
-                    qas.add_task(taskname=taskname, shareurl=picked["url"], savepath=savepath, enddate=enddate)
+            enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
+            already_exists = await asyncio.to_thread(
+                self._ensure_qas_task, qas, store_path, taskname, picked["url"], savepath, enddate
+            )
             self._pending.pop(origin, None)
             if already_exists:
                 yield event.plain_result(f"qas 中已存在任务「{taskname}」，未重复创建。")
                 event.stop_event()
                 return
-            qas.run_now()
+            await asyncio.to_thread(qas.run_now)
             yield event.plain_result(f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。")
         except Exception as exc:
             logger.exception("序号保存失败")
             yield event.plain_result(f"保存失败：{exc}")
+        event.stop_event()
+
+    @filter.regex(r"^\s*(下一页|下页|翻页|继续|上一页|上页|第\s*\d{1,2}\s*页)\s*$")
+    async def flip_page(self, event: AstrMessageEvent):
+        origin = event.unified_msg_origin
+        state = self._pending.get(origin)
+        if not state or time.time() - state["created"] > 600:
+            return
+        command = self._mods["parse_page_command"](event.get_message_str())
+        if command is None:
+            return
+        direction, value = command
+        current = state["page"]
+        pages = self._mods["total_pages"](len(state["entries"]))
+        if direction == "next":
+            target = current + value
+        elif direction == "prev":
+            target = current - value
+        else:
+            target = value - 1
+        if target == current:
+            yield event.plain_result(f"已经在第 {current + 1} 页了")
+            event.stop_event()
+            return
+        if target < 0 or target >= pages:
+            yield event.plain_result(f"只有 {pages} 页")
+            event.stop_event()
+            return
+
+        state["page"] = target
+        try:
+            image = await self._render_page(
+                state["entries"], target, state["poster"], state["info"],
+                state["total_found"], state["total_alive"], state["probed"],
+            )
+            if image:
+                yield event.image_result(image)
+                yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
+            else:
+                yield event.plain_result(self._page_fallback(
+                    state["entries"], target, pages, state["total_found"], state["total_alive"]
+                ))
+        except Exception:
+            logger.exception("翻页卡片渲染失败，退回文字列表")
+            yield event.plain_result(self._page_fallback(
+                state["entries"], target, pages, state["total_found"], state["total_alive"]
+            ))
         event.stop_event()
 
     @filter.command("取消")
