@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 import requests
 
@@ -12,6 +13,20 @@ _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
     "Referer": "https://movie.douban.com/",
 }
+
+# 豆瓣标题常带 LTR 标记等零宽字符，并在结尾附「 (年份)」，与详情里的年份重复
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
+_TRAILING_YEAR = re.compile(r"\s*[(（]\d{4}[)）]\s*$")
+
+
+def clean_title(raw: str) -> str:
+    """去掉净宽字符与结尾年份后缀，得到干净的片名。"""
+    text = (raw or "").translate(_INVISIBLE).strip()
+    while True:
+        stripped = _TRAILING_YEAR.sub("", text).strip()
+        if stripped == text:
+            return text
+        text = stripped
 
 
 class DoubanClient:
@@ -35,7 +50,7 @@ class DoubanClient:
                 return []
             return [
                 {
-                    "title": item.get("title", ""),
+                    "title": clean_title(item.get("title", "")),
                     "img": item.get("img", ""),
                     "year": item.get("year", ""),
                     "id": str(item.get("id", "")),
@@ -73,7 +88,7 @@ class DoubanClient:
                 "types": subject.get("types") or [],
                 "duration": subject.get("duration", ""),
                 "year": subject.get("release_year", ""),
-                "title": subject.get("title", ""),
+                "title": clean_title(subject.get("title", "")),
                 "region": subject.get("region", ""),
                 "actors": subject.get("actors") or [],
                 "directors": subject.get("directors") or [],

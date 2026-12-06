@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from csw.douban import DoubanClient
+from csw.douban import DoubanClient, clean_title
 
 
 class DoubanClientTests(unittest.TestCase):
@@ -46,6 +46,19 @@ class DoubanClientTests(unittest.TestCase):
     @patch("csw.douban.requests.get", side_effect=requests.RequestException("offline"))
     def test_detail_error_returns_none(self, _get):
         self.assertIsNone(DoubanClient().detail("123"))
+
+    def test_clean_title_removes_zero_width_and_trailing_year(self):
+        self.assertEqual(clean_title("流浪地球\u200e (2019)"), "流浪地球")
+        self.assertEqual(clean_title("奥本海默 Oppenheimer\u200e（2023）"), "奥本海默 Oppenheimer")
+        self.assertEqual(clean_title("三体"), "三体")
+        self.assertEqual(clean_title(""), "")
+
+    @patch("csw.douban.requests.get")
+    def test_detail_title_is_cleaned(self, get):
+        get.return_value = Mock(status_code=200, json=lambda: {
+            "r": 0, "subject": {"title": "繁花\u200e (2023)", "release_year": "2023"},
+        })
+        self.assertEqual(DoubanClient().detail("1")["title"], "繁花")
 
 
 if __name__ == "__main__":
