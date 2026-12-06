@@ -69,7 +69,8 @@ def _account_list(store: AccountStore) -> int:
 
 
 def import_astrbot(source: str | Path, store: AccountStore) -> list[Account]:
-    payload = json.loads(Path(source).read_text(encoding="utf-8"))
+    # AstrBot 的 cmd_config.json 实测带 UTF-8 BOM，必须用 utf-8-sig
+    payload = json.loads(Path(source).read_text(encoding="utf-8-sig"))
     platforms = payload.get("platform") or payload.get("platforms") or []
     imported = []
     for platform in platforms:
