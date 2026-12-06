@@ -32,6 +32,9 @@ class CloudSaverWatchPlugin(Star):
             cloudsaver = importlib.import_module("csw.cloudsaver")
             douban = importlib.import_module("csw.douban")
             rank = importlib.import_module("csw.rank")
+            labels = importlib.import_module("csw.labels")
+            card = importlib.import_module("csw.card")
+            quark_share = importlib.import_module("csw.quark_share")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -40,6 +43,14 @@ class CloudSaverWatchPlugin(Star):
                 "CloudSaverError": cloudsaver.CloudSaverError,
                 "DoubanClient": douban.DoubanClient,
                 "rank_items": rank.rank_items,
+                "score_title": rank.score_title,
+                "QuarkShareProbe": quark_share.QuarkShareProbe,
+                "ShareInfo": quark_share.ShareInfo,
+                "Card": card.Card,
+                "render_grid": card.render_grid,
+                "resolve_tags": labels.resolve_tags,
+                "card_meta": labels.card_meta,
+                "episode_count": labels.episode_count,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
@@ -295,26 +306,44 @@ class CloudSaverWatchPlugin(Star):
             if title and title not in cores:
                 cores.append(title)
         year = (detail or {}).get("year") or (main_movie or {}).get("year")
-        candidates = self._mods["rank_items"](results, cores, year, limit=6)
-        if not candidates:
+        ranked = self._mods["rank_items"](results, cores, year, limit=12)
+        if not ranked:
             yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
             return
 
+        # 只留跟最佳候选同一档位的，差 60 分以上基本是蹭片名的短剧
+        score_title = self._mods["score_title"]
+        best_score = score_title(ranked[0].title or "", cores, year) or 0
+        same_tier = [
+            item for item in ranked
+            if (score_title(item.title or "", cores, year) or 0) >= best_score - 60
+        ]
+
+        # 探测真实体积，顺手把已失效的链接挑出去
+        pairs = await self._probe_shares(qas, same_tier)
+        alive = [pair for pair in pairs if pair[1].alive is not False]
+        skipped = len(pairs) - len(alive)
+        chosen = alive[:6] or pairs[:6]
+        cards = []
+        pending_items = []
+        for index, (item, info) in enumerate(chosen, 1):
+            clean = self._mods["display_title"](item.title or "")
+            name = self._mods["short_title"](clean) or "未命名资源"
+            cards.append(
+                self._mods["Card"](
+                    index=index,
+                    title=name,
+                    tags=self._mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
+                    meta=self._mods["card_meta"](info.size, self._mods["episode_count"](clean), info.files),
+                    dead=info.alive is False,
+                )
+            )
+            pending_items.append({"title": clean or name, "url": item.url})
         self._pending[event.unified_msg_origin] = {
             "keyword": keyword,
-            "items": [
-                {"title": self._mods["display_title"](item.title or "") or "未命名资源", "url": item.url}
-                for item in candidates
-            ],
+            "items": pending_items,
             "created": time.time(),
         }
-        # 豆瓣图有防盗链，平台直连会被 418 拒绝，必须先下载到本地再发
-        if main_movie and main_movie.get("img"):
-            poster = await asyncio.to_thread(douban.download_poster, main_movie["img"])
-            if poster:
-                yield event.image_result(poster)
-            else:
-                logger.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
 
         if detail:
             title = detail.get("title") or main_movie.get("title") or keyword
@@ -336,12 +365,50 @@ class CloudSaverWatchPlugin(Star):
         else:
             info = f"「{keyword}」搜索结果"
 
-        lines = [info, f"匹配 {len(candidates)} 条资源，按相关度排序："]
-        for i, item in enumerate(candidates, 1):
-            name = self._mods["short_title"](item.title or "")
-            lines.append(f"{i}. {name or '未命名资源'}  |  {(item.published or '')[:10]}  |  夸克")
+        # 豆瓣图有防盗链，平台直连会被 418 拒绝，必须先下载到本地再发
+        poster = None
+        if main_movie and main_movie.get("img"):
+            poster = await asyncio.to_thread(douban.download_poster, main_movie["img"])
+            if not poster:
+                logger.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
+
+        grid = None
+        try:
+            grid = await asyncio.to_thread(
+                self._mods["render_grid"], cards, poster, info, f"{len(cards)} 个版本 · 回复序号保存"
+            )
+        except Exception:
+            logger.exception("海报墙渲染失败，退回文字列表")
+
+        if grid:
+            yield event.image_result(grid)
+            lines = [f"{len(cards)} 个版本，回复序号保存，回 /取消 退出。"]
+            if skipped:
+                lines.append(f"已自动跳过 {skipped} 条失效链接。")
+            yield event.plain_result("\n".join(lines))
+            return
+
+        lines = [info, f"匹配 {len(cards)} 条资源，按相关度排序："]
+        for card in cards:
+            lines.append(f"{card.index}. {card.title}  |  {'/'.join(card.tags)}  |  {card.meta}")
+        if skipped:
+            lines.append(f"已自动跳过 {skipped} 条失效链接。")
         lines.append("回复序号保存，回 /取消 退出。")
         yield event.plain_result("\n".join(lines))
+
+    async def _probe_shares(self, qas, items):
+        """并发探测夸克分享的真实体积；失败时返回「未知」而不是中断整次搜索。"""
+        if not items:
+            return []
+        try:
+            cookie = await asyncio.to_thread(qas.quark_cookie)
+            probe = self._mods["QuarkShareProbe"](cookie)
+            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items])
+        except Exception:
+            logger.exception("探测夸克分享体积失败，本次仅按标题展示")
+            infos = [self._mods["ShareInfo"]() for _ in items]
+        return list(zip(items, infos))
+
 
     @filter.regex(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$")
     async def nl_search(self, event: AstrMessageEvent):

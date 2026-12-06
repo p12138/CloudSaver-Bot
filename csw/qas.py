@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import requests
@@ -126,6 +127,23 @@ class QasClient:
         """只取任务列表，不含敏感字段。"""
         config = self.get_config()
         return config.get("tasklist") or []
+
+    def quark_cookie(self) -> str:
+        """取夸克 cookie，用于只读探测分享体积。
+
+        /data 里有账号凭证，这里只在内存缓存 10 分钟，绝不写日志或落盘。
+        """
+        now = time.time()
+        cached = getattr(self, "_cookie_cache", None)
+        if cached and now - cached[0] < 600:
+            return cached[1]
+        config = self.get_config()
+        cookie = config.get("cookie") or ""
+        if isinstance(cookie, list):
+            cookie = "; ".join(str(item) for item in cookie)
+        cookie = str(cookie).strip()
+        self._cookie_cache = (now, cookie)
+        return cookie
 
     def delete_task(self, taskname: str) -> bool:
         """按任务名删除。qas 没有专用删除接口，用整体写回 tasklist 实现。"""
