@@ -26,6 +26,8 @@ class CloudSaverWatchPlugin(Star):
                 "QasClient": qas.QasClient,
                 "QasError": qas.QasError,
                 "StateStore": importlib.import_module("csw.store").StateStore,
+                "state_lock": importlib.import_module("csw.store").state_lock,
+                "is_new_resource": importlib.import_module("csw.store").is_new_resource,
                 "sanitize_name": importlib.import_module("csw.utils").sanitize_name,
             }
 
@@ -62,74 +64,78 @@ class CloudSaverWatchPlugin(Star):
                 return
 
             qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-            store = self._store(config)
-            existing_tasks = {task.get("taskname") or "" for task in qas.list_tasks()}
             suggestions = qas.suggestions(keyword)
-
-            seen: set[str] = set()
-            candidates = []
-            for item in suggestions:
-                if not item.uid or item.uid in seen:
-                    continue
-                seen.add(item.uid)
-                if config.filter.require_title_match and keyword.lower() not in (item.title or "").lower():
-                    continue
-                if config.filter.max_age_days > 0 and item.published:
-                    cutoff = (date.today() - timedelta(days=config.filter.max_age_days)).strftime("%Y-%m-%d")
-                    if item.published[:10] < cutoff:
-                        continue
-                if store.is_known(keyword, item.uid):
-                    continue
-                candidates.append(item)
-            if config.filter.dedupe_by_title:
-                best = {}
-                for item in candidates:
-                    title_key = "".join((item.title or "").split()) or item.uid
-                    current = best.get(title_key)
-                    if current is None or (item.published or "") > (current.published or ""):
-                        best[title_key] = item
-                candidates = list(best.values())
-            candidates.sort(key=lambda item: item.published or "", reverse=True)
-
             created, skipped, failed, deferred = [], [], [], 0
             quota = max(0, int(watch.max_new_per_run))
             built = 0
-            for item in candidates:
-                taskname = self._mods["sanitize_name"](item.title or f"{keyword}-{item.uid[-8:]}")
-                if taskname in existing_tasks:
+            store_path = self._store(config).path
+            with self._mods["state_lock"](store_path, timeout=30):
+                store = self._store(config)
+                existing_tasks = {task.get("taskname") or "" for task in qas.list_tasks()}
+                seen: set[str] = set()
+                candidates = []
+                for item in suggestions:
+                    if not item.uid or item.uid in seen:
+                        continue
+                    seen.add(item.uid)
+                    if config.filter.require_title_match and keyword.lower() not in (item.title or "").lower():
+                        continue
+                    if config.filter.max_age_days > 0 and item.published:
+                        cutoff = (date.today() - timedelta(days=config.filter.max_age_days)).strftime("%Y-%m-%d")
+                        if item.published[:10] < cutoff:
+                            continue
+                    if not self._mods["is_new_resource"](store, keyword, item.uid, item.title, item.url):
+                        continue
+                    candidates.append(item)
+                if config.filter.dedupe_by_title:
+                    best = {}
+                    for item in candidates:
+                        title_key = "".join((item.title or "").split()) or item.uid
+                        current = best.get(title_key)
+                        if current is None or (item.published or "") > (current.published or ""):
+                            best[title_key] = item
+                    candidates = list(best.values())
+                candidates.sort(key=lambda item: item.published or "", reverse=True)
+                for item in candidates:
+                    taskname = self._mods["sanitize_name"](item.title or f"{keyword}-{item.uid[-8:]}")
+                    if taskname in existing_tasks:
+                        store.mark(keyword, item.uid, title=item.title, url=item.url,
+                                   status="created", taskname=taskname,
+                                   note="已存在同名任务，未重复创建")
+                        skipped.append(taskname)
+                        store.save()
+                        continue
+                    if built >= quota:
+                        store.mark(keyword, item.uid, title=item.title, url=item.url,
+                                   status="pending", note="超出本轮配额，下次继续")
+                        deferred += 1
+                        store.save()
+                        continue
+                    built += 1
+                    savepath = f"{watch.save_path.rstrip('/')}/{taskname}" if watch.save_path else f"/{taskname}"
+                    try:
+                        qas.add_task(
+                            taskname=taskname,
+                            shareurl=item.url,
+                            savepath=savepath,
+                            enddate=(date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d")
+                            if config.watch.task_enddate_days > 0 else None,
+                        )
+                    except self._mods["QasError"] as exc:
+                        logger.warning("追更任务创建失败（%s）：%s", taskname, exc)
+                        store.mark(keyword, item.uid, title=item.title, url=item.url,
+                                   status="failed", note=str(exc)[:200])
+                        failed.append(taskname)
+                        store.save()
+                        continue
+                    existing_tasks.add(taskname)
                     store.mark(keyword, item.uid, title=item.title, url=item.url,
-                               status="created", taskname=taskname,
-                               note="已存在同名任务，未重复创建")
-                    skipped.append(taskname)
-                    continue
-                if built >= quota:
-                    store.mark(keyword, item.uid, title=item.title, url=item.url,
-                               status="pending", note="超出本轮配额，下次继续")
-                    deferred += 1
-                    continue
-                built += 1
-                savepath = f"{watch.save_path.rstrip('/')}/{taskname}" if watch.save_path else f"/{taskname}"
-                try:
-                    qas.add_task(
-                        taskname=taskname,
-                        shareurl=item.url,
-                        savepath=savepath,
-                        enddate=(date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d")
-                        if config.watch.task_enddate_days > 0 else None,
-                    )
-                except self._mods["QasError"] as exc:
-                    logger.warning("追更任务创建失败（%s）：%s", taskname, exc)
-                    store.mark(keyword, item.uid, title=item.title, url=item.url,
-                               status="failed", note=str(exc)[:200])
-                    failed.append(taskname)
-                    continue
-                existing_tasks.add(taskname)
-                store.mark(keyword, item.uid, title=item.title, url=item.url,
-                           status="created", taskname=taskname)
-                created.append(taskname)
+                               status="created", taskname=taskname)
+                    created.append(taskname)
+                    store.save()
 
-            store.touch(keyword)
-            store.save()
+                store.touch(keyword)
+                store.save()
             lines = [f"关键词“{keyword}”：搜索到 {len(suggestions)} 条，新增资源 {len(candidates)} 条。",
                      f"已建任务 {len(created)} 个；跳过同名任务 {len(skipped)} 个；失败 {len(failed)} 个；"
                      f"超配额待下轮 {deferred} 个。"]
@@ -167,22 +173,27 @@ class CloudSaverWatchPlugin(Star):
     async def follow_status(self, event: AstrMessageEvent):
         try:
             config = self._config()
-            store = self._store(config)
-            keywords = list(dict.fromkeys(
-                [item.keyword for item in config.watch.items]
-                + list(store.data.get("keywords", {}).keys())
-            ))
-            if not keywords:
-                yield event.plain_result("暂无监听关键词或快照记录。")
-                return
-            lines = ["追更快照状态："]
-            for keyword in keywords:
-                stats = store.stats(keyword)
-                lines.append(
-                    f"- {keyword}：基线 {stats['baseline']}，已建 {stats['created']}，"
-                    f"待建 {stats['pending']}，失败 {stats['failed']}（上次运行：{stats['last_run']}）"
-                )
-            yield event.plain_result("\n".join(lines))
+            store_path = self._store(config).path
+            try:
+                with self._mods["state_lock"](store_path, timeout=3):
+                    store = self._store(config)
+                    keywords = list(dict.fromkeys(
+                        [item.keyword for item in config.watch.items]
+                        + list(store.data.get("keywords", {}).keys())
+                    ))
+                    if not keywords:
+                        yield event.plain_result("暂无监听关键词或快照记录。")
+                        return
+                    lines = ["追更快照状态："]
+                    for keyword in keywords:
+                        stats = store.stats(keyword)
+                        lines.append(
+                            f"- {keyword}：基线 {stats['baseline']}，已建 {stats['created']}，"
+                            f"待建 {stats['pending']}，失败 {stats['failed']}（上次运行：{stats['last_run']}）"
+                        )
+                    yield event.plain_result("\n".join(lines))
+            except TimeoutError:
+                yield event.plain_result("快照正被占用，请稍后再试")
         except Exception as exc:
             logger.exception("读取追更状态失败")
             yield event.plain_result(f"读取追更状态失败：{exc}")

@@ -30,7 +30,7 @@ from csw.config import AppConfig, FilterConfig, WatchItem
 from csw.models import ResourceItem
 from csw.notify import AstrBotNotifier, NotifyError
 from csw.qas import QasClient, QasError
-from csw.store import StateStore
+from csw.store import StateStore, is_new_resource, state_lock
 from csw.utils import sanitize_name, today_str
 
 logger = logging.getLogger("watcher")
@@ -164,7 +164,10 @@ def run(args: argparse.Namespace) -> int:
         except ValueError as exc:
             logger.warning("通知客户端初始化失败：%s", exc)
 
-    store = StateStore(cfg.watch.state_file)
+    state_path = Path(cfg.watch.state_file)
+    if not state_path.is_absolute():
+        state_path = Path(args.config).resolve().parent / state_path
+    store = StateStore(state_path)
 
     def persist() -> None:
         """dry-run 时绝不落盘。"""
@@ -192,14 +195,6 @@ def run(args: argparse.Namespace) -> int:
         logger.error("没有可运行的监听项（检查 config.json 的 watch.items）")
         return 2
 
-    # 现有任务名，防止重复建同名任务
-    try:
-        existing_tasks = {t.get("taskname") or "" for t in qas.list_tasks()}
-        logger.info("qas 现有任务 %d 条", len(existing_tasks))
-    except QasError as exc:
-        logger.error("读取 qas 任务列表失败：%s", exc)
-        return 2
-
     created: list[ResourceItem] = []
     failures = 0
     baselines = 0
@@ -219,14 +214,20 @@ def run(args: argparse.Namespace) -> int:
             found = dedupe_by_title(found)
         logger.info("搜索原始 %d 条 -> 相关且去重后 %d 条", len(raw_items), len(found))
 
-        known = store.items(watch.keyword)
-        is_first_run = store.is_new_keyword(watch.keyword)
+        if args.dry_run:
+            snapshot = StateStore(state_path)
+        else:
+            lock = state_lock(state_path)
+            lock.__enter__()
+            store = StateStore(state_path)
+            snapshot = store
+        is_first_run = snapshot.is_new_keyword(watch.keyword)
         baseline_mode = is_first_run and not args.force
 
-        fresh = [it for it in found if it.uid not in known]
+        fresh = [it for it in found if is_new_resource(snapshot, watch.keyword, it.uid, it.title, it.url)]
 
         # 之前因配额或失败没建成的，优先补上
-        for uid, entry in store.pending(watch.keyword):
+        for uid, entry in snapshot.pending(watch.keyword):
             if not entry.get("url"):
                 continue
             fresh.append(
@@ -247,12 +248,16 @@ def run(args: argparse.Namespace) -> int:
         )
 
         if not fresh:
-            store.touch(watch.keyword)
+            if not args.dry_run:
+                store.touch(watch.keyword)
+                persist()
+                lock.__exit__(None, None, None)
             continue
 
         if baseline_mode:
             for item in fresh:
-                store.mark(
+                if not args.dry_run:
+                    store.mark(
                     watch.keyword,
                     item.uid,
                     title=item.title,
@@ -261,19 +266,29 @@ def run(args: argparse.Namespace) -> int:
                     note="首次运行基线",
                 )
                 baselines += 1
-            store.touch(watch.keyword)
+            if not args.dry_run:
+                store.touch(watch.keyword)
+                persist()
+                lock.__exit__(None, None, None)
             continue
 
         quota = watch.max_new_per_run
         todo, rest = fresh[:quota], fresh[quota:]
 
         for item in todo:
+            try:
+                existing_tasks = {task.get("taskname") or "" for task in qas.list_tasks()}
+            except QasError as exc:
+                logger.error("读取 qas 任务列表失败：%s", exc)
+                failures += 1
+                break
             taskname = sanitize_name(item.title or f"{watch.keyword}-{item.uid[-8:]}")
             savepath = build_savepath(watch.save_path, taskname)
 
             if taskname in existing_tasks:
                 logger.info("跳过（已有同名任务）：%s", taskname)
-                store.mark(
+                if not args.dry_run:
+                    store.mark(
                     watch.keyword,
                     item.uid,
                     title=item.title,
@@ -324,7 +339,8 @@ def run(args: argparse.Namespace) -> int:
             created.append(item)
 
         for item in rest:
-            store.mark(
+            if not args.dry_run:
+                store.mark(
                 watch.keyword,
                 item.uid,
                 title=item.title,
@@ -333,8 +349,10 @@ def run(args: argparse.Namespace) -> int:
                 note="超出本轮配额，下次继续",
             )
 
-        store.touch(watch.keyword)
-        persist()
+        if not args.dry_run:
+            store.touch(watch.keyword)
+            persist()
+            lock.__exit__(None, None, None)
 
     persist()
 

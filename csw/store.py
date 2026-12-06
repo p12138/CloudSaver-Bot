@@ -16,13 +16,55 @@ import json
 import logging
 import os
 import tempfile
+import time
+import hashlib
+import re
+from contextlib import contextmanager
 from pathlib import Path
 
 from .utils import now_str
 
 logger = logging.getLogger(__name__)
 
-STATE_VERSION = 1
+STATE_VERSION = 2
+
+
+@contextmanager
+def state_lock(path: str | Path, timeout: float | None = None):
+    """Cross-process lock shared by watcher and AstrBot."""
+    lock_dir = Path(f"{Path(path)}.lock")
+    lock_dir.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    while True:
+        try:
+            lock_dir.mkdir()
+            break
+        except FileExistsError:
+            if timeout is not None and time.monotonic() - started >= timeout:
+                raise TimeoutError(f"状态文件正被占用：{path}")
+            time.sleep(0.1)
+    try:
+        yield
+    finally:
+        lock_dir.rmdir()
+
+
+def is_new_resource(store, keyword: str, uid: str, title: str, url: str) -> bool:
+    """Compare both normalized title and link fingerprints."""
+    title_fp = re.sub(r"\s+", "", title or "")
+    link_fp = hashlib.sha256((url or uid).strip().encode("utf-8")).hexdigest()
+    entry = store.items(keyword).get(uid)
+    if entry:
+        return entry.get("link_fingerprint", link_fp) != link_fp
+    for old in store.items(keyword).values():
+        old_title = re.sub(r"\s+", "", old.get("title") or "")
+        if title_fp and old_title == title_fp:
+            old_fp = old.get("link_fingerprint") or hashlib.sha256(
+                (old.get("url") or "").strip().encode("utf-8")
+            ).hexdigest()
+            if old_fp == link_fp:
+                return False
+    return True
 
 
 class StateStore:
@@ -43,7 +85,11 @@ class StateStore:
             return
         if isinstance(raw, dict) and "keywords" in raw:
             self.data = raw
-            self.data.setdefault("version", STATE_VERSION)
+            self.data["version"] = STATE_VERSION
+            for bucket in self.data.get("keywords", {}).values():
+                for uid, entry in (bucket.get("items") or {}).items():
+                    entry.setdefault("title_fingerprint", re.sub(r"\s+", "", entry.get("title") or ""))
+                    entry.setdefault("link_fingerprint", hashlib.sha256((entry.get("url") or uid).strip().encode("utf-8")).hexdigest())
 
     def save(self) -> None:
         """原子写：先写临时文件再替换，避免中断留下半个 JSON。"""
@@ -103,6 +149,8 @@ class StateStore:
             "status": status,
             "taskname": taskname or existing.get("taskname", ""),
             "note": note or existing.get("note", ""),
+            "title_fingerprint": re.sub(r"\s+", "", title or existing.get("title", "")),
+            "link_fingerprint": hashlib.sha256((url or existing.get("url") or uid).strip().encode("utf-8")).hexdigest(),
         }
 
     def pending(self, keyword: str) -> list[tuple[str, dict]]:
