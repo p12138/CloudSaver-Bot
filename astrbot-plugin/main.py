@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import asyncio
 import importlib
 import re
 import time
@@ -259,12 +260,16 @@ class CloudSaverWatchPlugin(Star):
         config = self._config()
         qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
         douban = self._mods["DoubanClient"]()
-        dlist = douban.search(keyword, limit=3)
+        dlist = await asyncio.to_thread(douban.search, keyword, limit=3)
         # 豆瓣 suggest 按热度排序，首条未必是用户要的那一部（如搜「流浪地球」首条是第二部）
         exact = [item for item in dlist if item.get("title") == keyword]
         main_movie = (exact or dlist or [None])[0]
-        detail = douban.detail(main_movie["id"]) if main_movie and main_movie.get("id") else None
-        results = qas.suggestions(keyword)
+        detail = (
+            await asyncio.to_thread(douban.detail, main_movie["id"])
+            if main_movie and main_movie.get("id")
+            else None
+        )
+        results = await asyncio.to_thread(qas.suggestions, keyword)
         results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
         if config.filter.require_title_match:
             results = [item for item in results if keyword.lower() in (item.title or "").lower()]
