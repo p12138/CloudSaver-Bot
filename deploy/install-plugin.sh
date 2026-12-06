@@ -136,6 +136,12 @@ else
       die "备份旧插件失败（$BACKUP_DIR 里没有 main.py），已中止，原目录未改动"
     fi
     say "      旧版本已备份到: $BACKUP_DIR"
+    # 只保留最近 3 份，避免反复更新时堆积
+    stale="$(ls -1dt "$ASTRBOT_DATA/plugin-backups/${PLUGIN_ID}-"* 2>/dev/null | tail -n +4 || true)"
+    if [ -n "$stale" ]; then
+      echo "$stale" | while IFS= read -r old; do rm -rf "$old"; done
+      say "      已清理更早的备份（保留最近 3 份）"
+    fi
     rm -rf "$DST"
   fi
   mkdir -p "$DST"
