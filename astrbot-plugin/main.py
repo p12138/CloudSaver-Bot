@@ -1088,6 +1088,8 @@ class CloudSaverWatchPlugin(Star):
             message = f"归位完成：{succeeded} 组 / {file_count} 个文件。"
             if failures:
                 message += f"\n失败 {len(failures)} 组：" + "、".join(failures)
+            if state.get("truncated"):
+                message += '\n（本轮受单次上限限制，还有未处理的组，再发「归位」可继续。）'
             await self._send_clean(umo, message)
         except Exception as exc:
             await self._send_clean(umo, self._drive_error_text(exc))

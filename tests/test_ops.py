@@ -11,6 +11,11 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(parse_move("a、b、c 到 x"), (["a", "b", "c"], "x"))
         self.assertEqual(parse_move("移动 1,3 到 个人影视"), (["1", "3"], "个人影视"))
         self.assertIsNone(parse_move("随便说句话"))
+        # 文件名自带空格时不能被空格拆开
+        self.assertEqual(parse_move("大佛普拉斯 (2017).mp4 到 备份"), (["大佛普拉斯 (2017).mp4"], "备份"))
+        self.assertEqual(parse_move('功夫女足.4K HDR 高码率.mkv,功夫女足.4K HDR 高码率.nfo 到 影视'), (['功夫女足.4K HDR 高码率.mkv', '功夫女足.4K HDR 高码率.nfo'], '影视'))
+        self.assertEqual(parse_move('1 3 到 影视'), (['1', '3'], '影视'))
+        self.assertEqual(parse_move('1,3 到 个人影视'), (['1', '3'], '个人影视'))
 
     def test_parse_rename(self):
         self.assertEqual(parse_rename("重命名 1 赘婿4K合集"), ("1", "赘婿4K合集"))

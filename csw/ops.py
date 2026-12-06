@@ -64,7 +64,12 @@ def parse_move(text: str) -> tuple[list[str], str] | None:
     if not match:
         return None
     source, target = match.groups()
-    specs = [part for part in re.split(r"[,，、\s]+", source.strip()) if part]
+    candidates = [part.strip() for part in re.split(r"[,\uFF0C\u3001]+", source.strip()) if part.strip()]
+    if len(candidates) == 1 and " " in candidates[0]:
+        tokens = candidates[0].split()
+        if all(re.fullmatch(r"\d+(?:-\d+)?", token) for token in tokens):
+            candidates = tokens
+    specs = candidates
     return (specs, target.strip()) if specs and target.strip() else None
 
 
