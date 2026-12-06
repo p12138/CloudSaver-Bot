@@ -2,7 +2,15 @@
 
 import unittest
 
-from csw.labels import card_meta, episode_count, format_size, quality_tags, resolve_tags, size_quality
+from csw.labels import (
+    card_meta,
+    card_note,
+    episode_count,
+    format_size,
+    quality_tags,
+    resolve_tags,
+    size_quality,
+)
 
 
 class FormatSizeTest(unittest.TestCase):
@@ -71,6 +79,17 @@ class CardMetaTest(unittest.TestCase):
 
     def test_unknown(self):
         self.assertEqual(card_meta(0, None, None), "体积未知")
+
+
+class CardNoteTest(unittest.TestCase):
+    def test_episodes_with_date(self):
+        self.assertEqual(card_note(int(41.2 * 1024**3), 30, 32, "2026-12-01 10:00"), "30 集 · 2026-12-01")
+
+    def test_files_without_date(self):
+        self.assertEqual(card_note(0, None, 96), "96 个文件")
+
+    def test_unknown(self):
+        self.assertEqual(card_note(0, None, None), "体积未知")
 
 
 if __name__ == "__main__":

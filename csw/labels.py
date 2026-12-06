@@ -125,3 +125,20 @@ def card_meta(size_bytes: int | None, episodes: int | None, files: int | None) -
     if size_text:
         parts.append(f"共 {size_text}")
     return " · ".join(parts) or "体积未知"
+
+
+def card_note(
+    size_bytes: int | None,
+    episodes: int | None,
+    files: int | None,
+    published: str = "",
+) -> str:
+    """版本行底部那行：体积已经在右侧单独显示，这里只留集数/文件数与日期。"""
+    parts: list[str] = []
+    if episodes:
+        parts.append(f"{episodes} 集")
+    elif files:
+        parts.append(f"{files} 个文件")
+    if published:
+        parts.append(published[:10])
+    return " · ".join(parts) or "体积未知"

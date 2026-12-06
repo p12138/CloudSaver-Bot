@@ -48,8 +48,11 @@ class CloudSaverWatchPlugin(Star):
                 "ShareInfo": quark_share.ShareInfo,
                 "Card": card.Card,
                 "render_grid": card.render_grid,
+                "render_sheet": card.render_sheet,
                 "resolve_tags": labels.resolve_tags,
                 "card_meta": labels.card_meta,
+                "card_note": labels.card_note,
+                "format_size": labels.format_size,
                 "episode_count": labels.episode_count,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
@@ -329,13 +332,16 @@ class CloudSaverWatchPlugin(Star):
         for index, (item, info) in enumerate(chosen, 1):
             clean = self._mods["display_title"](item.title or "")
             name = self._mods["short_title"](clean) or "未命名资源"
+            episodes = self._mods["episode_count"](clean)
             cards.append(
                 self._mods["Card"](
                     index=index,
                     title=name,
                     tags=self._mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
-                    meta=self._mods["card_meta"](info.size, self._mods["episode_count"](clean), info.files),
+                    meta=self._mods["card_meta"](info.size, episodes, info.files),
                     dead=info.alive is False,
+                    size=self._mods["format_size"](info.size) or "未知",
+                    note=self._mods["card_note"](info.size, episodes, info.files, item.published or ""),
                 )
             )
             pending_items.append({"title": clean or name, "url": item.url})
@@ -374,8 +380,14 @@ class CloudSaverWatchPlugin(Star):
 
         grid = None
         try:
+            hint = "回复序号即可保存到网盘" + (f"\n已跳过 {skipped} 条失效链接" if skipped else "")
             grid = await asyncio.to_thread(
-                self._mods["render_grid"], cards, poster, info, f"{len(cards)} 个版本 · 回复序号保存"
+                self._mods["render_sheet"],
+                cards,
+                poster,
+                info,
+                f"{len(cards)} 个版本 · 回复序号保存",
+                hint,
             )
         except Exception:
             logger.exception("海报墙渲染失败，退回文字列表")
