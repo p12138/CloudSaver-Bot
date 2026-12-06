@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import sys
 import importlib
+import re
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -17,17 +19,20 @@ class CloudSaverWatchPlugin(Star):
         configured_root = (config.get("repo_path") or "").strip()
         self.root = Path(configured_root).expanduser() if configured_root else Path(__file__).resolve().parents[1]
         self._mods = None
+        self._pending: dict[str, dict] = {}
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
             qas = importlib.import_module("csw.qas")
             cloudsaver = importlib.import_module("csw.cloudsaver")
+            douban = importlib.import_module("csw.douban")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
                 "QasError": qas.QasError,
                 "CloudSaverClient": cloudsaver.CloudSaverClient,
                 "CloudSaverError": cloudsaver.CloudSaverError,
+                "DoubanClient": douban.DoubanClient,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
@@ -57,38 +62,8 @@ class CloudSaverWatchPlugin(Star):
             yield event.plain_result("用法：/搜索 <关键词>")
             return
         try:
-            config = self._config()
-            watch = next((item for item in config.watch.items if item.keyword == keyword), None)
-            source = watch.source if watch else "qas"
-            if source == "cloudsaver":
-                if not config.cloudsaver.enabled:
-                    yield event.plain_result("CloudSaver 搜索源未启用，请在 config.json 中设置 cloudsaver.enabled=true。")
-                    return
-                client = self._mods["CloudSaverClient"](config.cloudsaver.base_url, config.cloudsaver.username, config.cloudsaver.password)
-                results = client.search(keyword)
-            else:
-                client = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-                results = client.suggestions(keyword)
-            results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
-            if config.filter.require_title_match:
-                results = [item for item in results if keyword.lower() in (item.title or "").lower()]
-            if config.filter.max_age_days > 0:
-                cutoff = (date.today() - timedelta(days=config.filter.max_age_days)).strftime("%Y-%m-%d")
-                results = [item for item in results if not item.published or item.published[:10] >= cutoff]
-            unique = {}
-            for item in results:
-                if item.uid and item.uid not in unique:
-                    unique[item.uid] = item
-            results = list(unique.values())
-            results.sort(key=lambda item: item.published or "", reverse=True)
-            if not results:
-                yield event.plain_result(f"没有找到“{keyword}”的匹配资源。")
-                return
-            lines = [f"“{keyword}”找到 {len(results)} 条，显示前 8 条（来源：{source}）："]
-            for index, item in enumerate(results[:8], 1):
-                lines.append(f"{index}. {item.title or '未命名'}\n{item.url}")
-            lines.append("复制链接后用 /保存 <分享链接> [任务名] 保存到 qas。")
-            yield event.plain_result("\n".join(lines))
+            async for result in self._do_interactive_search(event, keyword):
+                yield result
         except Exception as exc:
             logger.exception("搜索指令发生异常")
             yield event.plain_result(f"搜索失败：{exc}")
@@ -277,6 +252,130 @@ class CloudSaverWatchPlugin(Star):
         except Exception as exc:
             logger.exception("读取追更状态失败")
             yield event.plain_result(f"读取追更状态失败：{exc}")
+
+    async def _do_interactive_search(self, event, keyword: str):
+        config = self._config()
+        qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
+        douban = self._mods["DoubanClient"]()
+        dlist = douban.search(keyword, limit=3)
+        main_movie = dlist[0] if dlist else None
+        detail = douban.detail(main_movie["id"]) if main_movie and main_movie.get("id") else None
+        results = qas.suggestions(keyword)
+        results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
+        if config.filter.require_title_match:
+            results = [item for item in results if keyword.lower() in (item.title or "").lower()]
+        unique = {}
+        for item in results:
+            key = item.title or item.url
+            if key not in unique:
+                unique[key] = item
+        results = list(unique.values())
+        results.sort(key=lambda item: item.published or "", reverse=True)
+        candidates = results[:6]
+        if not candidates:
+            yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
+            return
+
+        self._pending[event.unified_msg_origin] = {
+            "keyword": keyword,
+            "items": [{"title": item.title or "未命名资源", "url": item.url} for item in candidates],
+            "created": time.time(),
+        }
+        if main_movie and main_movie.get("img"):
+            yield event.image_result(main_movie["img"])
+
+        if detail:
+            title = detail.get("title") or main_movie.get("title") or keyword
+            info = f"《{title}》"
+            if detail.get("year"):
+                info += f"({detail['year']})"
+            extras = []
+            if detail.get("rate"):
+                extras.append(f"★{detail['rate']}")
+            if detail.get("types"):
+                extras.append("/".join(detail["types"]) if isinstance(detail["types"], list) else str(detail["types"]))
+            if detail.get("duration"):
+                extras.append(str(detail["duration"]))
+            if extras:
+                info += " " + " ".join(extras)
+        elif main_movie:
+            title = main_movie.get("title") or keyword
+            info = f"《{title}》({main_movie.get('year')})" if main_movie.get("year") else f"《{title}》"
+        else:
+            info = f"「{keyword}」搜索结果"
+
+        lines = [info, f"共找到 {len(results)} 条，显示前 {len(candidates)} 条："]
+        for i, item in enumerate(candidates, 1):
+            lines.append(f"{i}. {item.title or '未命名资源'}  |  {(item.published or '')[:10]}  |  夸克")
+        lines.append("回复序号保存，回 /取消 退出。")
+        yield event.plain_result("\n".join(lines))
+
+    @filter.regex(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$")
+    async def nl_search(self, event: AstrMessageEvent):
+        match = re.match(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$", event.get_message_str().strip())
+        keyword = match.group(1) if match else ""
+        keyword = re.sub(r"(?:的资源|电视剧|电影|的剧|的|吧|呢|啊)+$", "", keyword).strip()
+        if not keyword:
+            yield event.plain_result("想看什么？直接说片名就行，比如「我想看流浪地球」")
+            event.stop_event()
+            return
+        try:
+            async for result in self._do_interactive_search(event, keyword):
+                yield result
+        except Exception as exc:
+            logger.exception("自然语言搜索失败")
+            yield event.plain_result(f"搜索失败：{exc}")
+        event.stop_event()
+
+    @filter.regex(r"^\s*(\d{1,2})\s*$")
+    async def pick_number(self, event: AstrMessageEvent):
+        origin = event.unified_msg_origin
+        state = self._pending.get(origin)
+        if not state:
+            return
+        if time.time() - state["created"] > 600:
+            self._pending.pop(origin, None)
+            return
+        match = re.match(r"^\s*(\d{1,2})\s*$", event.get_message_str())
+        idx = int(match.group(1)) if match else 0
+        items = state["items"]
+        if idx < 1 or idx > len(items):
+            yield event.plain_result(f"序号超出范围，当前只有 1-{len(items)}。")
+            event.stop_event()
+            return
+        picked = items[idx - 1]
+        try:
+            config = self._config()
+            qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
+            taskname = self._mods["sanitize_name"](picked["title"])
+            savepath = config.watch.items[0].save_path if config.watch.items else "/"
+            if not savepath:
+                savepath = "/"
+            store_path = self._store(config).path
+            already_exists = False
+            with self._mods["state_lock"](store_path, timeout=30):
+                existing = {task.get("taskname") or "" for task in qas.list_tasks()}
+                if taskname in existing:
+                    already_exists = True
+                else:
+                    enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
+                    qas.add_task(taskname=taskname, shareurl=picked["url"], savepath=savepath, enddate=enddate)
+            self._pending.pop(origin, None)
+            if already_exists:
+                yield event.plain_result(f"qas 中已存在任务「{taskname}」，未重复创建。")
+                event.stop_event()
+                return
+            qas.run_now()
+            yield event.plain_result(f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。")
+        except Exception as exc:
+            logger.exception("序号保存失败")
+            yield event.plain_result(f"保存失败：{exc}")
+        event.stop_event()
+
+    @filter.command("取消")
+    async def cancel_pick(self, event: AstrMessageEvent):
+        removed = self._pending.pop(event.unified_msg_origin, None)
+        yield event.plain_result("已取消待选。" if removed else "当前没有待选的搜索结果。")
 
     async def terminate(self):
         return
