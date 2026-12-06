@@ -1,0 +1,31 @@
+{
+  "qas": {
+    "base_url": "https://qs.fnfwq.xyz",
+    "token": "在 quark-auto-save 系统配置的 API 区块复制"
+  },
+  "cloudsaver": {
+    "enabled": false,
+    "base_url": "https://cloud.fnfwq.xyz",
+    "username": "",
+    "password": ""
+  },
+  "notify": {
+    "enabled": true,
+    "base_url": "https://bot.fnfwq.xyz",
+    "api_key": "abk_xxx",
+    "umo": "weixin_personal_suvy:FriendMessage:openid@im.wechat"
+  },
+  "watch": {
+    "task_enddate_days": 30,
+    "state_file": "data/state.json",
+    "items": [
+      {
+        "keyword": "示例关键词",
+        "save_path": "/来自：分享/影视",
+        "source": "qas",
+        "max_new_per_run": 3,
+        "enabled": true
+      }
+    ]
+  }
+}

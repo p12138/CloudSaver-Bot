@@ -1,0 +1,169 @@
+"""配置加载。
+
+约定：
+- 凭证只放在 config.json（已被 .gitignore 排除），或同名环境变量里。
+- 环境变量优先级高于文件，便于在 NAS 上用 docker/systemd 注入。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class QasConfig:
+    base_url: str = ""
+    token: str = ""
+
+
+@dataclass
+class CloudSaverConfig:
+    enabled: bool = False
+    base_url: str = ""
+    username: str = ""
+    password: str = ""
+
+
+@dataclass
+class NotifyConfig:
+    enabled: bool = False
+    base_url: str = ""
+    api_key: str = ""
+    umo: str = ""
+
+
+@dataclass
+class WatchItem:
+    keyword: str = ""
+    save_path: str = ""
+    source: str = "qas"  # qas | cloudsaver
+    max_new_per_run: int = 3
+    enabled: bool = True
+
+
+@dataclass
+class FilterConfig:
+    """搜索结果的清洗规则。
+
+    PanSou 这类聚合源的搜索是泛匹配：搜「赘婿」会返回上千条影视资源，
+    只有一部分标题真的含这个词，而且同一部剧会被多个频道重复收录成
+    上百个不同链接。不先过滤就去建任务，会瞬间把 qas 灌满。
+    """
+
+    require_title_match: bool = True
+    max_age_days: int = 60
+    dedupe_by_title: bool = True
+
+
+@dataclass
+class WatchConfig:
+    task_enddate_days: int = 30
+    state_file: str = "data/state.json"
+    items: list[WatchItem] = field(default_factory=list)
+
+
+@dataclass
+class AppConfig:
+    qas: QasConfig = field(default_factory=QasConfig)
+    cloudsaver: CloudSaverConfig = field(default_factory=CloudSaverConfig)
+    notify: NotifyConfig = field(default_factory=NotifyConfig)
+    watch: WatchConfig = field(default_factory=WatchConfig)
+    filter: FilterConfig = field(default_factory=FilterConfig)
+    source_path: str = ""
+
+    @classmethod
+    def load(cls, path: str | Path = "config.json") -> "AppConfig":
+        raw_path = Path(path)
+        data: dict = {}
+        if raw_path.exists():
+            data = json.loads(raw_path.read_text(encoding="utf-8"))
+        elif raw_path.name != "config.json":
+            # 显式指定了别的文件却不存在，直接报错，避免静默用默认值跑起来
+            raise FileNotFoundError(f"配置文件不存在: {raw_path}")
+
+        qas_raw = data.get("qas") or {}
+        cs_raw = data.get("cloudsaver") or {}
+        nt_raw = data.get("notify") or {}
+        watch_raw = data.get("watch") or {}
+        filter_raw = data.get("filter") or {}
+
+        cfg = cls(
+            qas=QasConfig(
+                base_url=(qas_raw.get("base_url") or "").rstrip("/"),
+                token=qas_raw.get("token") or "",
+            ),
+            cloudsaver=CloudSaverConfig(
+                enabled=bool(cs_raw.get("enabled")),
+                base_url=(cs_raw.get("base_url") or "").rstrip("/"),
+                username=cs_raw.get("username") or "",
+                password=cs_raw.get("password") or "",
+            ),
+            notify=NotifyConfig(
+                enabled=bool(nt_raw.get("enabled")),
+                base_url=(nt_raw.get("base_url") or "").rstrip("/"),
+                api_key=nt_raw.get("api_key") or "",
+                umo=nt_raw.get("umo") or "",
+            ),
+            watch=WatchConfig(
+                task_enddate_days=int(watch_raw.get("task_enddate_days") or 30),
+                state_file=watch_raw.get("state_file") or "data/state.json",
+                items=[
+                    WatchItem(
+                        keyword=(it.get("keyword") or "").strip(),
+                        save_path=(it.get("save_path") or "").rstrip("/"),
+                        source=(it.get("source") or "qas").lower(),
+                        max_new_per_run=max(0, int(it.get("max_new_per_run") or 3)),
+                        enabled=bool(it.get("enabled", True)),
+                    )
+                    for it in (watch_raw.get("items") or [])
+                    if (it.get("keyword") or "").strip()
+                ],
+            ),
+            filter=FilterConfig(
+                require_title_match=bool(filter_raw.get("require_title_match", True)),
+                max_age_days=int(filter_raw.get("max_age_days") or 60),
+                dedupe_by_title=bool(filter_raw.get("dedupe_by_title", True)),
+            ),
+            source_path=str(raw_path),
+        )
+        cfg._apply_env()
+        return cfg
+
+    def _apply_env(self) -> None:
+        """环境变量覆盖，只处理凭证类字段，避免配置被意外整体替换。"""
+        if v := os.environ.get("QAS_BASE_URL"):
+            self.qas.base_url = v.rstrip("/")
+        if v := os.environ.get("QAS_TOKEN"):
+            self.qas.token = v
+        if v := os.environ.get("CLOUDSAVER_PASSWORD"):
+            self.cloudsaver.password = v
+        if v := os.environ.get("ASTRBOT_API_KEY"):
+            self.notify.api_key = v
+        if v := os.environ.get("ASTRBOT_UMO"):
+            self.notify.umo = v
+
+    def masked(self) -> dict:
+        """给日志用的脱敏视图，永不打印完整凭证。"""
+
+        def mask(value: str, keep: int = 4) -> str:
+            if not value:
+                return "(未设置)"
+            if len(value) <= keep * 2:
+                return "***"
+            return f"{value[:keep]}...{value[-keep:]}"
+
+        return {
+            "配置文件": self.source_path,
+            "qas": f"{self.qas.base_url or '(未设置)'} token={mask(self.qas.token)}",
+            "cloudsaver": f"enabled={self.cloudsaver.enabled} "
+            f"{self.cloudsaver.base_url or '(未设置)'} "
+            f"user={self.cloudsaver.username or '(未设置)'} "
+            f"password={mask(self.cloudsaver.password, 2)}",
+            "notify": f"enabled={self.notify.enabled} "
+            f"{self.notify.base_url or '(未设置)'} key={mask(self.notify.api_key, 6)} "
+            f"umo={self.notify.umo or '(未设置)'}",
+            "监听项": len([it for it in self.watch.items if it.enabled]),
+        }

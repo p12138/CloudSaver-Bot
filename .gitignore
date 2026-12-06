@@ -1,0 +1,10 @@
+# 凭证与运行数据，绝不提交
+config.json
+data/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

@@ -1,0 +1,217 @@
+# CloudSaver-Bot
+
+把「搜索资源」和「quark-auto-save 追更」缝在一起的最小胶水层。
+
+一句话：**定时搜关键词 → 发现没见过的资源 → 在 quark-auto-save 建一条追更任务 → 推微信通知。**
+
+<p align="center">
+  <b>定时搜索</b> → <b>快照比对</b> → <b>建 qas 任务</b> → <b>微信/QQ 通知</b>
+</p>
+
+---
+
+## 它解决什么问题
+
+quark-auto-save（下称 qas）的追更是「盯住一个分享链接，比对里面有没有新文件」。
+这在**合集型分享**（整季塞在一个链接里）下很完美，但遇到**散帖型分享**（每集一个新链接）就失效——
+它盯的那个链接永远不会有新文件。
+
+CloudSaver 能搜到资源，但没有定时/订阅能力。
+官方内置的「夸克自动转存」推送理论上能把两者连起来，但在本环境实测从未触发（日志为空），
+而且它只会机械地为每次转存建任务，做不到去重与配额控制。
+
+所以这个仓库只做 qas 和 CloudSaver 都没做的那一段：**定时发现 + 受控建任务**。
+
+```
+定时器(本仓库) → 搜索 → 快照 diff → 建 qas 任务 → qas 定时增量转存 → 通知
+```
+
+## 设计取舍
+
+| 决定 | 原因 |
+| --- | --- |
+| 搜索优先走 qas `/task_suggestions` | 返回结构直接就是「可建任务的候选」，`shareurl` 可直接用，省掉一整层解析 |
+| 去重按 **标题** 而不是链接 | 实测同一部剧被几十个频道重复收录成上百个**不同** `pwd_id`，只按链接去重等于没去重 |
+| 标题必须含关键词 | 聚合源是泛匹配，搜「赘婿」返回 1608 条，真正相关的只有 31 条 |
+| 快照存 JSON 文件 | 数据量小，`cp` 一个文件就是备份，不引入数据库依赖 |
+| 首次运行只建基线 | 否则第一次跑就会把搜到的几十条历史资源全建成任务，瞬间灌满 qas |
+| 建任务只传三个必填字段 | qas 会自动补 `addition`；多余字段（尤其 `runweek: null`）会引发执行期 TypeError |
+
+## 快速开始
+
+```bash
+python -m pip install -r requirements.txt
+
+cp config.example.json config.json
+# 编辑 config.json，填 qas token、AstrBot api_key / umo、要追的关键词
+
+python watcher.py --dry-run    # 先看会发生什么，不写任何东西
+python watcher.py              # 首次运行会自动建基线，不建任务
+python watcher.py              # 第二次开始，发现新资源就建任务并通知
+python watcher.py --list       # 查看快照统计
+```
+
+## 配置说明
+
+```jsonc
+{
+  "qas": {
+    "base_url": "https://qs.example.com",   // quark-auto-save 地址
+    "token": "..."                           // WebUI「系统配置 → API」里的 Token
+  },
+  "cloudsaver": {
+    "enabled": false,                        // 备选搜索源，默认关闭
+    "base_url": "https://cloud.example.com",
+    "username": "",                          // CloudSaver 账号
+    "password": ""                           // 建议改用环境变量 CLOUDSAVER_PASSWORD
+  },
+  "notify": {
+    "enabled": true,
+    "base_url": "https://bot.example.com",   // AstrBot 地址
+    "api_key": "abk_xxx",                    // AstrBot OpenAPI Key，需要 im scope
+    "umo": "weixin_personal_suvy:FriendMessage:xxxx@im.wechat"
+  },
+  "filter": {
+    "require_title_match": true,             // 标题必须含关键词
+    "max_age_days": 60,                      // 只看最近 N 天发布的，0 表示不限
+    "dedupe_by_title": true                  // 同名资源只留最新一条
+  },
+  "watch": {
+    "task_enddate_days": 30,                 // 任务到期日；0 表示永不过期
+    "state_file": "data/state.json",
+    "items": [
+      {
+        "keyword": "赘婿",
+        "save_path": "/来自：分享/影视",      // qas 的保存根目录，不要带结尾斜杠
+        "source": "qas",                     // qas | cloudsaver
+        "max_new_per_run": 3,                // 每轮最多建几个任务，防止一次灌爆
+        "enabled": true
+      }
+    ]
+  }
+}
+```
+
+### UMO 怎么填
+
+AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
+
+- **第一段必须是 bot_id**（如 `weixin_personal_suvy`、`娃哈哈`），不是适配器类型名（写 `weixin_oc` 会报 `Bot not found`）
+- 个人微信：`weixin_personal_suvy:FriendMessage:<openid>@im.wechat`
+- QQ 群：`娃哈哈:GroupMessage:<group_openid>`
+- 拿法：AstrBot WebUI 左侧「会话」页面直接可复制
+
+### 环境变量覆盖
+
+凭证可以只放在环境里，不进配置文件：
+
+| 变量 | 覆盖项 |
+| --- | --- |
+| `QAS_BASE_URL` / `QAS_TOKEN` | `qas.base_url` / `qas.token` |
+| `CLOUDSAVER_PASSWORD` | `cloudsaver.password` |
+| `ASTRBOT_API_KEY` / `ASTRBOT_UMO` | `notify.api_key` / `notify.umo` |
+
+## 基线机制（重要）
+
+第一次扫某个关键词时，**只记录快照，不建任务**：
+
+```
+第一次:  搜索 31 条 → 全部记为 baseline → 建 0 个任务
+第二次:  搜索 31 条 → 都是老朋友 → 建 0 个任务
+第 N 次: 搜索 33 条 → 多出 2 条 → 建 2 个任务 + 推微信
+```
+
+想跳过这个保护、立刻把现有结果建成任务：
+
+```bash
+python watcher.py --force
+```
+
+⚠️ `--force` 会按 `max_new_per_run` 建任务，不会一次全建，但仍然建议先 `--dry-run` 看一眼。
+
+## 部署
+
+### cron（最简单）
+
+```cron
+# 每天 09:00 和 21:00 各扫一次
+0 9,21 * * * cd /path/to/CloudSaver-Bot && /usr/bin/python3 watcher.py >> logs/cron.log 2>&1
+```
+
+### systemd timer
+
+`/etc/systemd/system/cloudsaver-bot.service`
+
+```ini
+[Unit]
+Description=CloudSaver-Bot watcher
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/CloudSaver-Bot
+ExecStart=/usr/bin/python3 watcher.py
+Environment=QAS_TOKEN=xxxx
+Environment=ASTRBOT_API_KEY=abk_xxxx
+```
+
+`cloudsaver-bot.timer`
+
+```ini
+[Unit]
+Description=Run CloudSaver-Bot every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+systemctl enable --now cloudsaver-bot.timer
+```
+
+## 命令行
+
+| 参数 | 作用 |
+| --- | --- |
+| `--dry-run` | 只打印将要做的事，不建任务、不发通知、不写状态文件 |
+| `--force` | 跳过首次运行的基线保护 |
+| `--keyword 赘婿` | 只跑指定关键词 |
+| `--list` | 打印快照统计（总数 / 已建 / 基线 / 待建 / 失败） |
+| `-v` | 打印调试日志 |
+
+退出码：`0` 正常，`1` 有失败项，`2` 配置错误，`3` 未预期异常。
+
+## 已知限制
+
+- **搜索质量取决于聚合源。** qas 的 `/task_suggestions` 实测走 PanSou，是泛匹配；标题过滤是必要手段，不是可选项。
+- **只看新，不看变化。** 同一部剧换了分享链接（作者重发），当前会被当成新资源再建一个任务。要处理这个需要在快照里记录「标题 → 最新链接」的映射并比对变化。
+- **任务会累积。** 默认给任务设 30 天到期日，但没有自动清理。定期用 `--list` 看 `created` 数量，必要时在 qas WebUI 手动清理。
+- **CloudSaver 源未经生产验证。** `/api/search` 的结构是从线上前端 JS 里逆出来的，字段解析写了多候选容错，但没在真实登录态下跑过完整链路。
+- **凭证风险。** qas 的 `/data` 接口会返回夸克 cookie 原文，AstrBot 的 `bot` scope 会返回 QQ AppSecret 和微信 token。`config.json` 已在 `.gitignore` 里，别提交。
+
+## 目录结构
+
+```
+CloudSaver-Bot/
+├── watcher.py          主程序：搜索 → diff → 建任务 → 通知
+├── csw/
+│   ├── config.py       配置加载（JSON + 环境变量覆盖 + 脱敏视图）
+│   ├── models.py       统一的资源条目模型
+│   ├── qas.py          quark-auto-save 客户端
+│   ├── cloudsaver.py   CloudSaver 客户端（备选源）
+│   ├── notify.py       AstrBot 通知客户端
+│   ├── store.py        快照存储（原子写）
+│   └── utils.py        分享码提取、文件名清洗
+├── config.example.json
+├── data/               快照（gitignore）
+└── logs/
+```
+
+## 许可
+
+本仓库只通过 HTTP 接口调用 quark-auto-save 与 CloudSaver，不修改也不内嵌它们的代码。
+注意 qas 本身是 AGPL-3.0：若你修改 qas 源码并对公网提供服务，需要开源你的修改。
