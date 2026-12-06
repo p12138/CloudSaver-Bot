@@ -88,6 +88,7 @@ class CloudSaverWatchPlugin(Star):
                 "is_index": ops.is_index,
                 "pick_indices": ops.pick_indices,
                 "fmt_size": ops.fmt_size,
+                "match_root": ops.match_root,
                 "parse_page_command": paging.parse_page_command,
                 "total_pages": paging.total_pages,
                 "StateStore": importlib.import_module("csw.store").StateStore,
@@ -672,7 +673,8 @@ class CloudSaverWatchPlugin(Star):
         cfg = self._config()
         text = (event.message_str or "").strip()
         arg = text[len("/目录"):].strip()
-        path = self._mods["norm_path"](arg) if arg else cfg.manage.roots[0]
+        root_match = self._mods["match_root"](cfg.manage.roots, arg) if arg and not arg.startswith("/") else None
+        path = root_match or (self._mods["norm_path"](arg) if arg else cfg.manage.roots[0])
         if not self._allowed_drive_path(path, cfg.manage.roots):
             yield event.plain_result("只能浏览这些目录：" + "、".join(cfg.manage.roots))
             return
@@ -844,6 +846,11 @@ class CloudSaverWatchPlugin(Star):
             item = await asyncio.to_thread(drive.stat, spec)
             return self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size,
                                             self._mods["norm_path"](spec))
+        root_path = self._mods["match_root"](roots, spec)
+        if root_path:
+            item = await asyncio.to_thread(drive.stat, root_path)
+            return self._mods["DriveItem"](item.fid, item.name, item.is_dir, item.size,
+                                            self._mods["norm_path"](root_path))
         current = [it for it in (directory or {}).get("items", [])
                    if it.is_dir and it.name.strip() == spec.strip()]
         found = current or await asyncio.to_thread(self._find_drive_matches, drive, roots, spec, True, True, True)
@@ -878,7 +885,7 @@ class CloudSaverWatchPlugin(Star):
                                                self._mods["norm_path"](spec))
             else:
                 matches = [it for it in (directory or {}).get("items", [])
-                           if it.name == spec or spec.casefold() in it.name.casefold()]
+                           if it.name.strip() == spec.strip() or spec.strip().casefold() in it.name.strip().casefold()]
                 matches = matches or await asyncio.to_thread(
                     self._find_drive_matches, drive, cfg.manage.roots, spec, False
                 )

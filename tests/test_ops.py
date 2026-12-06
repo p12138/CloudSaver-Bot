@@ -1,6 +1,6 @@
 import unittest
 
-from csw.ops import fmt_size, is_index, parse_move, parse_rename, pick_indices
+from csw.ops import fmt_size, is_index, match_root, parse_move, parse_rename, pick_indices
 
 
 class OpsTests(unittest.TestCase):
@@ -29,6 +29,13 @@ class OpsTests(unittest.TestCase):
 
     def test_fmt_size(self):
         self.assertEqual(fmt_size(1024**2), "1.0 MB")
+
+    def test_match_root(self):
+        roots = ["/来自：分享/影视", "/来自：分享/个人影视"]
+        self.assertEqual(match_root(roots, "个人影视"), "/来自：分享/个人影视")
+        self.assertEqual(match_root(roots, "影视"), "/来自：分享/影视")
+        self.assertEqual(match_root(roots, " 个人影视 "), "/来自：分享/个人影视")
+        self.assertIsNone(match_root(roots, "不存在"))
 
 
 if __name__ == "__main__":

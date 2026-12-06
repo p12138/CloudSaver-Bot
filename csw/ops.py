@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 import re
+import posixpath
+
+
+def match_root(roots: list[str], spec: str) -> str | None:
+    """Match a whitelist root by its final directory name."""
+    wanted = (spec or "").strip().casefold()
+    for root in roots:
+        if posixpath.basename(root.rstrip("/")).strip().casefold() == wanted:
+            return root
+    return None
 
 
 def parse_move(text: str) -> tuple[list[str], str] | None:
