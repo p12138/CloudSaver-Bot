@@ -317,8 +317,11 @@ def render_grid(
             root.chmod(0o777)
     except OSError:
         pass
-    signature = "|".join(f"{c.index}:{c.title}:{c.meta}:{c.dead}" for c in cards)
-    name = hashlib.md5((header + signature).encode("utf-8")).hexdigest()[:16] + ".png"
+    signature = "|".join(
+        f"{c.index}:{c.title}:{c.tags}:{c.size}:{c.note}:{c.meta}:{c.dead}" for c in cards
+    )
+    # 带上版式版本号，改了排版就不会命中旧缓存图
+    name = hashlib.md5(("grid-v1" + header + subheader + signature).encode("utf-8")).hexdigest()[:16] + ".png"
     target = root / name
     canvas.save(target, format="PNG", optimize=True)
     return str(target)
@@ -401,7 +404,8 @@ def render_sheet(
             draw.text((PAD, hint_y), line, font=hint_font, fill=SUB)
             hint_y += 28
 
-    y = body_y
+    # 版本少的时候把列表垂直居中，别让右上角贴一排、下面空一大块
+    y = body_y + max(0, (body_h - rows_h) // 2)
     for card, size_text, size_w, text_x, title_lines, row_h in prepared:
         draw.rounded_rectangle([rows_x, y, rows_x + rows_w - 1, y + row_h], radius=14, fill=CARD_BG)
         _draw_badge(draw, rows_x + 14, y + (row_h - 40) // 2, card.index, badge_font)
@@ -432,118 +436,6 @@ def render_sheet(
                 fill=SUB,
             )
         y += row_h + SHEET_ROW_GAP
-
-    root = Path(out_dir) if out_dir else _CARD_DIR
-    root.mkdir(parents=True, exist_ok=True)
-    try:  # 插件以 docker-astrbot 身份运行，手动跑脚本留下的目录会让它写不进去
-        if not out_dir:
-            root.chmod(0o777)
-    except OSError:
-        pass
-    signature = "|".join(f"{c.index}:{c.title}:{c.meta}:{c.dead}" for c in cards)
-    name = hashlib.md5((header + signature).encode("utf-8")).hexdigest()[:16] + ".png"
-    target = root / name
-    canvas.save(target, format="PNG", optimize=True)
-    return str(target)
-
-
-def _one_line(draw, text: str, font, max_width: float) -> str:
-    """压成一行，放不下就截断加省略号。"""
-    lines = _wrap(draw, text, font, max_width, max_lines=1)
-    return lines[0] if lines else ""
-
-
-def render_sheet(
-    cards: list[Card],
-    poster_path: str | None,
-    header: str = "",
-    subheader: str = "",
-    note: str = "",
-    out_dir: str | Path | None = None,
-) -> str | None:
-    """一张海报 + 一列版本行。
-
-    同一部片子搜出来的几条资源海报本来一模一样，铺成 3×3 只是重复同一张图；
-    改成左海报、右列表后，序号/画质/体积能放大到手机上直接看清。
-    """
-    if not cards:
-        return None
-    Image, ImageDraw, _ = _pil()
-
-    poster_w = SHEET_POSTER_W
-    poster_h = int(poster_w * POSTER_RATIO)
-    rows_x = PAD + poster_w + 24
-    rows_w = WIDTH - PAD - rows_x
-    body_y = PAD + HEADER_H
-    rows_h = len(cards) * SHEET_ROW_H + (len(cards) - 1) * SHEET_ROW_GAP
-    # 左边海报下面还要写一行提示，不能让列表比它短
-    body_h = max(rows_h, poster_h + 86)
-    height = body_y + body_h + PAD
-
-    canvas = Image.new("RGB", (WIDTH, height), BG)
-    draw = ImageDraw.Draw(canvas)
-
-    sub_font = _font(21, bold=False)
-    sub_w = int(_text_width(draw, subheader, sub_font)) if subheader else 0
-    title_font = _font(36, bold=True)
-    title_text = _one_line(draw, header, title_font, WIDTH - PAD * 2 - sub_w - 24)
-    if title_text:
-        draw.text((PAD, PAD - 4), title_text, font=title_font, fill=TEXT)
-    if subheader:
-        draw.text((WIDTH - PAD - sub_w, PAD + 10), subheader, font=sub_font, fill=SUB)
-    draw.line([(PAD, body_y - 18), (WIDTH - PAD, body_y - 18)], fill=(44, 48, 56), width=2)
-
-    _draw_poster(canvas, draw, poster_path, (PAD, body_y, poster_w, poster_h), False)
-
-    hint_y = body_y + poster_h + 16
-    hint_font = _font(20, bold=False)
-    for paragraph in (note or "").split("\n"):
-        for line in _wrap(draw, paragraph, hint_font, poster_w, max_lines=1):
-            draw.text((PAD, hint_y), line, font=hint_font, fill=SUB)
-            hint_y += 28
-
-    tag_font = _font(19, bold=True)
-    row_title_font = _font(25, bold=True)
-    row_note_font = _font(20, bold=False)
-    size_font = _font(28, bold=True)
-    badge_font = _font(26, bold=True)
-
-    for position, card in enumerate(cards):
-        y = body_y + position * (SHEET_ROW_H + SHEET_ROW_GAP)
-        draw.rounded_rectangle(
-            [rows_x, y, rows_x + rows_w - 1, y + SHEET_ROW_H], radius=14, fill=CARD_BG
-        )
-        badge_w = _draw_badge(draw, rows_x + 14, y + (SHEET_ROW_H - 40) // 2, card.index, badge_font)
-        text_x = rows_x + 14 + badge_w + 16
-        text_right = rows_x + rows_w - 16
-
-        size_text = card.size or ""
-        size_w = int(_text_width(draw, size_text, size_font)) if size_text else 0
-        if size_text:
-            size_color = (246, 178, 54) if size_text not in ("未知", "体积未知") else SUB
-            draw.text((text_right - size_w, y + 46), size_text, font=size_font, fill=size_color)
-
-        chip_x = text_x
-        for tag in card.tags[:3]:
-            chip_w = _chip(draw, (chip_x, y + 10), tag, tag_font, _CHIP_COLORS.get(tag, _CHIP_COLORS["画质未知"]))
-            chip_x += chip_w + 6
-        if card.dead:
-            _chip(draw, (chip_x, y + 10), "失效", tag_font, ((240, 120, 120), (58, 22, 24)))
-
-        title_room = text_right - text_x - (size_w + 18 if size_text else 0)
-        color = TEXT if not card.dead else (170, 174, 182)
-        title_lines = _wrap(draw, card.title, row_title_font, title_room, max_lines=2)
-        if len(title_lines) == 2 and len(title_lines[1].strip()) <= 2:
-            title_lines = [_one_line(draw, card.title, row_title_font, title_room)]
-        line_y = y + 46
-        for line in title_lines:
-            draw.text((text_x, line_y), line, font=row_title_font, fill=color)
-            line_y += 33
-
-        note_text = card.note or card.meta
-        if note_text:
-            # 紧跟标题最后一行，单行标题的行就不会在中间留一块空
-            draw.text((text_x, line_y + 2), _one_line(draw, note_text, row_note_font, text_right - text_x), font=row_note_font, fill=SUB)
 
     root = Path(out_dir) if out_dir else _CARD_DIR
     root.mkdir(parents=True, exist_ok=True)
