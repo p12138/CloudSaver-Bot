@@ -37,6 +37,19 @@ CloudSaver 能搜到资源，但没有定时/订阅能力。
 | 首次运行只建基线 | 否则第一次跑就会把搜到的几十条历史资源全建成任务，瞬间灌满 qas |
 | 建任务只传三个必填字段 | qas 会自动补 `addition`；多余字段（尤其 `runweek: null`）会引发执行期 TypeError |
 
+## 前置依赖（本仓库不含搜索服务）
+
+本仓库只是一层胶水，**它自己不会搜索、不会转存、也不会发消息**。用之前先准备好：
+
+| 组件 | 作用 | 是否必需 |
+|---|---|---|
+| [quark-auto-save](https://github.com/Cp0204/quark-auto-save)（qas） | 搜索资源 + 建追更任务 + 真实转存到夸克 | **必需**，自己部署一份，配自己的夸克 cookie |
+| AstrBot | 通知通道（`POST /api/v1/im/messages`），也是微信指令的宿主 | **必需**（不用通知可关掉 `notify.enabled`，只留日志） |
+| CloudSaver | 备选搜索源 | 可选，默认关闭，需某个监听项写 `"source": "cloudsaver"` |
+
+`config.example.json` 里的 `example.com` 全是占位符，装完必须换成你自己的地址，
+否则连不上；`install.sh` 检测到占位符未改会直接拒绝安装定时任务。
+
 ## 快速开始
 
 ```bash
@@ -138,9 +151,10 @@ cd /volume1/docker/CloudSaver-Bot        # 换成你实际的路径
 bash deploy/install.sh                   # 建 venv、装依赖、生成 config、装 cron
 ```
 
-脚本第一次运行会生成 `config.json` 后停下。填好里面的 `qas.token`、
-`notify.api_key` / `notify.umo`、`watch.items` 后**再跑一次** `install.sh`，
-它才会安装定时任务（默认每天 09:00 / 21:00）。
+脚本第一次运行会生成 `config.json` 后停下。填好里面的 `qas.base_url`（**你自己部署的**
+quark-auto-save 地址）、`qas.token`、`notify.base_url` / `notify.api_key` / `notify.umo`、
+`watch.items` 后**再跑一次** `install.sh`，它才会安装定时任务（默认每天 09:00 / 21:00）。
+`config.json` 里还留着 `example.com` 占位符时，脚本会拒绝继续。
 
 改时间用环境变量：`CSB_HOUR="8,20" bash deploy/install.sh`。
 
