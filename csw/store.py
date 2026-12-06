@@ -100,6 +100,8 @@ class StateStore:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(self.data, fh, ensure_ascii=False, indent=2)
+            # 放开组权限，使共享目录中的其他服务用户可读写快照。
+            os.chmod(tmp, 0o664)
             os.replace(tmp, self.path)
         except Exception:
             if os.path.exists(tmp):

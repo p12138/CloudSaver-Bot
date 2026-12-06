@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,6 +55,12 @@ class StateStoreTests(unittest.TestCase):
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["version"], 2)
         self.assertEqual(saved["keywords"]["剧名"]["items"]["id"]["url"], "https://share/1")
+
+    def test_save_sets_group_read_permission_on_posix(self):
+        self.store.save()
+        if os.name == "posix":
+            mode = self.path.stat().st_mode
+            self.assertTrue(mode & stat.S_IRGRP)
 
     def test_mark_is_known_pending_and_stats(self):
         self.store.mark("剧名", "created", title="剧名", url="https://share/1")
