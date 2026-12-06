@@ -192,18 +192,46 @@ timer 默认每天 09:00 / 21:00，带 2 分钟随机延迟，错过的任务开
 
 `astrbot-plugin/` 目录是 AstrBot 插件，让用户能在微信 / QQ 里直接下指令。
 
-**安装**：把整个 `astrbot-plugin/` 目录复制到 `<AstrBot>/data/plugins/cloud_saver_watch/`，
-在 AstrBot WebUI 的插件页重载；因为新增了 `_conf_schema.json`，需要去插件配置里填
-`repo_path` = **CloudSaver-Bot 仓库在 NAS 上的绝对路径**（该目录下要有 `config.json` 和 `csw/`）。
-填完保存并关闭，再重载一次插件。
+**安装（推荐，一条命令）**：
+
+```bash
+bash deploy/install-plugin.sh                      # 自动探测 AstrBot 数据目录
+bash deploy/install-plugin.sh --dry-run            # 只打印会做什么
+bash deploy/install-plugin.sh --astrbot-data /path/to/astrbot/data   # 探测不到时指定
+bash deploy/install-plugin.sh --no-reload          # 装完不重载，自己去 WebUI 点
+```
+
+脚本会依次：备份旧插件 → 复制 `astrbot-plugin/` 到 `<data>/plugins/cloud_saver_watch/` →
+把 `repo_path` 写进 `<data>/config/cloud_saver_watch_config.json` → 清 `__pycache__` →
+调用 AstrBot 的 `/api/v1/plugins/reload`。可重复执行，每次都会先备份到 `<data>/plugin-backups/`。
+
+**手动安装**（脚本不适用时）：把整个 `astrbot-plugin/` 目录复制到
+`<AstrBot>/data/plugins/cloud_saver_watch/`，在 WebUI 插件页重载；到插件配置里填
+`repo_path` = **CloudSaver-Bot 仓库的绝对路径**（该目录下要有 `config.json` 和 `csw/`），
+保存并关闭后**再重载一次**。
+
+### 指令
 
 | 指令 | 作用 |
 | --- | --- |
-| `/搜索 关键词` | 搜索资源并显示前 8 条分享链接；已配置监听词使用对应搜索源，其他词默认使用 qas |
-| `/保存 夸克分享链接 [任务名]` | 创建 qas 任务并请求立即执行；不填任务名时用分享码命名 |
-| `/追更 关键词` | 立即搜索该关键词，为未建过任务的新资源建 qas 任务（受 `max_new_per_run` 限流） |
-| `/追更列表` | 列出 config.json 里配置的监听关键词 |
-| `/追更状态` | 查看各关键词的基线 / 已建 / 待建 / 失败数量 |
+| `/搜索 关键词` | 搜索资源并显示前 8 条分享链接 |
+| `/保存 夸克分享链接 [任务名]` | 创建 qas 任务并请求立即执行 |
+| `/追更 关键词` | 立即搜索并为未建过任务的新资源建 qas 任务（受 `max_new_per_run` 限流） |
+| `/追更列表` / `/追更状态` | 列出监听词 / 查看基线、已建、待建、失败数量 |
+| `我想看 片名` | 交互搜片：豆瓣海报 + 评分 + 最多 6 条按相关度排序的夸克资源 |
+| `1` / `2`… | 保存上一条搜索结果里的第 N 条；`/取消` 退出 |
+| `/目录 [路径或短名] [页码]` | 浏览网盘目录，每页 30 项，序号是**全量序号** |
+| `下一页` / `上一页` / `第 3 页` | 翻页（搜片结果与目录视图都支持） |
+| `/新建 名字` | 在当前目录下建子目录 |
+| `/移动 源 到 目标` | 支持 `1,3`、`1-5`、`*.mp4`、真实文件名（含空格）、短名目录 |
+| `/复制 源 到 目标` | 同上，不删除源 |
+| `/重命名 序号 新名字` | 重命名当前视图里的第 N 项 |
+| `/确认操作` / `/取消操作` | 移动/复制/重命名的两段式确认，5 分钟内有效 |
+| `/归位` → `/确认归位` | 把根目录散落的视频连同 `.nfo`、海报归入同名目录 |
+| `/清理` → `/确认清理` | 扫描并删除 `.nfo`/`.url`/`.log` 等垃圾文件 |
+
+安全边界：所有写操作只允许在 `manage.roots` 白名单内；不能把目录移进自己的子目录；
+`清空/删除/格式化 整个网盘` 这类指令直接拒绝。
 
 插件和 cron watcher **共用同一份快照**（`data/state.json`），所以两边不会重复建任务。
 关键词必须先写进 `config.json` 的 `watch.items`，插件才接受它——这是为了防止有人随便发个词就灌一堆任务。
