@@ -26,6 +26,7 @@ class CloudSaverWatchPlugin(Star):
             qas = importlib.import_module("csw.qas")
             cloudsaver = importlib.import_module("csw.cloudsaver")
             douban = importlib.import_module("csw.douban")
+            rank = importlib.import_module("csw.rank")
             self._mods = {
                 "AppConfig": importlib.import_module("csw.config").AppConfig,
                 "QasClient": qas.QasClient,
@@ -33,6 +34,7 @@ class CloudSaverWatchPlugin(Star):
                 "CloudSaverClient": cloudsaver.CloudSaverClient,
                 "CloudSaverError": cloudsaver.CloudSaverError,
                 "DoubanClient": douban.DoubanClient,
+                "rank_items": rank.rank_items,
                 "StateStore": importlib.import_module("csw.store").StateStore,
                 "state_lock": importlib.import_module("csw.store").state_lock,
                 "is_new_resource": importlib.import_module("csw.store").is_new_resource,
@@ -258,20 +260,31 @@ class CloudSaverWatchPlugin(Star):
         qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
         douban = self._mods["DoubanClient"]()
         dlist = douban.search(keyword, limit=3)
-        main_movie = dlist[0] if dlist else None
+        # 豆瓣 suggest 按热度排序，首条未必是用户要的那一部（如搜「流浪地球」首条是第二部）
+        exact = [item for item in dlist if item.get("title") == keyword]
+        main_movie = (exact or dlist or [None])[0]
         detail = douban.detail(main_movie["id"]) if main_movie and main_movie.get("id") else None
         results = qas.suggestions(keyword)
         results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
         if config.filter.require_title_match:
             results = [item for item in results if keyword.lower() in (item.title or "").lower()]
-        unique = {}
+
+        # 同一标题可能对应多个分享链接，只留最新的一条再参与排序
+        unique: dict[str, object] = {}
         for item in results:
             key = item.title or item.url
-            if key not in unique:
+            current = unique.get(key)
+            if current is None or (item.published or "") > (current.published or ""):
                 unique[key] = item
         results = list(unique.values())
-        results.sort(key=lambda item: item.published or "", reverse=True)
-        candidates = results[:6]
+
+        cores = [keyword]
+        for movie in (main_movie or {}, detail or {}):
+            title = movie.get("title")
+            if title and title not in cores:
+                cores.append(title)
+        year = (detail or {}).get("year") or (main_movie or {}).get("year")
+        candidates = self._mods["rank_items"](results, cores, year, limit=6)
         if not candidates:
             yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
             return
@@ -304,7 +317,7 @@ class CloudSaverWatchPlugin(Star):
         else:
             info = f"「{keyword}」搜索结果"
 
-        lines = [info, f"共找到 {len(results)} 条，显示前 {len(candidates)} 条："]
+        lines = [info, f"匹配 {len(candidates)} 条资源，按相关度排序："]
         for i, item in enumerate(candidates, 1):
             lines.append(f"{i}. {item.title or '未命名资源'}  |  {(item.published or '')[:10]}  |  夸克")
         lines.append("回复序号保存，回 /取消 退出。")
