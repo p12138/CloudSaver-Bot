@@ -299,6 +299,11 @@ def render_grid(
 
     root = Path(out_dir) if out_dir else _CARD_DIR
     root.mkdir(parents=True, exist_ok=True)
+    try:  # 插件以 docker-astrbot 身份运行，手动跑脚本留下的目录会让它写不进去
+        if not out_dir:
+            root.chmod(0o777)
+    except OSError:
+        pass
     signature = "|".join(f"{c.index}:{c.title}:{c.meta}:{c.dead}" for c in cards)
     name = hashlib.md5((header + signature).encode("utf-8")).hexdigest()[:16] + ".png"
     target = root / name

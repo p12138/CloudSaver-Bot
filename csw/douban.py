@@ -77,6 +77,11 @@ class DoubanClient:
         root = Path(cache_dir) if cache_dir else _DEFAULT_POSTER_DIR
         try:
             root.mkdir(parents=True, exist_ok=True)
+            if not cache_dir:
+                try:  # 同一目录可能被别的用户先建过，插件写不进去
+                    root.chmod(0o777)
+                except OSError:
+                    pass
             name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
             target = root / name
             if target.is_file() and target.stat().st_size > 1024:
