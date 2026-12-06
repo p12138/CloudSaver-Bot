@@ -37,5 +37,13 @@
     "state_ttl_seconds": 600,
     "max_ops_per_run": 50,
     "ops_preview_ttl": 300
+  },
+  "im": {
+    "enabled": false,
+    "provider": "ilink",
+    "base_url": "https://ilinkai.weixin.qq.com",
+    "accounts_file": "data/im_accounts.json",
+    "bot_type": 3,
+    "allow_from": []
   }
 }

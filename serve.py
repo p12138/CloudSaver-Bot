@@ -1,0 +1,210 @@
+"""Standalone CLI and resident entry point for CloudSaver-Bot."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import signal
+from pathlib import Path
+
+from csw.config import AppConfig
+from csw.im import Account, AccountStore, ImService
+from csw.im.ilink import ILinkError
+
+
+def _store_for(config: AppConfig) -> AccountStore:
+    path = Path(config.im.accounts_file)
+    if not path.is_absolute():
+        path = Path(config.source_path or ".").resolve().parent / path
+    return AccountStore(path)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="CloudSaver-Bot standalone service")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    commands = (
+        ("bind", "Bind a personal WeChat account"),
+        ("list", "List bound WeChat accounts"),
+        ("unbind", "Remove a bound account"),
+        ("test", "Send a test message"),
+        ("run", "Run the resident IM service"),
+        ("import-astrbot", "Import accounts from AstrBot config"),
+    )
+    for name, help_text in commands:
+        child = subparsers.add_parser(name, help=help_text)
+        child.add_argument("--config", default="config.json", help="Config file path")
+        child.add_argument("--verbose", action="store_true", help="Enable debug logging")
+        if name == "bind":
+            child.add_argument("--note", default="")
+        elif name == "unbind":
+            child.add_argument("account", help="bot_id or all")
+        elif name == "test":
+            child.add_argument("bot_id")
+            child.add_argument("--text", default="CloudSaver-Bot 测试消息")
+        elif name == "import-astrbot":
+            child.add_argument("--source", default="", help="AstrBot cmd_config.json path")
+    return parser
+
+
+def _setup_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+
+def _account_list(store: AccountStore) -> int:
+    accounts = store.load()
+    if not accounts:
+        print("还没有绑定任何微信")
+        return 0
+    print(f"{'bot_id':32}  {'备注':16}  {'绑定人':28}  {'状态':10}  最近活跃")
+    for account in accounts:
+        active = str(account.last_active_ms) if account.last_active_ms else "—"
+        state = "需重新绑定" if account.stale else "正常"
+        print(f"{account.bot_id:32.32}  {account.note:16.16}  {account.user_id:28.28}  {state:10}  {active}")
+    return 0
+
+
+def import_astrbot(source: str | Path, store: AccountStore) -> list[Account]:
+    payload = json.loads(Path(source).read_text(encoding="utf-8"))
+    platforms = payload.get("platform") or payload.get("platforms") or []
+    imported = []
+    for platform in platforms:
+        if platform.get("type") != "weixin_oc":
+            continue
+        token = platform.get("weixin_oc_token") or ""
+        bot_id = platform.get("weixin_oc_account_id") or ""
+        if not token or not bot_id:
+            continue
+        raw_contexts = platform.get("weixin_oc_context_tokens") or {}
+        if isinstance(raw_contexts, str):
+            try:
+                raw_contexts = json.loads(raw_contexts)
+            except ValueError:
+                raw_contexts = {}
+        contexts = raw_contexts if isinstance(raw_contexts, dict) else {}
+        user_id = next(iter(contexts), "")
+        context_token = contexts.get(user_id, "") if user_id else ""
+        account = Account(
+            bot_id=bot_id, token=token,
+            base_url=(platform.get("weixin_oc_base_url") or "https://ilinkai.weixin.qq.com").rstrip("/"),
+            user_id=user_id, note="AstrBot 导入",
+            cursor=platform.get("weixin_oc_sync_buf") or "",
+            context_token=context_token,
+        )
+        store.upsert(account)
+        imported.append(account)
+    return imported
+
+
+async def _run_bind(config: AppConfig, store: AccountStore, note: str) -> int:
+    service = ImService(store, _reply_not_configured, base_url=config.im.base_url, note=note)
+    print("用手机微信扫码：")
+    try:
+        account = await service.bind(
+            store.tokens(),
+            on_qr=lambda url: print(url),
+            on_prompt=lambda prompt: input(prompt),
+        )
+        print(f"绑定成功：{account.bot_id}（{account.user_id}）")
+        return 0
+    except ILinkError as exc:
+        print(f"绑定失败：{exc}")
+        return 1
+
+
+async def _reply_not_configured(_account, _inbound):
+    return None
+
+
+async def _run_service(config: AppConfig, store: AccountStore) -> int:
+    logger = logging.getLogger("csw.im")
+
+    async def on_message(account: Account, inbound):
+        allowed = config.im.allow_from or ([account.user_id] if account.user_id else [])
+        if inbound.user_id not in allowed:
+            return ["当前微信没有使用权限。"]
+        text = inbound.text.strip()
+        if text == "/ping":
+            return ["pong"]
+        if text == "/id":
+            return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
+        if text == "/help":
+            return ["业务指令迁移中，目前只支持 /ping /id /help"]
+        return [f"收到：{inbound.text}"]
+
+    service = ImService(store, on_message, logger=logger, base_url=config.im.base_url)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
+    logger.info("iLink 通道已启动；P1 仅支持 /ping /id /help，其它文本会原样回执")
+    await service.run(stop)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    _setup_logging(args.verbose)
+    try:
+        config = AppConfig.load(args.config)
+        store = _store_for(config)
+        if args.command == "list":
+            return _account_list(store)
+        if args.command == "unbind":
+            if args.account == "all":
+                count = len(store.load())
+                store.save([])
+                print(f"已解绑 {count} 个账号")
+                return 0
+            if store.remove(args.account):
+                print(f"已解绑 {args.account}")
+            else:
+                print(f"未找到账号：{args.account}")
+            return 0
+        if args.command == "import-astrbot":
+            source = args.source
+            if not source:
+                print("请用 --source 指定 AstrBot 的 cmd_config.json 路径")
+                print("例如：--source /vol1/@appdata/astrbot/data/cmd_config.json")
+                return 1
+            imported = import_astrbot(source, store)
+            if not imported:
+                print("没有导入任何账号：检查 --source 是否指向 AstrBot 数据目录下的 cmd_config.json，")
+                print("且里面有 type=weixin_oc 且 enable=true 的平台项")
+                return 1
+            print(f"已导入 {len(imported)} 个账号")
+            return 0
+        if args.command == "bind":
+            return asyncio.run(_run_bind(config, store, args.note))
+        if args.command == "test":
+            account = next((item for item in store.load() if item.bot_id == args.bot_id), None)
+            if not account:
+                print(f"未找到账号：{args.bot_id}")
+                return 1
+
+            async def send_test():
+                service = ImService(store, _reply_not_configured)
+                return await service.send_push(account.bot_id, account.user_id, args.text)
+
+            if asyncio.run(send_test()):
+                print("测试消息发送成功")
+                return 0
+            print("测试消息发送失败，请查看日志原因")
+            return 1
+        if args.command == "run":
+            return asyncio.run(_run_service(config, store))
+    except (OSError, ValueError, ILinkError) as exc:
+        logging.getLogger("csw.im").error("%s", exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

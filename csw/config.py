@@ -79,6 +79,16 @@ class ManageConfig:
 
 
 @dataclass
+class ImConfig:
+    enabled: bool = False
+    provider: str = "ilink"
+    base_url: str = "https://ilinkai.weixin.qq.com"
+    accounts_file: str = "data/im_accounts.json"
+    bot_type: int = 3
+    allow_from: list[str] = field(default_factory=list)
+
+
+@dataclass
 class AppConfig:
     qas: QasConfig = field(default_factory=QasConfig)
     cloudsaver: CloudSaverConfig = field(default_factory=CloudSaverConfig)
@@ -86,6 +96,7 @@ class AppConfig:
     watch: WatchConfig = field(default_factory=WatchConfig)
     filter: FilterConfig = field(default_factory=FilterConfig)
     manage: ManageConfig = field(default_factory=ManageConfig)
+    im: ImConfig = field(default_factory=ImConfig)
     source_path: str = ""
 
     @classmethod
@@ -104,6 +115,7 @@ class AppConfig:
         watch_raw = data.get("watch") or {}
         filter_raw = data.get("filter") or {}
         manage_raw = data.get("manage") or {}
+        im_raw = data.get("im") or {}
         roots = list(dict.fromkeys(norm_path(p) for p in (manage_raw.get("roots") or ManageConfig().roots) if str(p).strip()))
 
         cfg = cls(
@@ -152,6 +164,14 @@ class AppConfig:
                 max_ops_per_run=max(1, int(manage_raw.get("max_ops_per_run") or 50)),
                 ops_preview_ttl=max(1, int(manage_raw.get("ops_preview_ttl") or 300)),
             ),
+            im=ImConfig(
+                enabled=bool(im_raw.get("enabled", False)),
+                provider=str(im_raw.get("provider") or "ilink"),
+                base_url=(im_raw.get("base_url") or "https://ilinkai.weixin.qq.com").rstrip("/"),
+                accounts_file=im_raw.get("accounts_file") or "data/im_accounts.json",
+                bot_type=int(im_raw.get("bot_type") or 3),
+                allow_from=[str(value) for value in (im_raw.get("allow_from") or []) if str(value).strip()],
+            ),
             source_path=str(raw_path),
         )
         cfg._apply_env()
@@ -192,4 +212,6 @@ class AppConfig:
             f"umo={self.notify.umo or '(未设置)'}",
             "监听项": len([it for it in self.watch.items if it.enabled]),
             "网盘管理": f"enabled={self.manage.enabled} roots={self.manage.roots}",
+            "im": f"enabled={self.im.enabled} provider={self.im.provider} "
+                  f"accounts_file={self.im.accounts_file} allow_from={self.im.allow_from}",
         }
