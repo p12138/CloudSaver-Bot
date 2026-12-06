@@ -186,7 +186,14 @@ fi
 
 pick_jwt_python() {
   local c
-  for c in "$ASTRBOT_DATA/../penv/bin/python3" "$ASTRBOT_DATA/../venv/bin/python3" "$(command -v python3 2>/dev/null || true)"; do
+  local -a candidates=(
+    "${ASTRBOT_PYTHON:-}"
+    "$ASTRBOT_DATA/../penv/bin/python3"
+    "$ASTRBOT_DATA/../venv/bin/python3"
+    "${ASTRBOT_DATA/@appdata/@apphome}/penv/bin/python3"
+    "$(command -v python3 2>/dev/null || true)"
+  )
+  for c in "${candidates[@]}"; do
     [ -n "$c" ] && [ -x "$c" ] || continue
     if "$c" -c "import jwt" >/dev/null 2>&1; then echo "$c"; return 0; fi
   done
@@ -196,10 +203,11 @@ pick_jwt_python() {
 if [ "$DO_RELOAD" = "0" ]; then
   say "      跳过重载（--no-reload）"
 elif [ "$DRY_RUN" = "1" ]; then
-  say "      [dry-run] 会尝试生成 JWT 并重载"
+  say "      [dry-run] 会找 AstrBot 的 python 生成 JWT，再 POST /api/v1/plugins/reload"
 elif ! PY="$(pick_jwt_python)"; then
   say "      [提示] 没找到带 PyJWT 的 python，无法自动重载。"
   say "             去 AstrBot WebUI → 插件 → 找到 cloud_saver_watch 点「重载」即可。"
+  say "             或用 ASTRBOT_PYTHON=<AstrBot 的 python 路径> 重跑本脚本。"
 else
   PORT="$("$PY" -c "
 import json,sys
