@@ -117,6 +117,8 @@ class CloudSaverWatchPlugin(Star):
                 "display_title": importlib.import_module("csw.utils").display_title,
                 "short_title": importlib.import_module("csw.utils").short_title,
                 "extract_uid": importlib.import_module("csw.utils").extract_uid,
+                "ManifestStore": importlib.import_module("csw.manifest").ManifestStore,
+                "manifest_root": self.root / "data" / "manifests",
             }
             router_module = importlib.import_module("csw.router")
             self._mods["allowed_drive_path"] = self._allowed_drive_path
@@ -126,6 +128,7 @@ class CloudSaverWatchPlugin(Star):
             self._mods["store_path_provider"] = lambda cfg: self._store(cfg).path
             self._router = router_module.Router(self._mods, self._config)
             importlib.import_module("csw.commands").install_readonly(self._router)
+            importlib.import_module("csw.commands.cleanup").register_cleanup(self._router)
             # The numeric save handler remains in main.py during P2a but shares router state.
             self._pending = self._router._pending_view
             self._dirs = self._router._dirs_view
@@ -148,11 +151,18 @@ class CloudSaverWatchPlugin(Star):
             self._mods["drive_error_text"] = self._drive_error_text
             self._mods["list_drive_dir"] = self._list_drive_dir
             self._mods["store_path_provider"] = lambda cfg: self._store(cfg).path
+            self._mods.setdefault("ManifestStore", importlib.import_module("csw.manifest").ManifestStore)
+            self._mods.setdefault("manifest_root", self.root / "data" / "manifests")
             self._router = router_module.Router(self._mods, self._config)
             importlib.import_module("csw.commands").install_readonly(self._router)
+            importlib.import_module("csw.commands.cleanup").register_cleanup(self._router)
             self._pending = self._router._pending_view
             self._dirs = self._router._dirs_view
         return router_module
+
+    def _save_receipt_manifest(self, taskname: str, savepath: str, files: list[str]) -> None:
+        store = self._mods["ManifestStore"](self._mods["manifest_root"])
+        store.save(taskname, savepath, files)
 
     def _store(self, config):
         path = Path(config.watch.state_file)
@@ -203,7 +213,13 @@ class CloudSaverWatchPlugin(Star):
                 yield event.plain_result(f"qas 中已存在任务“{name}”，未重复创建。")
                 return
             try:
-                lines = await asyncio.to_thread(qas.run_now, name)
+                receipt = await asyncio.to_thread(qas.run_now, name)
+                lines = receipt.lines
+                if receipt.files:
+                    try:
+                        await asyncio.to_thread(self._save_receipt_manifest, name, savepath, receipt.files)
+                    except Exception as manifest_exc:
+                        logger.warning("保存文件清单失败：%s", manifest_exc)
             except self._mods["QasError"] as exc:
                 yield event.plain_result(f"任务“{name}”已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
                 return
@@ -360,9 +376,45 @@ class CloudSaverWatchPlugin(Star):
         if chain:
             yield event.chain_result(chain)
 
+    @filter.regex(r"^/?(?:删任务|删剧|确认删任务|确认删剧|只删任务|取消删除)(?:\s+.*)?$")
+    async def cleanup_commands(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        text = event.message_str or event.get_message_str()
+        reply = await self._router.handle(text, ctx)
+        if reply is None:
+            return
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+
+    @filter.regex(r"^(?:删掉|删除|移掉)\s*(.+)$")
+    async def nl_delete(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str(), ctx)
+        if reply is None:
+            return
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
         router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        delete_reply = await self._router.handle(event.get_message_str(), ctx)
+        if delete_reply is not None:
+            event.stop_event()
+            for part in delete_reply.parts:
+                if part.kind == "text":
+                    yield event.plain_result(part.payload)
+            return
         origin = event.unified_msg_origin
         state = self._pending.get(origin)
         if not state:
@@ -402,7 +454,13 @@ class CloudSaverWatchPlugin(Star):
                 event.stop_event()
                 return
             try:
-                lines = await asyncio.to_thread(qas.run_now, taskname)
+                receipt = await asyncio.to_thread(qas.run_now, taskname)
+                lines = receipt.lines
+                if receipt.files:
+                    try:
+                        await asyncio.to_thread(self._save_receipt_manifest, taskname, savepath, receipt.files)
+                    except Exception as manifest_exc:
+                        logger.warning("保存文件清单失败：%s", manifest_exc)
             except self._mods["QasError"] as exc:
                 logger.exception("qas 立即触发失败，任务已创建")
                 yield event.plain_result(f"任务「{taskname}」已创建；立即触发失败（{exc}），后续由 qas 定时执行。")

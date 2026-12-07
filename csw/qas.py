@@ -13,7 +13,10 @@
 from __future__ import annotations
 
 import logging
+import posixpath
+import re
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import requests
@@ -26,6 +29,15 @@ logger = logging.getLogger(__name__)
 
 class QasError(RuntimeError):
     """qas 接口返回业务错误时抛出。"""
+
+
+@dataclass
+class Receipt:
+    lines: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+
+
+_TREE_LINE = re.compile(r"^(?P<prefix>[│\s]*)(?:├──|└──)\s*(?P<label>.+)$")
 
 
 class QasClient:
@@ -157,9 +169,37 @@ class QasClient:
             raise QasError(f"删除任务失败: {payload.get('message') or payload}")
         return True
 
+    @staticmethod
+    def _receipt_files(block: list[tuple[str, str]]) -> list[str]:
+        if not block:
+            return []
+        base = block[0][0]
+        nodes = []
+        for _value, raw in block[1:]:
+            match = _TREE_LINE.match(raw)
+            if not match:
+                continue
+            depth = len(match.group("prefix")) // 4
+            label = re.sub(r"^[^\w\[]+", "", match.group("label")).strip()
+            if label:
+                nodes.append((depth, label))
+
+        files = []
+        directories = []
+        for index, (depth, label) in enumerate(nodes):
+            while len(directories) > depth:
+                directories.pop()
+            parts = [*directories, label]
+            next_is_child = index + 1 < len(nodes) and nodes[index + 1][0] > depth
+            if next_is_child:
+                directories = parts
+            else:
+                files.append(posixpath.join(base, *parts))
+        return files
+
     # ---------- 触发执行 ----------
 
-    def run_now(self, taskname: str | None = None) -> list[str]:
+    def run_now(self, taskname: str | None = None) -> Receipt:
         """立即触发 qas 执行并解析目标任务的转存回执。"""
         tasklist = []
         if taskname is not None:
@@ -203,57 +243,58 @@ class QasClient:
                 pass
 
             body = bytes(chunks).decode("utf-8", errors="replace")
-            lines = []
-            # SSE 每个事件形如 "data: xxx\n\n"，逐行解析后必然夹着空行，
-            # 这些空行只是分帧产物，不能当成内容结束标志，统一丢弃。
+            records = []
+            # 空的 SSE 分帧行不是日志内容；保留显式的 "data: " 空事件作为日志空行。
             for raw_line in body.splitlines():
+                if not raw_line:
+                    continue
                 line = raw_line[6:] if raw_line.startswith("data: ") else raw_line
                 value = line.strip()
-                if value:
-                    lines.append(value)
+                records.append((value, line.rstrip("\r")))
             if "[DONE]" not in body:
                 if "未登录" in body:
                     raise QasError("qas 未登录或 token 失效")
                 raise QasError("触发执行流异常结束，未收到 [DONE]")
 
             if taskname:
-                failed = next((line for line in lines if f"❌《{taskname}》" in line), None)
+                failed = next((value for value, _raw in records if f"❌《{taskname}》" in value), None)
                 if failed:
                     raise QasError(failed)
 
             receipts = []
-            for index, line in enumerate(lines):
+            for index, (value, _raw) in enumerate(records):
                 marker = "✅《"
-                pos = line.find(marker)
-                if pos < 0 or "》添加追更：" not in line[pos + len(marker):]:
+                pos = value.find(marker)
+                if pos < 0 or "》添加追更：" not in value[pos + len(marker):]:
                     continue
                 title_start = pos + len(marker)
-                title_end = line.find("》添加追更：", title_start)
-                title = line[title_start:title_end]
-                receipts.append((title, index))
+                title_end = value.find("》添加追更：", title_start)
+                receipts.append((value[title_start:title_end], index))
 
             if receipts:
                 selected = next((entry for entry in receipts if taskname and entry[0] == taskname), receipts[0])
-                start_index = selected[1] + 1
                 block = []
-                for line in lines[start_index:]:
-                    # 文件树以 "=======" / "🧩" / 下一条 "📢" 通知为界，遇到即止。
-                    if line.startswith("===") or line.startswith("🧩") or line.startswith("📢"):
+                for value, raw in records[selected[1] + 1:]:
+                    if not value or value.startswith("===") or value.startswith("🧩") or value.startswith("📢"):
                         break
-                    block.append(line)
+                    block.append((value, raw))
                 if block:
-                    summary = [f"✅ 转存完成 → {block[0]}"]
-                    tree = block[1:]
+                    summary = [f"✅ 转存完成 → {block[0][0]}"]
+                    tree = [value for value, _raw in block[1:]]
                     if len(tree) > 10:
                         summary.extend(tree[:10])
                         summary.append(f"…（共 {len(tree)} 项）")
                     else:
                         summary.extend(tree)
-                    return summary
+                    files = self._receipt_files(block)
+                    if not files:
+                        logger.warning("回执文件树解析为空，原始行=%r", [value for value, _raw in block[:5]])
+                    return Receipt(lines=summary, files=files)
 
             if "没有新的转存任务" in body:
-                return ["📭 网盘里已是最新，没有新文件需要转存"]
-            return []
+                return Receipt(lines=["📭 网盘里已是最新，没有新文件需要转存"])
+            return Receipt()
+
         finally:
             close = getattr(resp, "close", None)
             if close:

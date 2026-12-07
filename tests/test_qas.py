@@ -60,7 +60,7 @@ class QasClientTests(unittest.TestCase):
         ]))
         client.session = session
 
-        self.assertEqual(client.run_now(), [])
+        self.assertEqual(client.run_now().lines, [])
 
         method, url, kwargs, prepared = session.calls[0]
         self.assertEqual(method, "POST")
@@ -83,7 +83,7 @@ class QasClientTests(unittest.TestCase):
 
     def test_run_now_scopes_task_and_returns_receipt_file_tree(self):
         task = {
-            "taskname": "空枪 更新 4K 国粤双语 电影",
+            "taskname": "【港剧】痞子无间道.全集",
             "shareurl": "https://pan.quark.cn/s/example",
             "savepath": "/来自：分享/影视",
             "enddate": "2027-01-01",
@@ -91,15 +91,17 @@ class QasClientTests(unittest.TestCase):
             "pattern": "",
         }
         config_response = FakeResponse(json_body={"success": True, "data": {"tasklist": [task]}})
-        # 还原 qas 真实 SSE：每行一个 "data: xxx\n\n" 事件，事件间夹空行；
-        # 第一个 chunk 故意在某行中间切断，验证跨 chunk 拼接。
+        # Chunk boundary splits a receipt line; SSE frame separators must not end the tree block.
         sse = (
             "data: ===============程序开始===============\n\n"
             "data: 🧩 载入插件\n\n"
             f"data: 📢 ✅《{task['taskname']}》添加追更：\n\n"
             "data: /来自：分享/影视\n\n"
-            "data: ├── 🎞️[4K][国语].mp4\n\n"
-            "data: └── 🎞️[4K][粤语].mp4\n\n"
+            "data: ├── 🎞️01国语.mp4\n\n"
+            "data: ├── 🎞️02国语.mp4\n\n"
+            "data: └── 🎞️粤语\n\n"
+            "data:     ├── 🎞️粤语01.mp4\n\n"
+            "data:     └── 🎞️粤语02.mp4\n\n"
             "data: ===============程序结束===============\n\n"
             "data: [DONE]\n\n"
         )
@@ -109,17 +111,40 @@ class QasClientTests(unittest.TestCase):
         client = QasClient("https://qas.example", "token")
         client.session = session
 
-        lines = client.run_now(task["taskname"])
+        receipt = client.run_now(task["taskname"])
 
-        self.assertEqual(json.loads(session.calls[1][2]["json"]) if isinstance(session.calls[1][2]["json"], str)
-                         else session.calls[1][2]["json"], {"tasklist": [task]})
-        self.assertEqual(lines, [
+        self.assertEqual(session.calls[1][2]["json"], {"tasklist": [task]})
+        self.assertEqual(receipt.lines, [
             "✅ 转存完成 → /来自：分享/影视",
-            "├── 🎞️[4K][国语].mp4",
-            "└── 🎞️[4K][粤语].mp4",
+            "├── 🎞️01国语.mp4",
+            "├── 🎞️02国语.mp4",
+            "└── 🎞️粤语",
+            "├── 🎞️粤语01.mp4",
+            "└── 🎞️粤语02.mp4",
         ])
-        self.assertTrue(config_response.closed is False)
+        self.assertEqual(receipt.files, [
+            "/来自：分享/影视/01国语.mp4",
+            "/来自：分享/影视/02国语.mp4",
+            "/来自：分享/影视/粤语/粤语01.mp4",
+            "/来自：分享/影视/粤语/粤语02.mp4",
+        ])
         self.assertTrue(stream.closed)
+
+    def test_receipt_with_unparseable_nonempty_block_returns_no_files(self):
+        client = QasClient("https://qas.example", "token")
+        sse = (
+            "data: ✅《x》添加追更：\n\n"
+            "data: /来自：分享/影视\n\n"
+            "data: 不是文件树行\n\n"
+            "data: ===============程序结束===============\n\n"
+            "data: [DONE]\n\n"
+        )
+        client.session = FakeSession(FakeResponse([sse.encode("utf-8")]))
+
+        receipt = client.run_now()
+
+        self.assertEqual(receipt.files, [])
+        self.assertEqual(receipt.lines, ["✅ 转存完成 → /来自：分享/影视", "不是文件树行"])
 
     def test_run_now_returns_no_new_files_message(self):
         client = QasClient("https://qas.example", "token")
@@ -128,7 +153,7 @@ class QasClientTests(unittest.TestCase):
             b"data: [DONE]\n\n",
         ]))
 
-        self.assertEqual(client.run_now(), ["📭 网盘里已是最新，没有新文件需要转存"])
+        self.assertEqual(client.run_now().lines, ["📭 网盘里已是最新，没有新文件需要转存"])
 
     def test_run_now_raises_matching_task_failure(self):
         task = {"taskname": "x", "shareurl": "https://pan.quark.cn/s/x", "savepath": "/影视", "enddate": ""}

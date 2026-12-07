@@ -135,6 +135,9 @@ class Router:
             expired_at = state.get("pending_expired_at")
             if expired_at is not None and now - expired_at > PENDING_TOMBSTONE_TTL:
                 state.pop("pending_expired_at", None)
+            pending_delete = state.get("pending_delete")
+            if pending_delete and now - pending_delete.get("created", now) > 300:
+                state.pop("pending_delete", None)
             dirs = state.get("dirs")
             if dirs and now - dirs.get("at", now) > 300:
                 state.pop("dirs", None)
