@@ -8,7 +8,6 @@ import logging
 import posixpath
 import re
 import time
-from datetime import date, timedelta
 from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
@@ -48,96 +47,18 @@ class CloudSaverWatchPlugin(Star):
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
-            # 插件重载不会重载 csw.*，清掉旧缓存才能读到仓库里的最新代码
+            # Plugin reloads do not reload csw.* automatically; clear stale modules first.
             for module_name in [name for name in sys.modules if name == "csw" or name.startswith("csw.")]:
                 del sys.modules[module_name]
             importlib.invalidate_caches()
-            qas = importlib.import_module("csw.qas")
-            cloudsaver = importlib.import_module("csw.cloudsaver")
-            douban = importlib.import_module("csw.douban")
-            rank = importlib.import_module("csw.rank")
-            labels = importlib.import_module("csw.labels")
-            card = importlib.import_module("csw.card")
-            quark_share = importlib.import_module("csw.quark_share")
-            paging = importlib.import_module("csw.paging")
-            dedupe = importlib.import_module("csw.dedupe")
-            netdisk = importlib.import_module("csw.netdisk")
-            clean = importlib.import_module("csw.clean")
-            drive = importlib.import_module("csw.quark_drive")
-            ops = importlib.import_module("csw.ops")
-            self._mods = {
-                "AppConfig": importlib.import_module("csw.config").AppConfig,
-                "QasClient": qas.QasClient,
-                "QasError": qas.QasError,
-                "CloudSaverClient": cloudsaver.CloudSaverClient,
-                "CloudSaverError": cloudsaver.CloudSaverError,
-                "DoubanClient": douban.DoubanClient,
-                "rank_items": rank.rank_items,
-                "score_title": rank.score_title,
-                "QuarkShareProbe": quark_share.QuarkShareProbe,
-                "ShareInfo": quark_share.ShareInfo,
-                "Card": card.Card,
-                "render_grid": card.render_grid,
-                "render_sheet": card.render_sheet,
-                "resolve_tags": labels.resolve_tags,
-                "card_meta": labels.card_meta,
-                "card_note": labels.card_note,
-                "format_size": labels.format_size,
-                "episode_count": labels.episode_count,
-                "PAGE_SIZE": paging.PAGE_SIZE,
-                "note_for": paging.note_for,
-                "page_entries": paging.page_entries,
-                "merge_pairs": dedupe.merge_pairs,
-                "NetdiskClient": netdisk.NetdiskClient,
-                "NetdiskError": netdisk.NetdiskError,
-                "Entry": netdisk.Entry,
-                "is_junk": clean.is_junk,
-                "filter_junk": clean.filter_junk,
-                "parse_clean_ext": clean.parse_clean_ext,
-                "parse_clean_depth": clean.parse_clean_depth,
-                "filter_by_depth": clean.filter_by_depth,
-                "estimate_delete_seconds": clean.estimate_delete_seconds,
-                "eta_text": clean.eta_text,
-                "summarize": clean.summarize,
-                "top_dirs": clean.top_dirs,
-                "is_within": clean.is_within,
-                "norm_path": clean.norm_path,
-                "QuarkDrive": drive.QuarkDrive,
-                "DriveError": drive.DriveError,
-                "DriveItem": drive.DriveItem,
-                "parse_move": ops.parse_move,
-                "parse_rename": ops.parse_rename,
-                "is_index": ops.is_index,
-                "pick_indices": ops.pick_indices,
-                "fmt_size": ops.fmt_size,
-                "match_root": ops.match_root,
-                "group_files": ops.group_files,
-                "is_episode_name": ops.is_episode_name,
-                "parse_page_command": paging.parse_page_command,
-                "directory_total_pages": paging.directory_total_pages,
-                "directory_page_entries": paging.directory_page_entries,
-                "DIR_PAGE_SIZE": paging.DIR_PAGE_SIZE,
-                "total_pages": paging.total_pages,
-                "StateStore": importlib.import_module("csw.store").StateStore,
-                "state_lock": importlib.import_module("csw.store").state_lock,
-                "is_new_resource": importlib.import_module("csw.store").is_new_resource,
-                "sanitize_name": importlib.import_module("csw.utils").sanitize_name,
-                "display_title": importlib.import_module("csw.utils").display_title,
-                "short_title": importlib.import_module("csw.utils").short_title,
-                "extract_uid": importlib.import_module("csw.utils").extract_uid,
-                "ManifestStore": importlib.import_module("csw.manifest").ManifestStore,
-                "manifest_root": self.root / "data" / "manifests",
-            }
+            from csw.runtime import build_mods
+            self._mods = build_mods(self.root)
+            self._mods.update({"allowed_drive_path": self._allowed_drive_path, "drive_client": self._drive_client,
+                               "drive_error_text": self._drive_error_text, "list_drive_dir": self._list_drive_dir,
+                               "store_path_provider": lambda cfg: self._store(cfg).path})
             router_module = importlib.import_module("csw.router")
-            self._mods["allowed_drive_path"] = self._allowed_drive_path
-            self._mods["drive_client"] = self._drive_client
-            self._mods["drive_error_text"] = self._drive_error_text
-            self._mods["list_drive_dir"] = self._list_drive_dir
-            self._mods["store_path_provider"] = lambda cfg: self._store(cfg).path
             self._router = router_module.Router(self._mods, self._config)
-            importlib.import_module("csw.commands").install_readonly(self._router)
-            importlib.import_module("csw.commands.cleanup").register_cleanup(self._router)
-            # The numeric save handler remains in main.py during P2a but shares router state.
+            importlib.import_module("csw.commands").install_all(self._router)
             self._pending = self._router._pending_view
             self._dirs = self._router._dirs_view
 
@@ -162,30 +83,15 @@ class CloudSaverWatchPlugin(Star):
             self._mods.setdefault("ManifestStore", importlib.import_module("csw.manifest").ManifestStore)
             self._mods.setdefault("manifest_root", self.root / "data" / "manifests")
             self._router = router_module.Router(self._mods, self._config)
-            importlib.import_module("csw.commands").install_readonly(self._router)
-            importlib.import_module("csw.commands.cleanup").register_cleanup(self._router)
+            importlib.import_module("csw.commands").install_all(self._router)
             self._pending = self._router._pending_view
             self._dirs = self._router._dirs_view
         return router_module
 
-    def _save_receipt_manifest(self, taskname: str, savepath: str, files: list[str]) -> None:
-        store = self._mods["ManifestStore"](self._mods["manifest_root"])
-        store.save(taskname, savepath, files)
-
     def _store(self, config):
         path = Path(config.watch.state_file)
-        if not path.is_absolute():
-            path = self.root / path
+        if not path.is_absolute(): path = self.root / path
         return self._mods["StateStore"](path)
-
-    def _ensure_qas_task(self, qas, store_path, taskname, shareurl, savepath, enddate):
-        """把同步锁和锁内 HTTP 请求放在同一工作线程，避免等待锁时卡住事件循环。"""
-        with self._mods["state_lock"](store_path, timeout=30):
-            existing = {task.get("taskname") or "" for task in qas.list_tasks()}
-            if taskname in existing:
-                return True
-            qas.add_task(taskname=taskname, shareurl=shareurl, savepath=savepath, enddate=enddate)
-            return False
 
     @filter.command("搜索")
     async def search(self, event: AstrMessageEvent):
@@ -200,150 +106,23 @@ class CloudSaverWatchPlugin(Star):
         if chain:
             yield event.chain_result(chain)
 
-    @filter.command("保存")
+    @filter.command("\u4fdd\u5b58")
     async def save_share(self, event: AstrMessageEvent):
-        parts = (event.message_str or "").strip()[len("/保存"):].strip().split(maxsplit=1)
-        if not parts or not self._mods["extract_uid"](parts[0]).startswith("quark:"):
-            yield event.plain_result("用法：/保存 <夸克分享链接> [任务名]")
-            return
-        url = parts[0]
-        try:
-            config = self._config()
-            qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-            name = self._mods["sanitize_name"](parts[1] if len(parts) > 1 else url.split("/s/")[-1].split("?")[0])
-            store_path = self._store(config).path
-            savepath = f"{config.watch.items[0].save_path.rstrip('/')}/{name}" if config.watch.items and config.watch.items[0].save_path else f"/{name}"
-            enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
-            already_exists = await asyncio.to_thread(
-                self._ensure_qas_task, qas, store_path, name, url, savepath, enddate
-            )
-            if already_exists:
-                yield event.plain_result(f"qas 中已存在任务“{name}”，未重复创建。")
-                return
-            try:
-                receipt = await asyncio.to_thread(qas.run_now, name)
-                lines = receipt.lines
-                if receipt.files:
-                    try:
-                        await asyncio.to_thread(self._save_receipt_manifest, name, savepath, receipt.files)
-                    except Exception as manifest_exc:
-                        logger.warning("保存文件清单失败：%s", manifest_exc)
-            except self._mods["QasError"] as exc:
-                yield event.plain_result(f"任务“{name}”已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
-                return
-            message = f"已创建任务“{name}”并请求 qas 立即执行，保存目录：{savepath}"
-            if lines:
-                message += "\n" + "\n".join(lines)
-            yield event.plain_result(message)
-        except Exception as exc:
-            logger.exception("保存指令发生异常")
-            yield event.plain_result(f"保存失败：{exc}")
-    @filter.command("追更")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot", origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None: return
+        event.stop_event()
+        yield event.chain_result(_reply_to_chain(reply))
+
+    @filter.command("\u8ffd\u66f4")
     async def follow(self, event: AstrMessageEvent):
-        message = (event.message_str or "").strip()
-        keyword = message[len("/追更"):].strip()
-        if not keyword:
-            yield event.plain_result("用法：/追更 <关键词>")
-            return
-
-        try:
-            config = self._config()
-            watch = next((item for item in config.watch.items if item.keyword == keyword), None)
-            if watch is None:
-                yield event.plain_result(f"配置中没有关键词“{keyword}”，请先在 config.json 的 watch.items 添加该监听项。")
-                return
-            if not config.qas.base_url or not config.qas.token:
-                yield event.plain_result("config.json 中未配置 qas.base_url 或 qas.token。")
-                return
-
-            qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-            suggestions = qas.suggestions(keyword)
-            created, skipped, failed, deferred = [], [], [], 0
-            quota = max(0, int(watch.max_new_per_run))
-            built = 0
-            store_path = self._store(config).path
-            with self._mods["state_lock"](store_path, timeout=30):
-                store = self._store(config)
-                existing_tasks = {task.get("taskname") or "" for task in qas.list_tasks()}
-                seen: set[str] = set()
-                candidates = []
-                for item in suggestions:
-                    if not item.uid or item.uid in seen:
-                        continue
-                    seen.add(item.uid)
-                    if config.filter.require_title_match and keyword.lower() not in (item.title or "").lower():
-                        continue
-                    if config.filter.max_age_days > 0 and item.published:
-                        cutoff = (date.today() - timedelta(days=config.filter.max_age_days)).strftime("%Y-%m-%d")
-                        if item.published[:10] < cutoff:
-                            continue
-                    if not self._mods["is_new_resource"](store, keyword, item.uid, item.title, item.url):
-                        continue
-                    candidates.append(item)
-                if config.filter.dedupe_by_title:
-                    best = {}
-                    for item in candidates:
-                        title_key = "".join((item.title or "").split()) or item.uid
-                        current = best.get(title_key)
-                        if current is None or (item.published or "") > (current.published or ""):
-                            best[title_key] = item
-                    candidates = list(best.values())
-                candidates.sort(key=lambda item: item.published or "", reverse=True)
-                for item in candidates:
-                    taskname = self._mods["sanitize_name"](item.title or f"{keyword}-{item.uid[-8:]}")
-                    if taskname in existing_tasks:
-                        store.mark(keyword, item.uid, title=item.title, url=item.url,
-                                   status="created", taskname=taskname,
-                                   note="已存在同名任务，未重复创建")
-                        skipped.append(taskname)
-                        store.save()
-                        continue
-                    if built >= quota:
-                        store.mark(keyword, item.uid, title=item.title, url=item.url,
-                                   status="pending", note="超出本轮配额，下次继续")
-                        deferred += 1
-                        store.save()
-                        continue
-                    built += 1
-                    savepath = f"{watch.save_path.rstrip('/')}/{taskname}" if watch.save_path else f"/{taskname}"
-                    try:
-                        qas.add_task(
-                            taskname=taskname,
-                            shareurl=item.url,
-                            savepath=savepath,
-                            enddate=(date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d")
-                            if config.watch.task_enddate_days > 0 else None,
-                        )
-                    except self._mods["QasError"] as exc:
-                        logger.warning("追更任务创建失败（%s）：%s", taskname, exc)
-                        store.mark(keyword, item.uid, title=item.title, url=item.url,
-                                   status="failed", note=str(exc)[:200])
-                        failed.append(taskname)
-                        store.save()
-                        continue
-                    existing_tasks.add(taskname)
-                    store.mark(keyword, item.uid, title=item.title, url=item.url,
-                               status="created", taskname=taskname)
-                    created.append(taskname)
-                    store.save()
-
-                store.touch(keyword)
-                store.save()
-            lines = [f"关键词“{keyword}”：搜索到 {len(suggestions)} 条，新增资源 {len(candidates)} 条。",
-                     f"已建任务 {len(created)} 个；跳过同名任务 {len(skipped)} 个；失败 {len(failed)} 个；"
-                     f"超配额待下轮 {deferred} 个。"]
-            lines.extend(f"✓ {name}" for name in created[:20])
-            if len(created) > 20:
-                lines.append(f"…另有 {len(created) - 20} 个任务")
-            if failed:
-                lines.append("失败：" + "、".join(failed[:10]))
-            yield event.plain_result("\n".join(lines))
-        except (OSError, ValueError) as exc:
-            logger.warning("追更指令执行失败：%s", exc)
-            yield event.plain_result(f"追更失败：{exc}")
-        except Exception as exc:
-            logger.exception("追更指令发生异常")
-            yield event.plain_result(f"追更失败：{exc}")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot", origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None: return
+        event.stop_event()
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.command("追更列表")
     async def follow_list(self, event: AstrMessageEvent):
@@ -414,75 +193,11 @@ class CloudSaverWatchPlugin(Star):
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
         router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                  origin=event.unified_msg_origin, raw=event)
-        delete_reply = await self._router.handle(event.get_message_str(), ctx)
-        if delete_reply is not None:
-            event.stop_event()
-            for part in delete_reply.parts:
-                if part.kind == "text":
-                    yield event.plain_result(part.payload)
-            return
-        origin = event.unified_msg_origin
-        state = self._pending.get(origin)
-        if not state:
-            if self._router.pending_recently_expired(origin):
-                event.stop_event()
-                yield event.plain_result('之前的搜索结果已过期（超过 30 分钟），发"我想看 片名"重新搜索。')
-            return
-        if time.time() - state["created"] > router_types.PENDING_TTL:
-            self._pending.pop(origin, None)
-            self._router.mark_pending_expired(origin)
-            event.stop_event()
-            yield event.plain_result('之前的搜索结果已过期（超过 30 分钟），发"我想看 片名"重新搜索。')
-            return
-        match = re.match(r"^\s*(\d{1,2})\s*$", event.get_message_str())
-        idx = int(match.group(1)) if match else 0
-        current_entries = self._mods["page_entries"](state["entries"], state["page"])
-        if idx < 1 or idx > len(current_entries):
-            yield event.plain_result(f"当前页只有 1-{len(current_entries)} 号。")
-            event.stop_event()
-            return
-        picked = state["entries"][state["page"] * self._mods["PAGE_SIZE"] + idx - 1]
-        try:
-            config = self._config()
-            qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-            taskname = self._mods["sanitize_name"](picked["title"])
-            savepath = config.watch.items[0].save_path if config.watch.items else "/"
-            if not savepath:
-                savepath = "/"
-            store_path = self._store(config).path
-            enddate = (date.today() + timedelta(days=config.watch.task_enddate_days)).strftime("%Y-%m-%d") if config.watch.task_enddate_days > 0 else None
-            already_exists = await asyncio.to_thread(
-                self._ensure_qas_task, qas, store_path, taskname, picked["url"], savepath, enddate
-            )
-            self._pending.pop(origin, None)
-            if already_exists:
-                yield event.plain_result(f"qas 中已存在任务「{taskname}」，未重复创建。")
-                event.stop_event()
-                return
-            try:
-                receipt = await asyncio.to_thread(qas.run_now, taskname)
-                lines = receipt.lines
-                if receipt.files:
-                    try:
-                        await asyncio.to_thread(self._save_receipt_manifest, taskname, savepath, receipt.files)
-                    except Exception as manifest_exc:
-                        logger.warning("保存文件清单失败：%s", manifest_exc)
-            except self._mods["QasError"] as exc:
-                logger.exception("qas 立即触发失败，任务已创建")
-                yield event.plain_result(f"任务「{taskname}」已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
-                event.stop_event()
-                return
-            if lines:
-                message = f"已保存「{picked['title']}」\n" + "\n".join(lines)
-            else:
-                message = f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。"
-            yield event.plain_result(message)
-        except Exception as exc:
-            logger.exception("序号保存失败")
-            yield event.plain_result(f"保存失败：{exc}")
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot", origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str(), ctx)
+        if reply is None: return
         event.stop_event()
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.regex(r"^\s*(下一页|下页|翻页|继续|上一页|上页|第\s*\d{1,2}\s*页)\s*$")
     async def flip_page(self, event: AstrMessageEvent):

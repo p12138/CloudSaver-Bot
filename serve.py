@@ -12,6 +12,9 @@ from pathlib import Path
 from csw.config import AppConfig
 from csw.im import Account, AccountStore, ImService
 from csw.im.ilink import ILinkError
+from csw.router import Context, Router
+from csw.commands import install_all
+from csw.runtime import build_mods
 
 
 def _store_for(config: AppConfig) -> AccountStore:
@@ -123,6 +126,42 @@ async def _reply_not_configured(_account, _inbound):
 
 async def _run_service(config: AppConfig, store: AccountStore) -> int:
     logger = logging.getLogger("csw.im")
+    repo_root = Path(config.source_path).resolve().parent
+    state_file = Path(config.watch.state_file)
+    if not state_file.is_absolute():
+        state_file = repo_root / state_file
+
+    async def drive_client(cfg):
+        qas = mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
+        cookie = await asyncio.to_thread(qas.quark_cookie)
+        if not cookie:
+            raise mods["DriveError"]("qas 里没有夸克 cookie，请先在 qas 重新登录。")
+        return mods["QuarkDrive"](cookie)
+
+    def drive_error_text(exc):
+        if "qas 里没有夸克 cookie" in str(exc):
+            return "qas 里没有夸克 cookie，请先在 qas 重新登录。"
+        if getattr(exc, "code", 0) == 31001 or "登录" in str(exc):
+            return "夸克登录已失效，请在 qas 重新登录后再试。"
+        return str(exc)
+
+    def allowed_drive_path(path, roots):
+        return any(mods["is_within"](root, mods["norm_path"](path)) for root in roots)
+
+    def list_drive_dir(drive, path):
+        fid = drive.resolve_path(path)
+        raw = drive.list_dir(fid)
+        items = [mods["DriveItem"](it.fid, it.name, it.is_dir, it.size, mods["norm_path"](path + "/" + it.name)) for it in raw]
+        items.sort(key=lambda it: (not it.is_dir, it.name.casefold()))
+        return fid, items
+
+    mods = build_mods(repo_root, extras={
+        "drive_client": drive_client, "drive_error_text": drive_error_text,
+        "allowed_drive_path": allowed_drive_path, "list_drive_dir": list_drive_dir,
+        "store_path_provider": lambda _cfg: state_file,
+    })
+    router = Router(mods, lambda: AppConfig.load(config.source_path))
+    install_all(router)
 
     async def on_message(account: Account, inbound):
         allowed = config.im.allow_from or ([account.user_id] if account.user_id else [])
@@ -134,8 +173,22 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
         if text == "/id":
             return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
         if text == "/help":
-            return ["业务指令迁移中，目前只支持 /ping /id /help"]
-        return [f"收到：{inbound.text}"]
+            return ["可用指令：/ping /id /help /搜索 /保存 /追更 /追更列表 /追更状态 /目录 /取消 /删任务 /删剧 /确认删任务 /确认删剧 /只删任务 /取消删除"]
+        ctx = Context(user_id=inbound.user_id, channel="ilink", origin=f"ilink:{inbound.user_id}", raw=inbound)
+        reply = await router.handle(text, ctx)
+        if reply is None:
+            return [f"收到：{inbound.text}"]
+        output = []
+        for part in reply.parts:
+            if part.kind == "text":
+                output.append(str(part.payload))
+            elif part.kind == "image":
+                path = str(part.payload)
+                if path.startswith(("http://", "https://")):
+                    output.append(f"海报：{path}")
+                else:
+                    logger.info("iLink 暂不发送本地图片：%s", path)
+        return ["\n".join(output)] if output else []
 
     service = ImService(store, on_message, logger=logger, base_url=config.im.base_url)
     stop = asyncio.Event()
@@ -145,7 +198,7 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
             loop.add_signal_handler(sig, stop.set)
         except (NotImplementedError, RuntimeError):
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
-    logger.info("iLink 通道已启动；P1 仅支持 /ping /id /help，其它文本会原样回执")
+    logger.info("iLink 通道已启动；已接入共享路由层的只读、追更与保存指令")
     await service.run(stop)
     return 0
 
