@@ -50,7 +50,6 @@ def register_search(router) -> None:
 async def _do_search(rt, keyword: str, ctx) -> Reply:
     mods = rt.mods
     config = rt.config_provider()
-    qas = mods["QasClient"](config.qas.base_url, config.qas.token)
     douban = mods["DoubanClient"]()
     dlist = await asyncio.to_thread(douban.search, keyword, limit=3)
     # 豆瓣 suggest 按热度排序，首条未必是用户要的那一部（如搜「流浪地球」首条是第二部）
@@ -61,7 +60,8 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
         if main_movie and main_movie.get("id")
         else None
     )
-    results = await asyncio.to_thread(qas.suggestions, keyword)
+    service = mods["SearchService"](config, mods)
+    results = await asyncio.to_thread(service.search, keyword)
     results = [item for item in results if mods["extract_uid"](item.url).startswith("quark:")]
     if config.filter.require_title_match:
         results = [item for item in results if keyword.lower() in (item.title or "").lower()]
@@ -91,7 +91,7 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
     best_score = score_title(ranked[0].title or "", cores, year) or 0
     same_tier = [item for item in ranked if (score_title(item.title or "", cores, year) or 0) >= best_score - 70][:60]
     # 探测真实体积，顺手把已失效的链接挑出去
-    pairs = await _probe_shares(mods, qas, same_tier)
+    pairs = await _probe_shares(mods, config, same_tier)
     pairs = mods["merge_pairs"](pairs)
     alive = [pair for pair in pairs if pair[1].alive is not False]
     total_alive = sum(pair[1].alive is True for pair in pairs)
@@ -162,12 +162,12 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
                                      total_alive, total_dead, unknown, filtered))
 
 
-async def _probe_shares(mods, qas, items):
+async def _probe_shares(mods, config, items):
     """并发探测夸克分享的真实体积；失败时返回「未知」而不是中断整次搜索。"""
     if not items:
         return []
     try:
-        cookie = await asyncio.to_thread(qas.quark_cookie)
+        cookie = await asyncio.to_thread(mods["quark_cookie"], config, mods)
         probe = mods["QuarkShareProbe"](cookie, timeout=5)
         infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items], workers=14)
     except Exception:

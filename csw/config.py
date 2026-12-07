@@ -21,6 +21,15 @@ class QasConfig:
 
 
 @dataclass
+class SearchConfig:
+    sources: list[str] = field(default_factory=lambda: ["pansou"])
+    pansou_base_url: str = ""
+    pansou_timeout: int = 20
+    pansou_refresh: bool = False
+    quark_cookie: str = ""
+
+
+@dataclass
 class CloudSaverConfig:
     enabled: bool = False
     base_url: str = ""
@@ -40,7 +49,7 @@ class NotifyConfig:
 class WatchItem:
     keyword: str = ""
     save_path: str = ""
-    source: str = "qas"  # qas | cloudsaver
+    source: str = "qas"  # auto | pansou | cloudsaver | qas（auto 跟随 search.sources）
     max_new_per_run: int = 3
     enabled: bool = True
 
@@ -91,6 +100,7 @@ class ImConfig:
 @dataclass
 class AppConfig:
     qas: QasConfig = field(default_factory=QasConfig)
+    search: SearchConfig = field(default_factory=SearchConfig)
     cloudsaver: CloudSaverConfig = field(default_factory=CloudSaverConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     watch: WatchConfig = field(default_factory=WatchConfig)
@@ -116,12 +126,25 @@ class AppConfig:
         filter_raw = data.get("filter") or {}
         manage_raw = data.get("manage") or {}
         im_raw = data.get("im") or {}
+        search_raw = data.get("search") or {}
+        valid_sources = ("pansou", "cloudsaver", "qas")
+        search_sources = list(dict.fromkeys(
+            str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
+            if str(value).strip().lower() in valid_sources
+        )) or ["pansou"]
         roots = list(dict.fromkeys(norm_path(p) for p in (manage_raw.get("roots") or ManageConfig().roots) if str(p).strip()))
 
         cfg = cls(
             qas=QasConfig(
                 base_url=(qas_raw.get("base_url") or "").rstrip("/"),
                 token=qas_raw.get("token") or "",
+            ),
+            search=SearchConfig(
+                sources=search_sources,
+                pansou_base_url=(search_raw.get("pansou_base_url") or "").rstrip("/"),
+                pansou_timeout=max(5, int(search_raw.get("pansou_timeout") or 20)),
+                pansou_refresh=bool(search_raw.get("pansou_refresh", False)),
+                quark_cookie=search_raw.get("quark_cookie") or "",
             ),
             cloudsaver=CloudSaverConfig(
                 enabled=bool(cs_raw.get("enabled")),
@@ -142,7 +165,7 @@ class AppConfig:
                     WatchItem(
                         keyword=(it.get("keyword") or "").strip(),
                         save_path=(it.get("save_path") or "").rstrip("/"),
-                        source=(it.get("source") or "qas").lower(),
+                        source=(it.get("source") or "qas").lower() or "qas",
                         max_new_per_run=max(0, int(it.get("max_new_per_run") or 3)),
                         enabled=bool(it.get("enabled", True)),
                     )
@@ -183,6 +206,10 @@ class AppConfig:
             self.qas.base_url = v.rstrip("/")
         if v := os.environ.get("QAS_TOKEN"):
             self.qas.token = v
+        if v := os.environ.get("PANSOU_BASE_URL"):
+            self.search.pansou_base_url = v.rstrip("/")
+        if v := os.environ.get("QUARK_COOKIE"):
+            self.search.quark_cookie = v
         if v := os.environ.get("CLOUDSAVER_PASSWORD"):
             self.cloudsaver.password = v
         if v := os.environ.get("ASTRBOT_API_KEY"):
@@ -203,6 +230,7 @@ class AppConfig:
         return {
             "配置文件": self.source_path,
             "qas": f"{self.qas.base_url or '(未设置)'} token={mask(self.qas.token)}",
+            "搜索": f"sources={self.search.sources} pansou={self.search.pansou_base_url or '(未设置)'} cookie={mask(self.search.quark_cookie, 6)}",
             "cloudsaver": f"enabled={self.cloudsaver.enabled} "
             f"{self.cloudsaver.base_url or '(未设置)'} "
             f"user={self.cloudsaver.username or '(未设置)'} "

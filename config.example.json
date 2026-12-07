@@ -1,4 +1,11 @@
 {
+  "search": {
+    "sources": ["pansou"],
+    "pansou_base_url": "http://pansou:8888",
+    "pansou_timeout": 20,
+    "pansou_refresh": false,
+    "quark_cookie": ""
+  },
   "qas": {
     "base_url": "https://qs.example.com",
     "token": "填你自己部署的 quark-auto-save 的 API Token"

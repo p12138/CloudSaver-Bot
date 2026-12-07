@@ -25,11 +25,12 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from csw.cloudsaver import CloudSaverClient, CloudSaverError
 from csw.config import AppConfig, FilterConfig, WatchItem
 from csw.models import ResourceItem
 from csw.notify import AstrBotNotifier, NotifyError
 from csw.qas import QasClient, QasError
+from csw.runtime import build_mods
+from csw.search_service import SearchError
 from csw.store import StateStore, is_new_resource, state_lock
 from csw.utils import sanitize_name, today_str
 
@@ -50,16 +51,9 @@ def setup_logging(verbose: bool) -> None:
 # ---------------------------------------------------------------- 搜索
 
 
-def search(
-    watch: WatchItem,
-    qas: QasClient,
-    cloudsaver: CloudSaverClient | None,
-) -> list[ResourceItem]:
-    if watch.source == "cloudsaver":
-        if cloudsaver is None:
-            raise CloudSaverError("该监听项指定了 cloudsaver 源，但配置里未启用")
-        return cloudsaver.search(watch.keyword)
-    return qas.suggestions(watch.keyword)
+def search(watch: WatchItem, service) -> list[ResourceItem]:
+    source = None if watch.source in ("", "auto") else watch.source
+    return service.search(watch.keyword, source)
 
 
 def dedupe(items: list[ResourceItem]) -> list[ResourceItem]:
@@ -144,16 +138,8 @@ def run(args: argparse.Namespace) -> int:
 
     qas = QasClient(cfg.qas.base_url, cfg.qas.token)
 
-    cloudsaver = None
-    if cfg.cloudsaver.enabled:
-        try:
-            cloudsaver = CloudSaverClient(
-                cfg.cloudsaver.base_url,
-                cfg.cloudsaver.username,
-                cfg.cloudsaver.password,
-            )
-        except ValueError as exc:
-            logger.warning("CloudSaver 客户端初始化失败：%s", exc)
+    mods = build_mods(Path(__file__).resolve().parent)
+    service = mods["SearchService"](cfg, mods)
 
     notifier = None
     if cfg.notify.enabled:
@@ -203,8 +189,8 @@ def run(args: argparse.Namespace) -> int:
         logger.info("=== 扫描关键词：%s (源=%s) ===", watch.keyword, watch.source)
 
         try:
-            raw_items = search(watch, qas, cloudsaver)
-        except (QasError, CloudSaverError) as exc:
+            raw_items = search(watch, service)
+        except SearchError as exc:
             logger.error("搜索失败：%s", exc)
             failures += 1
             continue

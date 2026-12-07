@@ -133,7 +133,8 @@ def register_write(router) -> None:
             if not config.qas.base_url or not config.qas.token:
                 return Reply.text("config.json 中未配置 qas.base_url 或 qas.token。")
             qas = rt.mods["QasClient"](config.qas.base_url, config.qas.token)
-            suggestions = await asyncio.to_thread(qas.suggestions, keyword)
+            source = None if getattr(watch, "source", "auto") in ("", "auto") else watch.source
+            suggestions = await asyncio.to_thread(rt.mods["SearchService"](config, rt.mods).search, keyword, source)
             created, skipped, failed, deferred = [], [], [], 0
             quota = max(0, int(watch.max_new_per_run))
             built = 0

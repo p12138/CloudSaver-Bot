@@ -8,6 +8,8 @@ from pathlib import Path
 
 def build_mods(root: Path, extras: dict | None = None) -> dict:
     qas = importlib.import_module("csw.qas")
+    pansou = importlib.import_module("csw.pansou")
+    search_service = importlib.import_module("csw.search_service")
     cloudsaver = importlib.import_module("csw.cloudsaver")
     douban = importlib.import_module("csw.douban")
     rank = importlib.import_module("csw.rank")
@@ -27,6 +29,9 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     mods = {
         "AppConfig": importlib.import_module("csw.config").AppConfig,
         "QasClient": qas.QasClient, "QasError": qas.QasError,
+        "PanSouClient": pansou.PanSouClient, "PanSouError": pansou.PanSouError,
+        "SearchService": search_service.SearchService, "SearchError": search_service.SearchError,
+        "quark_cookie": search_service.quark_cookie,
         "CloudSaverClient": cloudsaver.CloudSaverClient, "CloudSaverError": cloudsaver.CloudSaverError,
         "DoubanClient": douban.DoubanClient, "rank_items": rank.rank_items, "score_title": rank.score_title,
         "QuarkShareProbe": quark_share.QuarkShareProbe, "ShareInfo": quark_share.ShareInfo,

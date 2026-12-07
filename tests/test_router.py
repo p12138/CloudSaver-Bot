@@ -12,6 +12,14 @@ class FakeQas:
         return []
 
 
+class FakeSearchService:
+    def __init__(self, _config, _mods):
+        pass
+
+    def search(self, _keyword, _source=None):
+        return []
+
+
 class FakeDrive:
     def stat(self, path):
         return SimpleNamespace(is_dir=True)
@@ -29,6 +37,7 @@ class RouterTests(unittest.TestCase):
             watch=SimpleNamespace(items=[]),
         )
         self.mods = {
+            "SearchService": FakeSearchService,
             "QasClient": lambda *a: FakeQas(),
             "DoubanClient": lambda: SimpleNamespace(search=lambda *a, **k: [], detail=lambda *a: None),
             "extract_uid": lambda _url: "quark:test",

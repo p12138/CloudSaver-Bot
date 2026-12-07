@@ -74,6 +74,8 @@ class WriteCommandsTests(unittest.TestCase):
         self.manifests = []
         self.config = SimpleNamespace(
             qas=SimpleNamespace(base_url="http://qas", token="token"),
+            search=SimpleNamespace(sources=["qas"], pansou_base_url="", pansou_timeout=20, pansou_refresh=False, quark_cookie=""),
+            cloudsaver=SimpleNamespace(enabled=False, base_url="", username="", password=""),
             watch=SimpleNamespace(state_file=str(Path(self.tmp.name) / "state.json"), task_enddate_days=0,
                                   items=[SimpleNamespace(keyword="剧名", save_path="/media", max_new_per_run=1)]),
             filter=SimpleNamespace(require_title_match=False, max_age_days=0, dedupe_by_title=False),
