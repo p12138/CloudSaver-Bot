@@ -3,9 +3,31 @@
 from __future__ import annotations
 
 import posixpath
+import re
+import unicodedata
 from collections import Counter
 
 JUNK_EXTS = (".nfo", ".url", ".htm", ".html", ".db", ".log")
+CLEANABLE_EXTS = (".nfo", ".url", ".htm", ".html", ".db", ".log", ".txt")
+_CLEAN_ACTION_RE = re.compile(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)")
+_CLEAN_EXT_RE = re.compile(
+    r"(?:后缀(?:为|是)?\s*)?\.?([A-Za-z0-9]{1,6})\s*(?:的)?\s*(?:后缀|文件)?",
+    re.IGNORECASE,
+)
+
+
+def parse_clean_ext(text: str) -> tuple[str | None, bool]:
+    """Extract an explicitly named extension from a cleanup request."""
+    normalized = unicodedata.normalize("NFKC", text or "")
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if not _CLEAN_ACTION_RE.match(normalized):
+        return None, False
+    match = _CLEAN_EXT_RE.search(normalized[_CLEAN_ACTION_RE.match(normalized).end():])
+    if not match:
+        return None, False
+    ext = "." + match.group(1).lower()
+    return ext, ext not in CLEANABLE_EXTS
+
 JUNK_NAMES = ("thumbs.db", ".ds_store", "desktop.ini")
 TXT_KEEP_WORDS = ("readme", "说明", "字幕", "版权", "声明", "必看", "教程")
 
