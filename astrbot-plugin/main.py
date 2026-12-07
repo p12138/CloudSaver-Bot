@@ -106,6 +106,17 @@ class CloudSaverWatchPlugin(Star):
                 "short_title": importlib.import_module("csw.utils").short_title,
                 "extract_uid": importlib.import_module("csw.utils").extract_uid,
             }
+            router_module = importlib.import_module("csw.router")
+            self._mods["allowed_drive_path"] = self._allowed_drive_path
+            self._mods["drive_client"] = self._drive_client
+            self._mods["drive_error_text"] = self._drive_error_text
+            self._mods["list_drive_dir"] = self._list_drive_dir
+            self._mods["store_path_provider"] = lambda cfg: self._store(cfg).path
+            self._router = router_module.Router(self._mods, self._config)
+            importlib.import_module("csw.commands").install_readonly(self._router)
+            # The numeric save handler remains in main.py during P2a but shares router state.
+            self._pending = self._router._pending_view
+            self._dirs = self._router._dirs_view
 
     async def initialize(self):
         if self._mods is None:
@@ -115,6 +126,21 @@ class CloudSaverWatchPlugin(Star):
         if self._mods is None:
             raise RuntimeError(f"无效的仓库目录 {self.root}；请在 WebUI 填写 repo_path")
         return self._mods["AppConfig"].load(self.root / "config.json")
+
+    def _ensure_router(self):
+        """Build the same router lazily for lightweight test/plugin construction paths."""
+        router_module = importlib.import_module("csw.router")
+        if not hasattr(self, "_router"):
+            self._mods["allowed_drive_path"] = self._allowed_drive_path
+            self._mods["drive_client"] = self._drive_client
+            self._mods["drive_error_text"] = self._drive_error_text
+            self._mods["list_drive_dir"] = self._list_drive_dir
+            self._mods["store_path_provider"] = lambda cfg: self._store(cfg).path
+            self._router = router_module.Router(self._mods, self._config)
+            importlib.import_module("csw.commands").install_readonly(self._router)
+            self._pending = self._router._pending_view
+            self._dirs = self._router._dirs_view
+        return router_module
 
     def _store(self, config):
         path = Path(config.watch.state_file)
@@ -133,16 +159,18 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("搜索")
     async def search(self, event: AstrMessageEvent):
-        keyword = (event.message_str or "").strip()[len("/搜索"):].strip()
-        if not keyword:
-            yield event.plain_result("用法：/搜索 <关键词>")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None:
             return
-        try:
-            async for result in self._do_interactive_search(event, keyword):
-                yield result
-        except Exception as exc:
-            logger.exception("搜索指令发生异常")
-            yield event.plain_result(f"搜索失败：{exc}")
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     @filter.command("保存")
     async def save_share(self, event: AstrMessageEvent):
@@ -282,267 +310,48 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("追更列表")
     async def follow_list(self, event: AstrMessageEvent):
-        try:
-            config = self._config()
-            items = config.watch.items
-            if not items:
-                yield event.plain_result("config.json 的 watch.items 中没有监听关键词。")
-                return
-            lines = ["配置的监听关键词："]
-            for item in items:
-                state = "启用" if item.enabled else "停用"
-                lines.append(f"- {item.keyword}（{state}，保存到 {item.save_path or '/'}）")
-            yield event.plain_result("\n".join(lines))
-        except Exception as exc:
-            logger.exception("读取追更列表失败")
-            yield event.plain_result(f"读取追更列表失败：{exc}")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None:
+            return
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     @filter.command("追更状态")
     async def follow_status(self, event: AstrMessageEvent):
-        try:
-            config = self._config()
-            store_path = self._store(config).path
-            try:
-                with self._mods["state_lock"](store_path, timeout=3):
-                    store = self._store(config)
-                    keywords = list(dict.fromkeys(
-                        [item.keyword for item in config.watch.items]
-                        + list(store.data.get("keywords", {}).keys())
-                    ))
-                    if not keywords:
-                        yield event.plain_result("暂无监听关键词或快照记录。")
-                        return
-                    lines = ["追更快照状态："]
-                    for keyword in keywords:
-                        stats = store.stats(keyword)
-                        lines.append(
-                            f"- {keyword}：基线 {stats['baseline']}，已建 {stats['created']}，"
-                            f"待建 {stats['pending']}，失败 {stats['failed']}（上次运行：{stats['last_run']}）"
-                        )
-                    yield event.plain_result("\n".join(lines))
-            except TimeoutError:
-                yield event.plain_result("快照正被占用，请稍后再试")
-        except Exception as exc:
-            logger.exception("读取追更状态失败")
-            yield event.plain_result(f"读取追更状态失败：{exc}")
-
-    async def _do_interactive_search(self, event, keyword: str):
-        config = self._config()
-        qas = self._mods["QasClient"](config.qas.base_url, config.qas.token)
-        douban = self._mods["DoubanClient"]()
-        dlist = await asyncio.to_thread(douban.search, keyword, limit=3)
-        # 豆瓣 suggest 按热度排序，首条未必是用户要的那一部（如搜「流浪地球」首条是第二部）
-        exact = [item for item in dlist if item.get("title") == keyword]
-        main_movie = (exact or dlist or [None])[0]
-        detail = (
-            await asyncio.to_thread(douban.detail, main_movie["id"])
-            if main_movie and main_movie.get("id")
-            else None
-        )
-        results = await asyncio.to_thread(qas.suggestions, keyword)
-        results = [item for item in results if self._mods["extract_uid"](item.url).startswith("quark:")]
-        if config.filter.require_title_match:
-            results = [item for item in results if keyword.lower() in (item.title or "").lower()]
-
-        # 同一标题可能对应多个分享链接，只留最新的一条再参与排序
-        unique: dict[str, object] = {}
-        for item in results:
-            key = item.title or item.url
-            current = unique.get(key)
-            if current is None or (item.published or "") > (current.published or ""):
-                unique[key] = item
-        results = list(unique.values())
-
-        cores = [keyword]
-        for movie in (main_movie or {}, detail or {}):
-            title = movie.get("title")
-            if title and title not in cores:
-                cores.append(title)
-        year = (detail or {}).get("year") or (main_movie or {}).get("year")
-        total_found = len(results)
-        ranked = self._mods["rank_items"](results, cores, year, limit=60)
-        if not ranked:
-            yield event.plain_result(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None:
             return
-
-        # 只留跟最佳候选同一档位的候选
-        score_title = self._mods["score_title"]
-        best_score = score_title(ranked[0].title or "", cores, year) or 0
-        same_tier = [
-            item for item in ranked
-            if (score_title(item.title or "", cores, year) or 0) >= best_score - 70
-        ][:60]
-        # 探测真实体积，顺手把已失效的链接挑出去
-        pairs = await self._probe_shares(qas, same_tier)
-        pairs = self._mods["merge_pairs"](pairs)
-        alive = [pair for pair in pairs if pair[1].alive is not False]
-        total_alive = sum(pair[1].alive is True for pair in pairs)
-        total_dead = sum(pair[1].alive is False for pair in pairs)
-        unknown = len(pairs) - total_alive - total_dead
-        matched = len(pairs)
-        filtered = total_found - matched
-        chosen = alive or pairs
-        entries = []
-        for item, info in chosen:
-            clean = self._mods["display_title"](item.title or "")
-            name = self._mods["short_title"](clean) or "未命名资源"
-            episodes = self._mods["episode_count"](clean)
-            entries.append({
-                "title": name,
-                "url": item.url,
-                "tags": self._mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
-                "size": self._mods["format_size"](info.size) or "未知",
-                "meta": self._mods["card_meta"](info.size, episodes, info.files),
-                "note": self._mods["card_note"](info.size, episodes, info.files, item.published or ""),
-                "dead": info.alive is False,
-            })
-
-        if detail:
-            title = detail.get("title") or main_movie.get("title") or keyword
-            info = f"《{title}》"
-            if detail.get("year"):
-                info += f"({detail['year']})"
-            extras = []
-            if detail.get("rate"):
-                extras.append(f"★{detail['rate']}")
-            if detail.get("types"):
-                extras.append("/".join(detail["types"]) if isinstance(detail["types"], list) else str(detail["types"]))
-            if detail.get("duration"):
-                extras.append(str(detail["duration"]))
-            if extras:
-                info += " " + " ".join(extras)
-        elif main_movie:
-            title = main_movie.get("title") or keyword
-            info = f"《{title}》({main_movie.get('year')})" if main_movie.get("year") else f"《{title}》"
-        else:
-            info = f"「{keyword}」搜索结果"
-
-        # 豆瓣图有防盗链，平台直连会被 418 拒绝，必须先下载到本地再发
-        poster = None
-        if main_movie and main_movie.get("img"):
-            poster = await asyncio.to_thread(douban.download_poster, main_movie["img"])
-            if not poster:
-                logger.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
-
-        pages = self._mods["total_pages"](len(entries))
-        self._pending[event.unified_msg_origin] = {
-            "keyword": keyword,
-            "poster": poster,
-            "info": info,
-            "entries": entries,
-            "page": 0,
-            "total_found": total_found,
-            "total_alive": total_alive,
-            "total_dead": total_dead,
-            "unknown": unknown,
-            "matched": matched,
-            "filtered": filtered,
-            "probed": len(pairs),
-            "created": time.time(),
-        }
-        grid = None
-        try:
-            grid = await self._render_page(
-                entries, 0, poster, info, total_found, matched, total_alive, total_dead,
-            )
-        except Exception:
-            logger.exception("海报墙渲染失败，退回文字列表")
-
-        if grid:
-            yield event.image_result(grid)
-            first_line = self._stats_line(
-                0, pages, total_found, matched, total_alive, total_dead, unknown, filtered
-            )
-            turn_page = '，回"下一页"翻页' if pages > 1 else ""
-            yield event.plain_result(first_line + f'\n回复序号保存{turn_page}，/取消 退出。')
-            return
-
-        yield event.plain_result(self._page_fallback(
-            entries, 0, pages, total_found, matched, total_alive, total_dead, unknown, filtered
-        ))
-
-    def _cards_for_page(self, entries, page: int):
-        start = page * self._mods["PAGE_SIZE"]
-        return [
-            self._mods["Card"](
-                index=index,
-                title=entry["title"],
-                tags=entry["tags"],
-                size=entry["size"],
-                meta=entry["meta"],
-                note=entry["note"],
-                dead=entry["dead"],
-            )
-            for index, entry in enumerate(self._mods["page_entries"](entries, page), 1)
-        ]
-
-    async def _render_page(
-        self, entries, page: int, poster, header: str, total_found: int,
-        matched: int, total_alive: int, total_dead: int,
-    ):
-        cards = self._cards_for_page(entries, page)
-        pages = self._mods["total_pages"](len(entries))
-        subheader = f"第 {page + 1}/{pages} 页" if pages > 1 else ""
-        stats_note = f"共 {total_found} · 匹配 {matched} · 有效 {total_alive} · 失效 {total_dead}"
-        note = stats_note + "\n" + self._mods["note_for"](page + 1, pages)
-        return await asyncio.to_thread(
-            self._mods["render_sheet"], cards, poster, header, subheader,
-            note,
-        )
-
-    def _stats_line(self, page: int, pages: int, total_found: int, matched: int,
-                    total_alive: int, total_dead: int, unknown: int, filtered: int) -> str:
-        tail = f"（其余 {filtered} 条与本片无关或重复，已跳过）" if filtered else ""
-        if total_alive == 0 and total_dead == 0 and unknown > 0:
-            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：有效性未确认（探测超时），可逐条尝试"
-        elif total_alive == 0 and unknown == 0:
-            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：失效 {total_dead} 条，全部已失效"
-        else:
-            body = f"共 {total_found} 条资源，匹配本片 {matched} 条：有效 {total_alive} 条、失效 {total_dead} 条"
-            if unknown:
-                body += f"、超时未确认 {unknown} 条"
-        return f"{body}{tail}。第 {page + 1}/{pages} 页。"
-
-    def _page_fallback(self, entries, page: int, pages: int, total_found: int, matched: int,
-                       total_alive: int, total_dead: int, unknown: int, filtered: int) -> str:
-        current = self._mods["page_entries"](entries, page)
-        lines = [self._stats_line(page, pages, total_found, matched, total_alive, total_dead, unknown, filtered)]
-        for index, entry in enumerate(current, 1):
-            lines.append(f"{index}. {entry['title']}  |  {'/'.join(entry['tags'])}  |  {entry['meta']}")
-        hint = '，回"下一页"翻页' if pages > 1 else ""
-        lines.append(f"回复序号保存{hint}，/取消 退出。")
-        return "\n".join(lines)
-
-    async def _probe_shares(self, qas, items):
-        """并发探测夸克分享的真实体积；失败时返回「未知」而不是中断整次搜索。"""
-        if not items:
-            return []
-        try:
-            cookie = await asyncio.to_thread(qas.quark_cookie)
-            probe = self._mods["QuarkShareProbe"](cookie, timeout=5)
-            infos = await asyncio.to_thread(probe.probe_many, [item.url for item in items], workers=14)
-        except Exception:
-            logger.exception("探测夸克分享体积失败，本次仅按标题展示")
-            infos = [self._mods["ShareInfo"]() for _ in items]
-        return list(zip(items, infos))
-
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     @filter.regex(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$")
     async def nl_search(self, event: AstrMessageEvent):
-        match = re.match(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$", event.get_message_str().strip())
-        keyword = match.group(1) if match else ""
-        keyword = re.sub(r"(?:的资源|电视剧|电影|的剧|的|吧|呢|啊)+$", "", keyword).strip()
-        if not keyword:
-            yield event.plain_result("想看什么？直接说片名就行，比如「我想看流浪地球」")
-            event.stop_event()
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str(), ctx)
+        if reply is None:
             return
-        try:
-            async for result in self._do_interactive_search(event, keyword):
-                yield result
-        except Exception as exc:
-            logger.exception("自然语言搜索失败")
-            yield event.plain_result(f"搜索失败：{exc}")
         event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
@@ -587,68 +396,33 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.regex(r"^\s*(下一页|下页|翻页|继续|上一页|上页|第\s*\d{1,2}\s*页)\s*$")
     async def flip_page(self, event: AstrMessageEvent):
-        origin = event.unified_msg_origin
-        command = self._mods["parse_page_command"](event.get_message_str())
-        if command is None:
-            yield event.plain_result("现在没有可翻页的内容。发‘目录’看网盘，或发‘我想看 片名’搜片。")
-            event.stop_event()
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str(), ctx)
+        if reply is None:
             return
-        state = self._pending.get(origin)
-        if state and time.time() - state["created"] <= 600:
-            direction, value = command
-            current = state["page"]
-            pages = self._mods["total_pages"](len(state["entries"]))
-            target = current + value if direction == "next" else current - value if direction == "prev" else value - 1
-            if target == current:
-                yield event.plain_result(f"已经在第 {current + 1} 页了")
-                event.stop_event()
-                return
-            if target < 0 or target >= pages:
-                yield event.plain_result(f"只有 {pages} 页")
-                event.stop_event()
-                return
-            state["page"] = target
-            try:
-                image = await self._render_page(state["entries"], target, state["poster"], state["info"],
-                    state["total_found"], state["matched"], state["total_alive"], state["total_dead"])
-                if image:
-                    yield event.image_result(image)
-                    yield event.plain_result(f"第 {target + 1}/{pages} 页 · 共 {len(state['entries'])} 条")
-                else:
-                    yield event.plain_result(self._page_fallback(state["entries"], target, pages,
-                        state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
-                        state["unknown"], state["filtered"]))
-            except Exception:
-                logger.exception("翻页卡片渲染失败，退回文字列表")
-                yield event.plain_result(self._page_fallback(state["entries"], target, pages,
-                    state["total_found"], state["matched"], state["total_alive"], state["total_dead"],
-                    state["unknown"], state["filtered"]))
-            event.stop_event()
-            return
-        directory = self._dirs.get(origin)
-        if directory:
-            direction, value = command
-            current = directory.get("page", 0)
-            pages = self._mods["directory_total_pages"](len(directory["items"]))
-            target = current + value if direction == "next" else current - value if direction == "prev" else value - 1
-            if target == current:
-                yield event.plain_result(f"已经在第 {current + 1} 页了")
-            elif target < 0:
-                yield event.plain_result("已经是第一页了")
-            elif target >= pages:
-                yield event.plain_result(f"只有 {pages} 页")
-            else:
-                directory["page"] = target
-                yield event.plain_result(self._render_dir_page(origin, target))
-            event.stop_event()
-            return
-        yield event.plain_result("现在没有可翻页的内容。发‘目录’看网盘，或发‘我想看 片名’搜片。")
         event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     @filter.command("取消")
     async def cancel_pick(self, event: AstrMessageEvent):
-        removed = self._pending.pop(event.unified_msg_origin, None)
-        yield event.plain_result("已取消待选。" if removed else "当前没有待选的搜索结果。")
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None:
+            return
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     async def _send_clean(self, umo: str, text: str):
         try:
@@ -688,59 +462,18 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("目录")
     async def drive_directory(self, event: AstrMessageEvent):
-        cfg = self._config()
-        text = (event.message_str or "").strip()
-        arg = text[len("/目录"):].strip()
-        requested_page = 0
-        page_match = re.search(r"(?:^|\s+)(\d+)$", arg)
-        if page_match:
-            prefix = arg[:page_match.start()].strip()
-            requested_page = max(0, int(page_match.group(1)) - 1)
-            arg = prefix
-        root_match = self._mods["match_root"](cfg.manage.roots, arg) if arg and not arg.startswith("/") else None
-        path = root_match or (self._mods["norm_path"](arg) if arg else cfg.manage.roots[0])
-        if not self._allowed_drive_path(path, cfg.manage.roots):
-            yield event.plain_result("只能浏览这些目录：" + "、".join(cfg.manage.roots))
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                  origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.message_str, ctx)
+        if reply is None:
             return
-        try:
-            drive = await self._drive_client(cfg)
-            stat = await asyncio.to_thread(drive.stat, path)
-            if not stat.is_dir:
-                yield event.plain_result(f"{path} 是文件，不是目录。发「目录 {path.rsplit('/', 1)[0] or '/'}」看它上一级。")
-                return
-            fid, items = await asyncio.to_thread(self._list_drive_dir, drive, path)
-        except Exception as exc:
-            if "找不到夸克网盘路径" in str(exc):
-                yield event.plain_result(f"没找到这个目录：{path}")
-                return
-            yield event.plain_result(self._drive_error_text(exc))
-            return
-        umo = event.unified_msg_origin
-        self._dirs[umo] = {"path": path, "fid": fid, "items": items, "page": 0, "at": time.time()}
-        if not items:
-            yield event.plain_result("这个目录是空的。")
-            return
-        pages = self._mods["directory_total_pages"](len(items))
-        requested_page = min(requested_page, pages - 1)
-        self._dirs[umo]["page"] = requested_page
-        yield event.plain_result(self._render_dir_page(umo, requested_page))
-
-    def _render_dir_page(self, umo, page):
-        directory = self._dirs[umo]
-        items = directory["items"]
-        pages = self._mods["directory_total_pages"](len(items))
-        shown = self._mods["directory_page_entries"](items, page)
-        offset = page * self._mods["DIR_PAGE_SIZE"]
-        path = directory["path"]
-        count_label = f"第 {page + 1}/{pages} 页" if pages > 1 else f"显示 {len(shown)} 项"
-        lines = [f"{path}（共 {len(items)} 项，{count_label}）"]
-        lines.extend(f"{offset + index:2d} {'/' if item.is_dir else ' '} {item.name}" for index, item in enumerate(shown, 1))
-        if pages > 1:
-            lines.append(f"发「下一页」「上一页」或「第 3 页」翻页（序号是全量序号）；"
-                         f"「移动 1,3 到 个人影视」按上面的序号操作")
-        else:
-            lines.append("发「移动 1,3 到 个人影视」「重命名 1 新名字」；目录加 / 前缀")
-        return "\n".join(lines)
+        event.stop_event()
+        for part in reply.parts:
+            if part.kind == "text":
+                yield event.plain_result(part.payload)
+            elif part.kind == "image":
+                yield event.image_result(part.payload)
 
     def _list_drive_dir(self, drive, path):
         fid = drive.resolve_path(path)
