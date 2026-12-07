@@ -23,6 +23,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     store = importlib.import_module("csw.store")
     utils = importlib.import_module("csw.utils")
     manifest = importlib.import_module("csw.manifest")
+    managelog = importlib.import_module("csw.managelog")
     mods = {
         "AppConfig": importlib.import_module("csw.config").AppConfig,
         "QasClient": qas.QasClient, "QasError": qas.QasError,
@@ -49,6 +50,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
         "is_new_resource": store.is_new_resource, "sanitize_name": utils.sanitize_name,
         "display_title": utils.display_title, "short_title": utils.short_title, "extract_uid": utils.extract_uid,
         "ManifestStore": manifest.ManifestStore, "manifest_root": Path(root) / "data" / "manifests",
+        "manage_log": lambda **row: managelog.log_manage(root, **row),
     }
     mods.update(extras or {})
     return mods

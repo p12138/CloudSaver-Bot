@@ -175,7 +175,7 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
         if text == "/id":
             return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
         if text == "/help":
-            return ["可用指令：/ping /id /help /搜索 /保存 /追更 /追更列表 /追更状态 /目录 /取消 /删任务 /删剧 /确认删任务 /确认删剧 /只删任务 /取消删除"]
+            return ["可用指令：/ping /id /help /搜索 片名 /保存 链接 /追更 链接 /追更列表 /追更状态 /目录 路径 /移动 1,3 到 目录 /复制 /重命名 /确认操作 /取消操作 /归位 /确认归位 /取消归位 /新建 /清理 /确认清理 /清理进度 /取消清理"]
         ctx = Context(user_id=inbound.user_id, channel="ilink", origin=f"ilink:{inbound.user_id}",
                       raw=SimpleNamespace(account=account, inbound=inbound))
         reply = await router.handle(text, ctx)
@@ -210,7 +210,7 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
             loop.add_signal_handler(sig, stop.set)
         except (NotImplementedError, RuntimeError):
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
-    logger.info("iLink 通道已启动；已接入共享路由层的只读、追更与保存指令")
+    logger.info("iLink 通道已启动；共享路由层已接入全部指令")
     await service.run(stop)
     return 0
 
