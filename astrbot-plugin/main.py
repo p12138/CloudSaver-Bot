@@ -3,10 +3,7 @@ from __future__ import annotations
 import sys
 import asyncio
 import importlib
-import json
 import logging
-import re
-import time
 from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
@@ -34,8 +31,6 @@ class CloudSaverWatchPlugin(Star):
         configured_root = (config.get("repo_path") or "").strip()
         self.root = Path(configured_root).expanduser() if configured_root else Path(__file__).resolve().parents[1]
         self._mods = None
-        self._pending: dict[str, dict] = {}
-        self._dirs: dict[str, dict] = {}
         if (self.root / "config.json").is_file() and (self.root / "csw" / "__init__.py").is_file():
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
@@ -52,8 +47,6 @@ class CloudSaverWatchPlugin(Star):
             router_module = importlib.import_module("csw.router")
             self._router = router_module.Router(self._mods, self._config)
             importlib.import_module("csw.commands").install_all(self._router)
-            self._pending = self._router._pending_view
-            self._dirs = self._router._dirs_view
 
     async def initialize(self):
         if self._mods is None:
@@ -79,8 +72,6 @@ class CloudSaverWatchPlugin(Star):
             self._mods.setdefault("manifest_root", self.root / "data" / "manifests")
             self._router = router_module.Router(self._mods, self._config)
             importlib.import_module("csw.commands").install_all(self._router)
-            self._pending = self._router._pending_view
-            self._dirs = self._router._dirs_view
         return router_module
 
     def _store(self, config):
@@ -90,47 +81,69 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("搜索")
     async def search(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("\u4fdd\u5b58")
     async def save_share(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("\u8ffd\u66f4")
     async def follow(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("追更列表")
     async def follow_list(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("追更状态")
     async def follow_status(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$")
     async def nl_search(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^/?(?:删任务|删剧|确认删任务|确认删剧|只删任务|取消删除)(?:\s+.*)?$")
     async def cleanup_commands(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:删掉|删除|移掉)\s*(.+)$")
     async def nl_delete(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^\s*(下一页|下页|翻页|继续|上一页|上页|第\s*\d{1,2}\s*页)\s*$")
     async def flip_page(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("取消")
     async def cancel_pick(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     async def _push_text(self, ctx, text: str):
         try:
@@ -168,13 +181,9 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("目录")
     async def drive_directory(self, event: AstrMessageEvent):
-        reply = await self._dispatch(event)
-        if reply is None:
-            return
-        event.stop_event()
-        chain = _reply_to_chain(reply)
-        if chain:
-            yield event.chain_result(chain)
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     def _list_drive_dir(self, drive, path):
         fid = drive.resolve_path(path)
@@ -184,138 +193,116 @@ class CloudSaverWatchPlugin(Star):
         items.sort(key=lambda it: (not it.is_dir, it.name.casefold()))
         return fid, items
 
-    async def _drive_adapter(self, event):
+    async def _reply(self, event):
+        """命中共享路由就独占这条消息并返回一条消息链，未命中返回 None 让给别的插件或主 LLM。"""
         reply = await self._dispatch(event)
         if reply is None:
-            return
+            return None
         event.stop_event()
         chain = _reply_to_chain(reply)
-        if chain:
-            yield event.chain_result(chain)
+        return event.chain_result(chain) if chain else None
 
     @filter.command("移动")
     async def drive_move(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("复制")
     async def drive_copy(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("重命名")
     async def drive_rename(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("确认操作")
     async def drive_confirm(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("取消操作")
     async def drive_cancel(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("归位")
     async def organize_preview(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("确认归位")
     async def organize_confirm(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("取消归位")
     async def organize_cancel(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("新建")
     async def drive_mkdir(self, event: AstrMessageEvent):
-        async for result in self._drive_adapter(event): yield result
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("清理")
     async def clean_start(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)(?:一下|一遍)?\s*(?:网盘|所有|全部)?\s*(?:的)?\s*.{0,20}$")
     async def clean_start_nl(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫|扫描).{0,20}(?:文件|后缀|扩展名).{0,20}$")
     async def clean_help(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("确认清理")
     async def clean_confirm(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.command("取消清理")
     async def clean_cancel(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:清空|删除|格式化)(?:整个|全部|所有)?(?:网盘|云盘|目录|文件)(?:的)?(?:所有)?(?:文件)?$")
     async def clean_dangerous(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?|(?:清理|清|删除|删)(?:完了|好了|完|没完)(?:吗|么|没|呢)?[？?]?)$")
     async def clean_progress(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     @filter.regex(r".+")
     async def clean_busy_fallback(self, event: AstrMessageEvent):
-        router_types = self._ensure_router()
-        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
-                                   origin=event.unified_msg_origin, raw=event)
-        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
-        if reply is None:
-            return
-        event.stop_event()
-        yield event.chain_result(_reply_to_chain(reply))
+        result = await self._reply(event)
+        if result is not None:
+            yield result
 
     async def terminate(self):
         if getattr(self, "_router", None) is None:
