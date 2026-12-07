@@ -5,7 +5,6 @@ import asyncio
 import importlib
 import json
 import logging
-import posixpath
 import re
 import time
 from pathlib import Path
@@ -15,7 +14,6 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 from astrbot.core.message.components import Image, Plain
 
-DELETE_BATCH = 40
 
 
 def _reply_to_chain(reply):
@@ -37,8 +35,6 @@ class CloudSaverWatchPlugin(Star):
         self.root = Path(configured_root).expanduser() if configured_root else Path(__file__).resolve().parents[1]
         self._mods = None
         self._pending: dict[str, dict] = {}
-        self._clean: dict[str, dict] = {}
-        self._clean_tasks: dict[str, asyncio.Task] = {}
         self._dirs: dict[str, dict] = {}
         self._ops: dict[str, dict] = {}
         self._op_tasks: dict[str, asyncio.Task] = {}
@@ -53,7 +49,8 @@ class CloudSaverWatchPlugin(Star):
             importlib.invalidate_caches()
             from csw.runtime import build_mods
             self._mods = build_mods(self.root)
-            self._mods.update({"allowed_drive_path": self._allowed_drive_path, "drive_client": self._drive_client,
+            self._mods.update({"push_text": self._push_text, "repo_root": self.root,
+                               "allowed_drive_path": self._allowed_drive_path, "drive_client": self._drive_client,
                                "drive_error_text": self._drive_error_text, "list_drive_dir": self._list_drive_dir,
                                "store_path_provider": lambda cfg: self._store(cfg).path})
             router_module = importlib.import_module("csw.router")
@@ -75,6 +72,8 @@ class CloudSaverWatchPlugin(Star):
         """Build the same router lazily for lightweight test/plugin construction paths."""
         router_module = importlib.import_module("csw.router")
         if not hasattr(self, "_router"):
+            self._mods.setdefault("push_text", self._push_text)
+            self._mods.setdefault("repo_root", self.root)
             self._mods["allowed_drive_path"] = self._allowed_drive_path
             self._mods["drive_client"] = self._drive_client
             self._mods["drive_error_text"] = self._drive_error_text
@@ -227,15 +226,16 @@ class CloudSaverWatchPlugin(Star):
             elif part.kind == "image":
                 yield event.image_result(part.payload)
 
-    async def _send_clean(self, umo: str, text: str):
+    async def _push_text(self, ctx, text: str):
         try:
             from astrbot.api.message_components import Plain
             from astrbot.core.message.message_event_result import MessageChain
+            umo = getattr(ctx, "origin", "") or getattr(ctx, "user_id", None) or ctx
             await self.context.send_message(umo, MessageChain([Plain(text)]))
         except Exception as exc:
             logger.warning("网盘管理消息推送失败: %s", exc)
 
-    def _manage_log(self, **row):
+    def _log_manage(self, **row):
         try:
             path = self.root / "data" / "manage_log.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -524,26 +524,26 @@ class CloudSaverWatchPlugin(Star):
                 result = (f"{action}完成：{len(op['fids'])} 项已{'移到' if kind == 'move' else '复制到'} {op['target_path']}。"
                           if done else f"{action}已提交，可能还在后台处理。")
                 for path in op["names"]:
-                    self._manage_log(ts=int(time.time()), action=kind, root=op["target_path"], path=path,
+                    await asyncio.to_thread(self._log_manage, ts=int(time.time()), action=kind, root=op["target_path"], path=path,
                                      ok=done, error="" if done else "task timeout")
             else:
                 failures = []
                 for fid, old_path in zip(op["fids"], op["names"]):
                     try:
                         await asyncio.to_thread(drive.rename, fid, op["new_name"])
-                        self._manage_log(ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
+                        await asyncio.to_thread(self._log_manage, ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
                                          path=old_path, ok=True, error="")
                     except Exception as exc:
                         failures.append(str(exc))
-                        self._manage_log(ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
+                        await asyncio.to_thread(self._log_manage, ts=int(time.time()), action="rename", root=old_path.rsplit("/", 1)[0],
                                          path=old_path, ok=False, error=str(exc))
                 success = len(op["fids"]) - len(failures)
                 result = f"重命名完成：成功 {success} 项，失败 {len(failures)} 项"
                 if failures:
                     result += "\n失败原因：" + "；".join(failures[:3])
-            await self._send_clean(umo, result)
+            await self._push_text(umo, result)
         except Exception as exc:
-            await self._send_clean(umo, self._drive_error_text(exc))
+            await self._push_text(umo, self._drive_error_text(exc))
         finally:
             self._ops.pop(umo, None)
             self._op_tasks.pop(umo, None)
@@ -658,16 +658,16 @@ class CloudSaverWatchPlugin(Star):
                 except Exception as exc:
                     error = self._drive_error_text(exc)
                     failures.append(f"{group['dir_name']}（{error}）")
-                self._manage_log(ts=int(time.time()), action="organize", root=state["parent_path"],
+                await asyncio.to_thread(self._log_manage, ts=int(time.time()), action="organize", root=state["parent_path"],
                                  path=group["dir_name"], ok=not error, error=error)
             message = f"归位完成：{succeeded} 组 / {file_count} 个文件。"
             if failures:
                 message += f"\n失败 {len(failures)} 组：" + "、".join(failures)
             if state.get("truncated"):
                 message += '\n（本轮受单次上限限制，还有未处理的组，再发「归位」可继续。）'
-            await self._send_clean(umo, message)
+            await self._push_text(umo, message)
         except Exception as exc:
-            await self._send_clean(umo, self._drive_error_text(exc))
+            await self._push_text(umo, self._drive_error_text(exc))
         finally:
             self._organize.pop(umo, None)
             self._organize_tasks.pop(umo, None)
@@ -715,301 +715,95 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("清理")
     async def clean_start(self, event: AstrMessageEvent):
-        event.stop_event()
-        text = (event.message_str or "").strip()
-        path_arg = text[len("/清理"):].strip()
-        depth = self._mods["parse_clean_depth"](text)
-        ext, rejected = ((None, False) if path_arg.startswith("/") else
-                        self._mods["parse_clean_ext"]("清理 " + path_arg))
-        if rejected:
-            yield event.plain_result(
-                f"暂不支持批量删除 {ext} 文件（只支持 nfo/url/htm/html/db/log/txt 这类附属文件）。"
-            )
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
             return
-        if ext:
-            path_arg = ""
-        async for result in self._start_clean(event, path_arg, exts=(ext,) if ext else None, depth=depth):
-            yield result
+        event.stop_event()
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)(?:一下|一遍)?\s*(?:网盘|所有|全部)?\s*(?:的)?\s*.{0,20}$")
     async def clean_start_nl(self, event: AstrMessageEvent):
-        text = (event.get_message_str() or event.message_str or "").strip()
-        ext, rejected = self._mods["parse_clean_ext"](text)
-        depth = self._mods["parse_clean_depth"](text)
-        if rejected:
-            event.stop_event()
-            yield event.plain_result(
-                f"暂不支持批量删除 {ext} 文件（只支持 nfo/url/htm/html/db/log/txt 这类附属文件）。"
-            )
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
             return
-        if ext:
-            event.stop_event()
-            async for result in self._start_clean(event, "", exts=(ext,), depth=depth):
-                yield result
-            return
-        if any(token in text for token in ("垃圾", "nfo", "扫描", "清理")):
-            event.stop_event()
-            async for result in self._start_clean(event, "", depth=depth):
-                yield result
-            return
+        event.stop_event()
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫|扫描).{0,20}(?:文件|后缀|扩展名).{0,20}$")
     async def clean_help(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
+            return
         event.stop_event()
-        yield event.plain_result(
-            "网盘文件清理请用这几种说法：\n"
-            "- 清理网盘垃圾（扫描 nfo/url/htm/html/db/log/txt 等附属文件）\n"
-            "- 清理 nfo（只清指定后缀）\n"
-            "- 清理 nfo 只清这一层（不进子目录）\n"
-            "- 清理 nfo 前2层（限定递归深度）\n"
-            "- 删任务 <剧名> / 删剧 <剧名>（删除 qas 追更任务）"
-        )
-
-    async def _start_clean(self, event, path_arg: str, exts: tuple[str, ...] | None = None,
-                           depth: int | None = None):
-        cfg = self._config()
-        roots = cfg.manage.roots
-        root = self._mods["norm_path"](path_arg) if path_arg else roots[0]
-        if not any(self._mods["is_within"](allowed, root) for allowed in roots):
-            yield event.plain_result("只能操作这些目录：" + "、".join(roots))
-            return
-        umo = event.unified_msg_origin
-        task = self._clean_tasks.get(umo)
-        if task and not task.done():
-            yield event.plain_result("上一个清理任务还在跑，等它结束再发起。")
-            return
-        if not cfg.manage.enabled:
-            yield event.plain_result("网盘管理功能已关闭。")
-            return
-        self._clean[umo] = {"status": "scanning", "root": root, "exts": exts, "depth": depth,
-                            "started_at": time.time()}
-        self._clean_tasks[umo] = asyncio.create_task(self._clean_scan(umo, root, exts, depth))
-        yield event.plain_result(f"开始扫描 {root}，大目录要 1-3 分钟。扫完我直接推给你，回「取消清理」可中止。")
-
-    async def _clean_scan(self, umo: str, root: str, exts: tuple[str, ...] | None = None,
-                          depth: int | None = None):
-        try:
-            cfg = self._config()
-            client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
-            files, dirs = await asyncio.to_thread(client.walk, root, workers=cfg.manage.scan_workers)
-            if exts is None:
-                junk = self._mods["filter_junk"](files)
-            else:
-                junk = [f for f in files if not f.is_dir and posixpath.splitext(f.name.lower())[1] in exts]
-            junk = self._mods["filter_by_depth"](junk, root, depth)
-            limit = cfg.manage.max_files_per_run
-            truncated = len(junk) > limit
-            junk = junk[:limit]
-            stat = self._mods["summarize"](junk)
-            self._clean[umo] = {"status": "ready", "root": root, "exts": exts, "depth": depth,
-                                "files": junk, "stat": stat, "dirs": dirs, "scanned_at": time.time()}
-            ext_label = "、".join(exts or ())
-            scope = (f"（只清 {root} 本级，不进子目录）" if depth == 1
-                     else f"（只清前 {depth} 层）" if depth is not None and depth > 1 else "")
-            if not stat["count"]:
-                message = (f"扫描完成：没发现 {ext_label} 文件{scope}。" if exts
-                           else f"扫描完成：没发现垃圾文件{scope}。")
-            else:
-                kind_label = f"{ext_label} 文件" if exts else "垃圾文件"
-                lines = [f"扫描完成：{stat['count']} 个 {kind_label}，共 {self._format_bytes(stat['bytes'])}{scope}"]
-                leaders = []
-                for name, count in self._mods["top_dirs"](junk, 3, root):
-                    if count < 10:
-                        continue
-                    short = name if len(name) <= 12 else name[:11] + "…"
-                    leaders.append(f"{short}({count})")
-                if leaders:
-                    lines.append(("文件最多的：" if exts else "垃圾最多的：") + "、".join(leaders))
-                lines.append("回「确认清理」删除（进夸克回收站，可恢复），10 分钟内有效。")
-                if truncated:
-                    lines.append(f"（超过单次上限 {limit}，这次只处理前 {limit} 个）")
-                message = "\n".join(lines)
-            await self._send_clean(umo, message)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            self._clean.pop(umo, None)
-            await self._send_clean(umo, f"扫描失败：{exc}")
-        finally:
-            self._clean_tasks.pop(umo, None)
-
-    def _format_bytes(self, size: int) -> str:
-        return self._mods["fmt_size"](size)
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.command("确认清理")
     async def clean_confirm(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
+            return
         event.stop_event()
-        umo = event.unified_msg_origin
-        state = self._clean.get(umo)
-        cfg = self._config()
-        if not state or state.get("status") != "ready" or time.time() - state["scanned_at"] > cfg.manage.state_ttl_seconds:
-            self._clean.pop(umo, None)
-            yield event.plain_result("没有待清理的扫描结果，先发「清理网盘垃圾」。")
-            return
-        started = time.time()
-        total = len(state["files"])
-        state["status"] = "deleting"
-        state["progress"] = {"done": 0, "total": total, "ok": 0, "fail": 0,
-                             "started_at": started, "last_push": started, "last_milestone": 0}
-        task = asyncio.create_task(self._clean_delete(umo))
-        self._clean_tasks[umo] = task
-        eta = self._mods["eta_text"](self._mods["estimate_delete_seconds"](total))
-        yield event.plain_result(f"开始删除 {total} 个文件，{eta}，删完推给你。中途发「清理进度」可查看。")
-
-    async def _maybe_push_progress(self, umo: str, progress: dict):
-        now = time.time()
-        done, total = progress["done"], progress["total"]
-        milestones = (25, 50, 75)
-        crossed = next((mark for mark in milestones
-                        if mark > progress.get("last_milestone", 0) and done * 100 >= total * mark), None)
-        due = now - progress["last_push"] >= 60
-        if not total or done >= total or (not due and crossed is None):
-            return
-        eta = self._mods["eta_text"](self._mods["estimate_delete_seconds"](total - done))
-        await self._send_clean(umo, f"已删 {done}/{total}（失败 {progress['fail']}），{eta}")
-        progress["last_push"] = now
-        if crossed is not None:
-            progress["last_milestone"] = crossed
-
-    async def _clean_delete(self, umo: str):
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        state = self._clean.get(umo)
-        if not state:
-            return
-        root, files = state["root"], state["files"]
-        progress = state.setdefault("progress", {"done": 0, "total": len(files), "ok": 0, "fail": 0,
-                                                   "started_at": time.time(), "last_push": time.time(),
-                                                   "last_milestone": 0})
-        bytes_freed = 0
-        errors = []
-
-        def delete_one(entry):
-            if entry.is_dir or not self._mods["is_within"](root, entry.path):
-                return "error", entry, "安全校验失败"
-            try:
-                client.delete(entry.path)
-                return "ok", entry, ""
-            except self._mods["NetdiskError"] as exc:
-                return ("missing" if exc.not_found else "error"), entry, str(exc)
-            except Exception as exc:
-                return "error", entry, str(exc)
-
-        try:
-            cfg = self._config()
-            client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
-
-            def delete_batch():
-                results = []
-                with ThreadPoolExecutor(max_workers=cfg.manage.delete_workers) as pool:
-                    futures = [pool.submit(delete_one, entry) for entry in batch]
-                    for future in as_completed(futures):
-                        results.append(future.result())
-                return results
-
-            for offset in range(0, len(files), DELETE_BATCH):
-                batch = files[offset:offset + DELETE_BATCH]
-                results = await asyncio.to_thread(delete_batch)
-                for status, entry, error in results:
-                    succeeded = status in ("ok", "missing")
-                    self._manage_log(ts=int(time.time()), action="delete", root=root, path=entry.path,
-                                     ok=succeeded, error=error)
-                    progress["done"] += 1
-                    if succeeded:
-                        progress["ok"] += 1
-                        bytes_freed += entry.size
-                    else:
-                        progress["fail"] += 1
-                        if len(errors) < 3:
-                            errors.append(error)
-                    await self._maybe_push_progress(umo, progress)
-            message = (f"清理完成：成功 {progress['ok']} 个，失败 {progress['fail']} 个，"
-                       f"释放 {self._format_bytes(bytes_freed)}")
-            if errors:
-                message += "\n失败原因：" + "；".join(errors)
-            message += "\n（已进夸克回收站，30 天内可恢复）"
-            await self._send_clean(umo, message)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.exception("清理删除阶段中断")
-            await self._send_clean(
-                umo,
-                f"清理中断：已删 {progress['done']}/{progress['total']}，失败 {progress['fail']}，原因：{exc}",
-            )
-        finally:
-            self._clean.pop(umo, None)
-            self._clean_tasks.pop(umo, None)
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.command("取消清理")
     async def clean_cancel(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
+            return
         event.stop_event()
-        umo = event.unified_msg_origin
-        task = self._clean_tasks.pop(umo, None)
-        if task:
-            task.cancel()
-            self._clean.pop(umo, None)
-            yield event.plain_result("已取消清理任务。")
-        elif self._clean.pop(umo, None):
-            yield event.plain_result("已清空扫描结果。")
-        else:
-            yield event.plain_result("当前没有清理任务或扫描结果。")
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.regex(r"^(?:清空|删除|格式化)(?:整个|全部|所有)?(?:网盘|云盘|目录|文件)(?:的)?(?:所有)?(?:文件)?$")
     async def clean_dangerous(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
+            return
         event.stop_event()
-        yield event.plain_result("只能删 .nfo/.txt/.url/.htm/Thumbs.db 这类垃圾文件，不提供整目录删除。")
+        yield event.chain_result(_reply_to_chain(reply))
 
-    # 与 csw.clean.CLEAN_PROGRESS_PATTERN 保持一致（装饰器在类定义期求值，用不了 initialize 里的模块变量）
     @filter.regex(r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?|(?:清理|清|删除|删)(?:完了|好了|完|没完)(?:吗|么|没|呢)?[？?]?)$")
     async def clean_progress(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
+            return
         event.stop_event()
-        umo = event.unified_msg_origin
-        state = self._clean.get(umo)
-        if not state:
-            message = "当前没有清理任务。"
-        elif state.get("status") == "scanning":
-            message = f"还在扫描 {state['root']}，大目录要一会儿，扫完我直接推给你。"
-        elif state.get("status") == "deleting":
-            progress = state.get("progress")
-            if not progress:
-                message = "正在删除，稍等。"
-            else:
-                elapsed = int((time.time() - progress["started_at"]) // 60)
-                eta = self._mods["eta_text"](
-                    self._mods["estimate_delete_seconds"](progress["total"] - progress["done"])
-                )
-                message = (f"已删 {progress['done']}/{progress['total']}（失败 {progress['fail']}），"
-                           f"已跑 {elapsed} 分钟，还要 {eta}。")
-        elif state.get("status") == "ready":
-            message = (f"扫描结果还等你确认：{state['stat']['count']} 个文件，"
-                       "回「确认清理」执行（10 分钟内有效）。")
-        else:
-            message = f"清理状态：{state.get('status')}"
-        yield event.plain_result(message)
+        yield event.chain_result(_reply_to_chain(reply))
 
     @filter.regex(r".+")
     async def clean_busy_fallback(self, event: AstrMessageEvent):
-        # 本 handler 必须最后注册；前面所有清理 handler 都要 stop_event
-        text = (event.get_message_str() or event.message_str or "").strip()
-        if text.startswith("/"):
-            return
-        state = self._clean.get(event.unified_msg_origin)
-        if not state or state.get("status") not in ("scanning", "deleting"):
+        router_types = self._ensure_router()
+        ctx = router_types.Context(user_id=event.unified_msg_origin, channel="astrbot",
+                                   origin=event.unified_msg_origin, raw=event)
+        reply = await self._router.handle(event.get_message_str() or event.message_str, ctx)
+        if reply is None:
             return
         event.stop_event()
-        if state["status"] == "scanning":
-            phase = "扫描中"
-        else:
-            progress = state.get("progress") or {}
-            phase = f"已删 {progress.get('done', 0)}/{progress.get('total', len(state.get('files', [])))}"
-        yield event.plain_result(f"清理任务还在跑（{phase}），跑完我推给你，别急。")
+        yield event.chain_result(_reply_to_chain(reply))
 
     async def terminate(self):
-        logger.warning("网盘管理：插件重载会中断正在跑的清理任务")
-        for task in self._clean_tasks.values():
-            task.cancel()
-        self._clean_tasks.clear()
-        self._clean.clear()
+        if getattr(self, "_router", None) is not None and getattr(self._router, "clean_flow", None):
+            self._router.clean_flow.terminate()
         for task in self._op_tasks.values():
             task.cancel()
         self._op_tasks.clear()

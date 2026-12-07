@@ -8,6 +8,7 @@ import json
 import logging
 import signal
 from pathlib import Path
+from types import SimpleNamespace
 
 from csw.config import AppConfig
 from csw.im import Account, AccountStore, ImService
@@ -160,6 +161,7 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
         "allowed_drive_path": allowed_drive_path, "list_drive_dir": list_drive_dir,
         "store_path_provider": lambda _cfg: state_file,
     })
+    mods["repo_root"] = repo_root
     router = Router(mods, lambda: AppConfig.load(config.source_path))
     install_all(router)
 
@@ -174,7 +176,8 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
             return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
         if text == "/help":
             return ["可用指令：/ping /id /help /搜索 /保存 /追更 /追更列表 /追更状态 /目录 /取消 /删任务 /删剧 /确认删任务 /确认删剧 /只删任务 /取消删除"]
-        ctx = Context(user_id=inbound.user_id, channel="ilink", origin=f"ilink:{inbound.user_id}", raw=inbound)
+        ctx = Context(user_id=inbound.user_id, channel="ilink", origin=f"ilink:{inbound.user_id}",
+                      raw=SimpleNamespace(account=account, inbound=inbound))
         reply = await router.handle(text, ctx)
         if reply is None:
             return [f"收到：{inbound.text}"]
@@ -191,6 +194,15 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
         return ["\n".join(output)] if output else []
 
     service = ImService(store, on_message, logger=logger, base_url=config.im.base_url)
+
+    async def push_text(ctx, text):
+        bot_id = getattr(getattr(ctx.raw, "account", None), "bot_id", "")
+        if not bot_id:
+            logger.warning("iLink 主动推送缺少 bot_id，跳过发送")
+            return
+        await service.send_push(bot_id, ctx.user_id, text)
+
+    mods["push_text"] = push_text
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

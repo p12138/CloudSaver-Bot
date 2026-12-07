@@ -26,3 +26,5 @@ def install_all(router) -> None:
     from .cleanup import register_cleanup
     register_cleanup(router)
     register_write(router)
+    from .cleanflow import register_cleanflow
+    register_cleanflow(router)
