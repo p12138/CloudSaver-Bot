@@ -14,6 +14,12 @@ _CLEAN_EXT_RE = re.compile(
     r"(?:后缀(?:为|是)?\s*)?\.?([A-Za-z0-9]{1,6})\s*(?:的)?\s*(?:后缀|文件)?",
     re.IGNORECASE,
 )
+_DEPTH_WORDS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5}
+_DEPTH_RE = re.compile(r"(?:前\s*([1-9一二两三四五])\s*层|([1-9一二两三四五])\s*层|深度\s*([1-9一二两三四五])|([1-9一二两三四五])\s*级)")
+_LOCAL_DEPTH_PHRASES = (
+    "只清这一层", "只清本级", "只清当前层", "只清当前目录", "当前层级",
+    "这一层", "本级", "根目录这一层", "不递归", "不包含子目录", "不含子目录",
+)
 
 
 def parse_clean_ext(text: str) -> tuple[str | None, bool]:
@@ -27,6 +33,37 @@ def parse_clean_ext(text: str) -> tuple[str | None, bool]:
         return None, False
     ext = "." + match.group(1).lower()
     return ext, ext not in CLEANABLE_EXTS
+
+
+def parse_clean_depth(text: str) -> int | None:
+    """Parse an optional directory-depth limit from a cleanup request."""
+    normalized = unicodedata.normalize("NFKC", text or "")
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if any(phrase in normalized for phrase in _LOCAL_DEPTH_PHRASES):
+        return 1
+    match = _DEPTH_RE.search(normalized)
+    if not match:
+        return None
+    raw = next(value for value in match.groups() if value is not None)
+    value = int(raw) if raw.isdigit() else _DEPTH_WORDS[raw]
+    return min(value, 5)
+
+
+def filter_by_depth(files, root: str, depth: int | None) -> list:
+    """Keep only files no deeper than ``depth`` relative to ``root``."""
+    if depth is None:
+        return files
+    base = root.rstrip("/")
+    kept = []
+    for entry in files:
+        if getattr(entry, "is_dir", False):
+            continue
+        path = getattr(entry, "path", "") or ""
+        rel = path[len(base):].lstrip("/")
+        level = rel.count("/") + 1
+        if level <= depth:
+            kept.append(entry)
+    return kept
 
 JUNK_NAMES = ("thumbs.db", ".ds_store", "desktop.ini")
 TXT_KEEP_WORDS = ("readme", "说明", "字幕", "版权", "声明", "必看", "教程")

@@ -92,6 +92,8 @@ class CloudSaverWatchPlugin(Star):
                 "is_junk": clean.is_junk,
                 "filter_junk": clean.filter_junk,
                 "parse_clean_ext": clean.parse_clean_ext,
+                "parse_clean_depth": clean.parse_clean_depth,
+                "filter_by_depth": clean.filter_by_depth,
                 "summarize": clean.summarize,
                 "top_dirs": clean.top_dirs,
                 "is_within": clean.is_within,
@@ -996,13 +998,24 @@ class CloudSaverWatchPlugin(Star):
     async def clean_start(self, event: AstrMessageEvent):
         text = (event.message_str or "").strip()
         path_arg = text[len("/清理"):].strip()
-        async for result in self._start_clean(event, path_arg):
+        depth = self._mods["parse_clean_depth"](text)
+        ext, rejected = ((None, False) if path_arg.startswith("/") else
+                        self._mods["parse_clean_ext"]("清理 " + path_arg))
+        if rejected:
+            yield event.plain_result(
+                f"暂不支持批量删除 {ext} 文件（只支持 nfo/url/htm/html/db/log/txt 这类附属文件）。"
+            )
+            return
+        if ext:
+            path_arg = ""
+        async for result in self._start_clean(event, path_arg, exts=(ext,) if ext else None, depth=depth):
             yield result
 
-    @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)(?:一下|一遍)?\s*(?:网盘|所有|全部)?\s*(?:的)?\s*.{0,10}$")
+    @filter.regex(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)(?:一下|一遍)?\s*(?:网盘|所有|全部)?\s*(?:的)?\s*.{0,20}$")
     async def clean_start_nl(self, event: AstrMessageEvent):
         text = (event.get_message_str() or event.message_str or "").strip()
         ext, rejected = self._mods["parse_clean_ext"](text)
+        depth = self._mods["parse_clean_depth"](text)
         if rejected:
             event.stop_event()
             yield event.plain_result(
@@ -1011,12 +1024,12 @@ class CloudSaverWatchPlugin(Star):
             return
         if ext:
             event.stop_event()
-            async for result in self._start_clean(event, "", exts=(ext,)):
+            async for result in self._start_clean(event, "", exts=(ext,), depth=depth):
                 yield result
             return
         if any(token in text for token in ("垃圾", "nfo", "扫描", "清理")):
             event.stop_event()
-            async for result in self._start_clean(event, ""):
+            async for result in self._start_clean(event, "", depth=depth):
                 yield result
             return
 
@@ -1027,10 +1040,13 @@ class CloudSaverWatchPlugin(Star):
             "网盘文件清理请用这几种说法：\n"
             "- 清理网盘垃圾（扫描 nfo/url/htm/html/db/log/txt 等附属文件）\n"
             "- 清理 nfo（只清指定后缀）\n"
+            "- 清理 nfo 只清这一层（不进子目录）\n"
+            "- 清理 nfo 前2层（限定递归深度）\n"
             "- 删任务 <剧名> / 删剧 <剧名>（删除 qas 追更任务）"
         )
 
-    async def _start_clean(self, event, path_arg: str, exts: tuple[str, ...] | None = None):
+    async def _start_clean(self, event, path_arg: str, exts: tuple[str, ...] | None = None,
+                           depth: int | None = None):
         cfg = self._config()
         roots = cfg.manage.roots
         root = self._mods["norm_path"](path_arg) if path_arg else roots[0]
@@ -1045,11 +1061,13 @@ class CloudSaverWatchPlugin(Star):
         if not cfg.manage.enabled:
             yield event.plain_result("网盘管理功能已关闭。")
             return
-        self._clean[umo] = {"status": "scanning", "root": root, "exts": exts, "started_at": time.time()}
-        self._clean_tasks[umo] = asyncio.create_task(self._clean_scan(umo, root, exts))
+        self._clean[umo] = {"status": "scanning", "root": root, "exts": exts, "depth": depth,
+                            "started_at": time.time()}
+        self._clean_tasks[umo] = asyncio.create_task(self._clean_scan(umo, root, exts, depth))
         yield event.plain_result(f"开始扫描 {root}，大目录要 1-3 分钟。扫完我直接推给你，回「取消清理」可中止。")
 
-    async def _clean_scan(self, umo: str, root: str, exts: tuple[str, ...] | None = None):
+    async def _clean_scan(self, umo: str, root: str, exts: tuple[str, ...] | None = None,
+                          depth: int | None = None):
         try:
             cfg = self._config()
             client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
@@ -1058,19 +1076,22 @@ class CloudSaverWatchPlugin(Star):
                 junk = self._mods["filter_junk"](files)
             else:
                 junk = [f for f in files if not f.is_dir and posixpath.splitext(f.name.lower())[1] in exts]
+            junk = self._mods["filter_by_depth"](junk, root, depth)
             limit = cfg.manage.max_files_per_run
             truncated = len(junk) > limit
             junk = junk[:limit]
             stat = self._mods["summarize"](junk)
-            self._clean[umo] = {"status": "ready", "root": root, "exts": exts, "files": junk, "stat": stat,
-                                "dirs": dirs, "scanned_at": time.time()}
+            self._clean[umo] = {"status": "ready", "root": root, "exts": exts, "depth": depth,
+                                "files": junk, "stat": stat, "dirs": dirs, "scanned_at": time.time()}
             ext_label = "、".join(exts or ())
+            scope = (f"（只清 {root} 本级，不进子目录）" if depth == 1
+                     else f"（只清前 {depth} 层）" if depth is not None and depth > 1 else "")
             if not stat["count"]:
-                message = (f"扫描完成：{dirs} 个目录，没发现 {ext_label} 文件。" if exts
-                           else f"扫描完成：{dirs} 个目录，没发现垃圾文件。")
+                message = (f"扫描完成：没发现 {ext_label} 文件{scope}。" if exts
+                           else f"扫描完成：没发现垃圾文件{scope}。")
             else:
                 kind_label = f"{ext_label} 文件" if exts else "垃圾文件"
-                lines = [f"扫描完成：{dirs} 个目录，{stat['count']} 个 {kind_label}，共 {self._format_bytes(stat['bytes'])}"]
+                lines = [f"扫描完成：{stat['count']} 个 {kind_label}，共 {self._format_bytes(stat['bytes'])}{scope}"]
                 leaders = []
                 for name, count in self._mods["top_dirs"](junk, 3, root):
                     if count < 10:
