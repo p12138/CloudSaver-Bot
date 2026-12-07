@@ -31,17 +31,23 @@ def register_netdisk(router, register_paging_only=False, register_commands_only=
                 if target < 0 or target >= pages:
                     return Reply.text(f"只有 {pages} 页")
                 pending["page"] = target
-                try:
-                    image = await _render_page(mods, pending["entries"], target, pending["poster"], pending["info"],
-                                               pending["total_found"], pending["matched"],
-                                               pending["total_alive"], pending["total_dead"])
-                    if image:
-                        return Reply([Part("image", image),
-                                      Part("text", f"第 {target + 1}/{pages} 页 · 共 {len(pending['entries'])} 条")])
-                    return Reply.text(_page_fallback(mods, pending, target, pages))
-                except Exception:
-                    log.exception("翻页卡片渲染失败，退回文字列表")
-                    return Reply.text(_page_fallback(mods, pending, target, pages))
+                text = _page_fallback(mods, pending, target, pages)
+                from csw.commands.search import reply_style
+
+                if reply_style(rt.config_provider()) == "card":
+                    try:
+                        image = await _render_page(mods, pending["entries"], target, pending["poster"], pending["info"],
+                                                   pending["total_found"], pending["matched"],
+                                                   pending["total_alive"], pending["total_dead"])
+                        if image:
+                            return Reply([Part("image", image),
+                                          Part("text", f"第 {target + 1}/{pages} 页 · 共 {len(pending['entries'])} 条")])
+                    except Exception:
+                        log.exception("翻页卡片渲染失败，退回文字列表")
+                poster = pending.get("poster")
+                if poster:
+                    return Reply([Part("image", poster), Part("text", text)])
+                return Reply.text(text)
 
             directory = state.get("dirs")
             if directory:

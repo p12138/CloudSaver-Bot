@@ -5,10 +5,46 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from csw.douban import DoubanClient, clean_title
+from csw.douban import DoubanClient, clean_title, poster_candidates
 
 
 class DoubanClientTests(unittest.TestCase):
+    def test_poster_candidates_rotates_img9(self):
+        url = "https://img9.doubanio.com/view/photo/x.jpg"
+        self.assertEqual(poster_candidates(url), [
+            "https://img1.doubanio.com/view/photo/x.jpg",
+            "https://img2.doubanio.com/view/photo/x.jpg",
+            "https://img3.doubanio.com/view/photo/x.jpg",
+            url,
+        ])
+
+    def test_poster_candidates_deduplicates_img1(self):
+        candidates = poster_candidates("https://img1.doubanio.com/view/photo/x.jpg")
+        self.assertEqual(len(candidates), 3)
+        self.assertEqual(candidates.count("https://img1.doubanio.com/view/photo/x.jpg"), 1)
+
+    def test_poster_candidates_leaves_other_hosts_unchanged(self):
+        url = "https://example.com/a.jpg"
+        self.assertEqual(poster_candidates(url), [url])
+
+    def test_download_poster_retries_and_hashes_original_url(self):
+        import hashlib
+
+        url = "https://img9.doubanio.com/view/photo/x.jpg?size=large"
+        payload = b"\xff\xd8" + b"z" * 2048
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.side_effect = [
+                Mock(status_code=200, content=b"<html>challenge</html>",
+                     headers={"Content-Type": "text/html"}),
+                Mock(status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}),
+            ]
+            path = DoubanClient().download_poster(url, cache_dir=tmp)
+            expected_name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
+            self.assertEqual(Path(path).name, expected_name)
+            self.assertEqual(Path(path).read_bytes(), payload)
+            self.assertEqual(get.call_count, 2)
+            self.assertIn("https://img1.doubanio.com/", get.call_args_list[0].args[0])
+
     @patch("csw.douban.requests.get")
     def test_search_parses_results_and_limit(self, get):
         get.return_value = Mock(status_code=200, json=lambda: [

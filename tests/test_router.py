@@ -156,7 +156,7 @@ class RouterTests(unittest.TestCase):
         self.router.state(self.ctx)["pending"] = {
             "created": time.time(), "page": 0,
             "entries": [{"title": "a", "tags": [], "size": "", "meta": "", "note": "", "dead": False}] * 7,
-            "poster": None, "info": "test", "total_found": 7, "matched": 7,
+            "poster": "poster.png", "info": "test", "total_found": 7, "matched": 7,
             "total_alive": 7, "total_dead": 0, "unknown": 0, "filtered": 0,
         }
         self.mods["render_sheet"] = lambda *a: b"image"
@@ -165,6 +165,24 @@ class RouterTests(unittest.TestCase):
         self.mods["note_for"] = lambda *a: "note"
         reply = self.handle("下一页")
         self.assertEqual([part.kind for part in reply.parts], ["image", "text"])
+        self.assertEqual(reply.parts[0].payload, "poster.png")
+        self.assertIn("第 2/2 页", reply.texts()[0])
+
+    def test_pending_page_card_style_renders_sheet(self):
+        self.config.search = SimpleNamespace(reply_style="card")
+        self.router.state(self.ctx)["pending"] = {
+            "created": time.time(), "page": 0,
+            "entries": [{"title": "a", "tags": [], "size": "", "meta": "", "note": "", "dead": False}] * 7,
+            "poster": "poster.png", "info": "test", "total_found": 7, "matched": 7,
+            "total_alive": 7, "total_dead": 0, "unknown": 0, "filtered": 0,
+        }
+        self.mods["render_sheet"] = lambda *a: "/tmp/sheet.png"
+        self.mods["Card"] = lambda **kwargs: kwargs
+        self.mods["page_entries"] = lambda entries, page: entries[page * 6:(page + 1) * 6]
+        self.mods["note_for"] = lambda *a: "note"
+        reply = self.handle("下一页")
+        self.assertEqual([part.kind for part in reply.parts], ["image", "text"])
+        self.assertEqual(reply.parts[0].payload, "/tmp/sheet.png")
 
     def test_dirs_page_path_is_used_without_search_state(self):
         items = [SimpleNamespace(is_dir=False, name=f"file-{i}") for i in range(31)]

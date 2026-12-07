@@ -27,6 +27,8 @@ class SearchConfig:
     pansou_timeout: int = 20
     pansou_refresh: bool = False
     quark_cookie: str = ""
+    # text：海报图 + 文字列表（手机上更好读）；card：一图流卡片墙
+    reply_style: str = "text"
 
 
 @dataclass
@@ -133,6 +135,9 @@ class AppConfig:
             if str(value).strip().lower() in valid_sources
         )) or ["pansou"]
         roots = list(dict.fromkeys(norm_path(p) for p in (manage_raw.get("roots") or ManageConfig().roots) if str(p).strip()))
+        reply_style = str(search_raw.get("reply_style") or "text").strip().lower()
+        if reply_style not in ("text", "card"):
+            reply_style = "text"
 
         cfg = cls(
             qas=QasConfig(
@@ -145,6 +150,7 @@ class AppConfig:
                 pansou_timeout=max(5, int(search_raw.get("pansou_timeout") or 20)),
                 pansou_refresh=bool(search_raw.get("pansou_refresh", False)),
                 quark_cookie=search_raw.get("quark_cookie") or "",
+                reply_style=reply_style,
             ),
             cloudsaver=CloudSaverConfig(
                 enabled=bool(cs_raw.get("enabled")),

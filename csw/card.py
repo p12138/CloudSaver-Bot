@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import tempfile
 from dataclasses import dataclass, field
@@ -322,9 +323,7 @@ def render_grid(
     )
     # 带上版式版本号，改了排版就不会命中旧缓存图
     name = hashlib.md5(("grid-v1" + header + subheader + signature).encode("utf-8")).hexdigest()[:16] + ".png"
-    target = root / name
-    canvas.save(target, format="PNG", optimize=True)
-    return str(target)
+    return _save_png(canvas, root, name)
 
 
 def _one_line(draw, text: str, font, max_width: float) -> str:
@@ -449,6 +448,16 @@ def render_sheet(
     )
     # 带上版式版本号，改了排版就不会命中旧缓存图
     name = hashlib.md5((LAYOUT_VERSION + header + subheader + note + signature).encode("utf-8")).hexdigest()[:16] + ".png"
+    return _save_png(canvas, root, name)
+
+
+def _save_png(canvas, root: Path, name: str) -> str:
+    """缓存图落盘；同名文件属于别的用户时（手动跑过脚本），换个唯一名再写。"""
     target = root / name
-    canvas.save(target, format="PNG", optimize=True)
-    return str(target)
+    try:
+        canvas.save(target, format="PNG", optimize=True)
+        return str(target)
+    except PermissionError:
+        unique = root / f"{Path(name).stem}-{os.getpid()}{Path(name).suffix}"
+        canvas.save(unique, format="PNG", optimize=True)
+        return str(unique)

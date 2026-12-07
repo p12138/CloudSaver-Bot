@@ -13,6 +13,13 @@ log = logging.getLogger(__name__)
 _NATURAL = r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$"
 
 
+def reply_style(config) -> str:
+    """text：文字列表 + 海报图；card：一图流卡片墙。配置缺失时按 text。"""
+    search = getattr(config, "search", None)
+    style = getattr(search, "reply_style", "text") or "text"
+    return style if style in ("text", "card") else "text"
+
+
 def _match_value(text: str, command: str) -> str:
     value = text.strip()
     if value.startswith("/"):
@@ -149,17 +156,26 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
         "unknown": unknown, "matched": matched, "filtered": filtered,
         "probed": len(pairs), "created": time.time(),
     }
-    try:
-        grid = await _render_page(mods, entries, 0, poster, info, total_found, matched, total_alive, total_dead)
-    except Exception:
-        log.exception("海报墙渲染失败，退回文字列表")
-        grid = None
-    if grid:
-        first_line = _stats_line(0, pages, total_found, matched, total_alive, total_dead, unknown, filtered)
-        turn_page = '，回"下一页"翻页' if pages > 1 else ""
-        return Reply([Part("image", grid), Part("text", first_line + f'\n回复序号保存{turn_page}，/取消 退出。')])
-    return Reply.text(_page_fallback(mods, entries, 0, pages, total_found, matched,
-                                     total_alive, total_dead, unknown, filtered))
+    text = _page_fallback(mods, entries, 0, pages, total_found, matched,
+                          total_alive, total_dead, unknown, filtered)
+    if reply_style(config) == "card":
+        try:
+            grid = await _render_page(mods, entries, 0, poster, info, total_found, matched, total_alive, total_dead)
+        except Exception:
+            log.exception("海报墙渲染失败，退回文字列表")
+            grid = None
+        if grid:
+            first_line = _stats_line(0, pages, total_found, matched, total_alive, total_dead, unknown, filtered)
+            turn_page = '，回"下一页"翻页' if pages > 1 else ""
+            return Reply([Part("image", grid), Part("text", first_line + f'\n回复序号保存{turn_page}，/取消 退出。')])
+    return _poster_reply(poster, text)
+
+
+def _poster_reply(poster, text: str) -> Reply:
+    """文字列表为主，海报单独作为一张图发在前面。"""
+    if poster:
+        return Reply([Part("image", poster), Part("text", text)])
+    return Reply.text(text)
 
 
 async def _probe_shares(mods, config, items):
