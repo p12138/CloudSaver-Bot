@@ -1000,6 +1000,7 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("清理")
     async def clean_start(self, event: AstrMessageEvent):
+        event.stop_event()
         text = (event.message_str or "").strip()
         path_arg = text[len("/清理"):].strip()
         depth = self._mods["parse_clean_depth"](text)
@@ -1122,6 +1123,7 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("确认清理")
     async def clean_confirm(self, event: AstrMessageEvent):
+        event.stop_event()
         umo = event.unified_msg_origin
         state = self._clean.get(umo)
         cfg = self._config()
@@ -1225,6 +1227,7 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.command("取消清理")
     async def clean_cancel(self, event: AstrMessageEvent):
+        event.stop_event()
         umo = event.unified_msg_origin
         task = self._clean_tasks.pop(umo, None)
         if task:
@@ -1238,6 +1241,7 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.regex(r"^(?:清空|删除|格式化)(?:整个|全部|所有)?(?:网盘|云盘|目录|文件)(?:的)?(?:所有)?(?:文件)?$")
     async def clean_dangerous(self, event: AstrMessageEvent):
+        event.stop_event()
         yield event.plain_result("只能删 .nfo/.txt/.url/.htm/Thumbs.db 这类垃圾文件，不提供整目录删除。")
 
     # 与 csw.clean.CLEAN_PROGRESS_PATTERN 保持一致（装饰器在类定义期求值，用不了 initialize 里的模块变量）
@@ -1270,6 +1274,7 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.regex(r".+")
     async def clean_busy_fallback(self, event: AstrMessageEvent):
+        # 本 handler 必须最后注册；前面所有清理 handler 都要 stop_event
         text = (event.get_message_str() or event.message_str or "").strip()
         if text.startswith("/"):
             return

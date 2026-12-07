@@ -4,6 +4,7 @@ import importlib.util
 import re
 import sys
 import types
+import time
 import unittest
 from pathlib import Path
 from types import MethodType, SimpleNamespace
@@ -112,6 +113,73 @@ class DeleteEtaTests(unittest.TestCase):
             replies = asyncio.run(collect())
         self.assertTrue(event.stopped)
         self.assertEqual(replies, ["已删 12/45（失败 1），已跑 2 分钟，还要 约 60 秒。"])
+
+    def test_clean_handlers_stop_event_and_prevent_busy_fallback_duplicate(self):
+        plugin_cls = _load_plugin_class()
+        cfg = SimpleNamespace(manage=SimpleNamespace(state_ttl_seconds=600))
+
+        class Event:
+            def __init__(self, text):
+                self.unified_msg_origin = "u"
+                self.message_str = text
+                self.stopped = False
+
+            def get_message_str(self):
+                return self.message_str
+
+            def stop_event(self):
+                self.stopped = True
+
+            def plain_result(self, text):
+                return text
+
+        async def stub_start_clean(self, event, *args, **kwargs):
+            yield event.plain_result("清理入口回复")
+
+        class FakeTask:
+            def cancel(self):
+                pass
+
+        cases = (
+            ("clean_start", "清理", {"status": "scanning", "root": "/root"}),
+            ("clean_confirm", "确认清理", {"status": "ready", "root": "/root",
+                "files": [SimpleNamespace(path="/root/a.nfo", size=1)], "scanned_at": time.time(),
+                "stat": {"count": 1}}),
+            ("clean_cancel", "取消清理", {"status": "deleting", "root": "/root"}),
+            ("clean_dangerous", "删除整个网盘文件", {"status": "scanning", "root": "/root"}),
+        )
+        for handler_name, text, state in cases:
+            with self.subTest(handler=handler_name):
+                plugin = plugin_cls.__new__(plugin_cls)
+                plugin._clean = {"u": state}
+                plugin._clean_tasks = {"u": FakeTask()} if handler_name == "clean_cancel" else {}
+                plugin._mods = {
+                    "parse_clean_depth": lambda text: None,
+                    "parse_clean_ext": lambda text: (None, False),
+                    "estimate_delete_seconds": estimate_delete_seconds,
+                    "eta_text": eta_text,
+                }
+                plugin._config = lambda: cfg
+                plugin._start_clean = MethodType(stub_start_clean, plugin)
+                event = Event(text)
+
+                def create_task(coro):
+                    coro.close()
+                    return FakeTask()
+
+                async def dispatch():
+                    replies = []
+                    async for reply in getattr(plugin, handler_name)(event):
+                        replies.append(reply)
+                    if not event.stopped:
+                        async for reply in plugin.clean_busy_fallback(event):
+                            replies.append(reply)
+                    return replies
+
+                with mock.patch("asyncio.create_task", side_effect=create_task):
+                    replies = asyncio.run(dispatch())
+                self.assertTrue(event.stopped)
+                self.assertEqual(len(replies), 1)
 
     def test_delete_runs_in_batches_and_logs_each_result(self):
         plugin_cls = _load_plugin_class()
