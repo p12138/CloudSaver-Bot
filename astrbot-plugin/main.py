@@ -203,11 +203,14 @@ class CloudSaverWatchPlugin(Star):
                 yield event.plain_result(f"qas 中已存在任务“{name}”，未重复创建。")
                 return
             try:
-                await asyncio.to_thread(qas.run_now)
+                lines = await asyncio.to_thread(qas.run_now, name)
             except self._mods["QasError"] as exc:
                 yield event.plain_result(f"任务“{name}”已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
                 return
-            yield event.plain_result(f"已创建任务“{name}”并请求 qas 立即执行，保存目录：{savepath}")
+            message = f"已创建任务“{name}”并请求 qas 立即执行，保存目录：{savepath}"
+            if lines:
+                message += "\n" + "\n".join(lines)
+            yield event.plain_result(message)
         except Exception as exc:
             logger.exception("保存指令发生异常")
             yield event.plain_result(f"保存失败：{exc}")
@@ -399,13 +402,17 @@ class CloudSaverWatchPlugin(Star):
                 event.stop_event()
                 return
             try:
-                await asyncio.to_thread(qas.run_now)
+                lines = await asyncio.to_thread(qas.run_now, taskname)
             except self._mods["QasError"] as exc:
                 logger.exception("qas 立即触发失败，任务已创建")
                 yield event.plain_result(f"任务「{taskname}」已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
                 event.stop_event()
                 return
-            yield event.plain_result(f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。")
+            if lines:
+                message = f"已保存「{picked['title']}」\n" + "\n".join(lines)
+            else:
+                message = f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。"
+            yield event.plain_result(message)
         except Exception as exc:
             logger.exception("序号保存失败")
             yield event.plain_result(f"保存失败：{exc}")

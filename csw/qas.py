@@ -159,47 +159,101 @@ class QasClient:
 
     # ---------- 触发执行 ----------
 
-    def run_now(self) -> dict:
-        """立即触发一次任务执行，不必等 cron。
+    def run_now(self, taskname: str | None = None) -> list[str]:
+        """立即触发 qas 执行并解析目标任务的转存回执。"""
+        tasklist = []
+        if taskname is not None:
+            config = self.get_config()
+            task = next(
+                (item for item in (config.get("tasklist") or [])
+                 if item.get("taskname") == taskname),
+                None,
+            )
+            if task is None:
+                raise QasError(f"qas 中不存在任务「{taskname}」")
+            tasklist = [task]
 
-        请求体必须是 JSON（即使是空对象），否则 Flask 可能返回 415。
-        qas 新版使用 SSE 流式响应，必须读完整个流，否则会中断子进程执行。
-        """
         path = "/run_script_now"
         try:
             resp = self.session.request(
                 "POST",
                 f"{self.base_url}{path}",
                 params={"token": self.token},
-                json={},
+                json={"tasklist": tasklist},
                 stream=True,
                 timeout=(30, 300),
             )
         except requests.RequestException as exc:
             raise QasError(f"请求 {path} 失败: {exc}") from exc
 
-        tail = b""
         try:
             if resp.status_code >= 400:
                 body = resp.text
                 raise QasError(f"qas 服务异常 {resp.status_code}: {body[:200]}")
 
+            chunks = bytearray()
             try:
                 for chunk in resp.iter_content(chunk_size=1024):
                     if chunk:
                         if isinstance(chunk, str):
                             chunk = chunk.encode("utf-8")
-                        tail = (tail + chunk)[-4096:]
+                        chunks.extend(chunk)
             except Exception:
                 # 由末尾标志判定流是否完整，并统一报告异常结束。
                 pass
 
-            body = tail.decode("utf-8", errors="replace")
-            if "[DONE]" in body:
-                return {"success": True}
-            if "未登录" in body:
-                raise QasError("qas 未登录或 token 失效")
-            raise QasError("触发执行流异常结束，未收到 [DONE]")
+            body = bytes(chunks).decode("utf-8", errors="replace")
+            lines = []
+            # SSE 每个事件形如 "data: xxx\n\n"，逐行解析后必然夹着空行，
+            # 这些空行只是分帧产物，不能当成内容结束标志，统一丢弃。
+            for raw_line in body.splitlines():
+                line = raw_line[6:] if raw_line.startswith("data: ") else raw_line
+                value = line.strip()
+                if value:
+                    lines.append(value)
+            if "[DONE]" not in body:
+                if "未登录" in body:
+                    raise QasError("qas 未登录或 token 失效")
+                raise QasError("触发执行流异常结束，未收到 [DONE]")
+
+            if taskname:
+                failed = next((line for line in lines if f"❌《{taskname}》" in line), None)
+                if failed:
+                    raise QasError(failed)
+
+            receipts = []
+            for index, line in enumerate(lines):
+                marker = "✅《"
+                pos = line.find(marker)
+                if pos < 0 or "》添加追更：" not in line[pos + len(marker):]:
+                    continue
+                title_start = pos + len(marker)
+                title_end = line.find("》添加追更：", title_start)
+                title = line[title_start:title_end]
+                receipts.append((title, index))
+
+            if receipts:
+                selected = next((entry for entry in receipts if taskname and entry[0] == taskname), receipts[0])
+                start_index = selected[1] + 1
+                block = []
+                for line in lines[start_index:]:
+                    # 文件树以 "=======" / "🧩" / 下一条 "📢" 通知为界，遇到即止。
+                    if line.startswith("===") or line.startswith("🧩") or line.startswith("📢"):
+                        break
+                    block.append(line)
+                if block:
+                    summary = [f"✅ 转存完成 → {block[0]}"]
+                    tree = block[1:]
+                    if len(tree) > 10:
+                        summary.extend(tree[:10])
+                        summary.append(f"…（共 {len(tree)} 项）")
+                    else:
+                        summary.extend(tree)
+                    return summary
+
+            if "没有新的转存任务" in body:
+                return ["📭 网盘里已是最新，没有新文件需要转存"]
+            return []
         finally:
             close = getattr(resp, "close", None)
             if close:
