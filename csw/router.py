@@ -8,6 +8,9 @@ from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+PENDING_TTL = 1800
+PENDING_TOMBSTONE_TTL = 1800
+
 
 @dataclass
 class Part:
@@ -106,11 +109,32 @@ class Router:
     def reset(self, ctx: Context) -> None:
         self._states.pop(str(ctx.user_id), None)
 
+    def mark_pending_expired(self, user_id: str) -> None:
+        state = self._states.setdefault(str(user_id), {})
+        state.pop("pending", None)
+        state["pending_expired_at"] = time.time()
+
+    def clear_pending_expiration(self, user_id: str) -> None:
+        state = self._states.get(str(user_id))
+        if state is not None:
+            state.pop("pending_expired_at", None)
+            if not state:
+                self._states.pop(str(user_id), None)
+
+    def pending_recently_expired(self, user_id: str, now: float | None = None) -> bool:
+        state = self._states.get(str(user_id), {})
+        expired_at = state.get("pending_expired_at")
+        return expired_at is not None and (time.time() if now is None else now) - expired_at <= PENDING_TOMBSTONE_TTL
+
     def prune(self, now: float) -> None:
         for user_id, state in list(self._states.items()):
             pending = state.get("pending")
-            if pending and now - pending.get("created", now) > 600:
+            if pending and now - pending.get("created", now) > PENDING_TTL:
                 state.pop("pending", None)
+                state["pending_expired_at"] = now
+            expired_at = state.get("pending_expired_at")
+            if expired_at is not None and now - expired_at > PENDING_TOMBSTONE_TTL:
+                state.pop("pending_expired_at", None)
             dirs = state.get("dirs")
             if dirs and now - dirs.get("at", now) > 300:
                 state.pop("dirs", None)

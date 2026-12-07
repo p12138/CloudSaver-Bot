@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from csw.commands import install_readonly
-from csw.router import Context, Reply, Router, cmd, regex
+from csw.router import PENDING_TOMBSTONE_TTL, PENDING_TTL, Context, Reply, Router, cmd, regex
 
 
 class FakeQas:
@@ -112,10 +112,31 @@ class RouterTests(unittest.TestCase):
         other = Context("user-b", "cli")
         self.assertNotIn("pending", self.router.state(other))
 
-    def test_pending_ttl_is_ten_minutes(self):
-        self.router.state(self.ctx)["pending"] = {"created": time.time() - 11 * 60}
-        self.router.prune(time.time())
+    def test_pending_ttl_and_expiration_tombstone(self):
+        now = time.time()
+        self.router.state(self.ctx)["pending"] = {"created": now - 1799}
+        self.router.prune(now)
+        self.assertIn("pending", self.router.state(self.ctx))
+        self.router.state(self.ctx)["pending"]["created"] = now - 1801
+        self.router.prune(now)
         self.assertNotIn("pending", self.router.state(self.ctx))
+        self.assertIn("pending_expired_at", self.router.state(self.ctx))
+        self.assertTrue(self.router.pending_recently_expired(self.ctx.user_id, 1000 + PENDING_TOMBSTONE_TTL - 1))
+
+    def test_tombstone_pruned_after_ttl_and_keeps_state_before_expiry(self):
+        state = self.router.state(self.ctx)
+        state["pending_expired_at"] = 1000
+        self.router.prune(1000 + PENDING_TOMBSTONE_TTL - 1)
+        self.assertTrue(self.router.pending_recently_expired(self.ctx.user_id, 1000 + PENDING_TOMBSTONE_TTL - 1))
+        self.assertIn(self.ctx.user_id, self.router._states)
+        self.router.prune(1000 + PENDING_TOMBSTONE_TTL + 1)
+        self.assertFalse(self.router.pending_recently_expired(self.ctx.user_id, 1000 + PENDING_TOMBSTONE_TTL + 1))
+
+    def test_mark_pending_expired(self):
+        self.router.state(self.ctx)["pending"] = {"created": time.time()}
+        self.router.mark_pending_expired(self.ctx.user_id)
+        self.assertIsNone(self.router._pending_view.get(self.ctx.user_id))
+        self.assertTrue(self.router.pending_recently_expired(self.ctx.user_id))
 
     def test_directory_ttl_is_five_minutes(self):
         self.router.state(self.ctx)["dirs"] = {"at": time.time() - 5 * 60 - 1}

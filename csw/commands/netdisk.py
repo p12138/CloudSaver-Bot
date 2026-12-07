@@ -101,6 +101,7 @@ def register_netdisk(router, register_paging_only=False, register_commands_only=
 
 def register_cancel(router) -> None:
     async def cancel(text, match, ctx, rt):
+        rt.clear_pending_expiration(ctx.user_id)
         removed = rt.state(ctx).pop("pending", None)
         return Reply.text("已取消待选。" if removed else "当前没有待选的搜索结果。")
 

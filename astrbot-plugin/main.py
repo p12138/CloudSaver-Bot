@@ -355,12 +355,19 @@ class CloudSaverWatchPlugin(Star):
 
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
+        router_types = self._ensure_router()
         origin = event.unified_msg_origin
         state = self._pending.get(origin)
         if not state:
+            if self._router.pending_recently_expired(origin):
+                event.stop_event()
+                yield event.plain_result('之前的搜索结果已过期（超过 30 分钟），发"我想看 片名"重新搜索。')
             return
-        if time.time() - state["created"] > 600:
+        if time.time() - state["created"] > router_types.PENDING_TTL:
             self._pending.pop(origin, None)
+            self._router.mark_pending_expired(origin)
+            event.stop_event()
+            yield event.plain_result('之前的搜索结果已过期（超过 30 分钟），发"我想看 片名"重新搜索。')
             return
         match = re.match(r"^\s*(\d{1,2})\s*$", event.get_message_str())
         idx = int(match.group(1)) if match else 0
