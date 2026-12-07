@@ -163,8 +163,44 @@ class QasClient:
         """立即触发一次任务执行，不必等 cron。
 
         请求体必须是 JSON（即使是空对象），否则 Flask 可能返回 415。
+        qas 新版使用 SSE 流式响应，必须读完整个流，否则会中断子进程执行。
         """
-        payload = self._request("POST", "/run_script_now", json={})
-        if not payload.get("success"):
-            raise QasError(f"触发执行失败: {payload.get('message') or payload}")
-        return payload
+        path = "/run_script_now"
+        try:
+            resp = self.session.request(
+                "POST",
+                f"{self.base_url}{path}",
+                params={"token": self.token},
+                json={},
+                stream=True,
+                timeout=(30, 300),
+            )
+        except requests.RequestException as exc:
+            raise QasError(f"请求 {path} 失败: {exc}") from exc
+
+        tail = b""
+        try:
+            if resp.status_code >= 400:
+                body = resp.text
+                raise QasError(f"qas 服务异常 {resp.status_code}: {body[:200]}")
+
+            try:
+                for chunk in resp.iter_content(chunk_size=1024):
+                    if chunk:
+                        if isinstance(chunk, str):
+                            chunk = chunk.encode("utf-8")
+                        tail = (tail + chunk)[-4096:]
+            except Exception:
+                # 由末尾标志判定流是否完整，并统一报告异常结束。
+                pass
+
+            body = tail.decode("utf-8", errors="replace")
+            if "[DONE]" in body:
+                return {"success": True}
+            if "未登录" in body:
+                raise QasError("qas 未登录或 token 失效")
+            raise QasError("触发执行流异常结束，未收到 [DONE]")
+        finally:
+            close = getattr(resp, "close", None)
+            if close:
+                close()
