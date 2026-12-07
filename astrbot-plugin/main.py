@@ -16,6 +16,8 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 from astrbot.core.message.components import Image, Plain
 
+DELETE_BATCH = 40
+
 
 def _reply_to_chain(reply):
     chain = []
@@ -94,6 +96,8 @@ class CloudSaverWatchPlugin(Star):
                 "parse_clean_ext": clean.parse_clean_ext,
                 "parse_clean_depth": clean.parse_clean_depth,
                 "filter_by_depth": clean.filter_by_depth,
+                "estimate_delete_seconds": clean.estimate_delete_seconds,
+                "eta_text": clean.eta_text,
                 "summarize": clean.summarize,
                 "top_dirs": clean.top_dirs,
                 "is_within": clean.is_within,
@@ -1125,20 +1129,41 @@ class CloudSaverWatchPlugin(Star):
             self._clean.pop(umo, None)
             yield event.plain_result("没有待清理的扫描结果，先发「清理网盘垃圾」。")
             return
+        started = time.time()
+        total = len(state["files"])
         state["status"] = "deleting"
+        state["progress"] = {"done": 0, "total": total, "ok": 0, "fail": 0,
+                             "started_at": started, "last_push": started, "last_milestone": 0}
         task = asyncio.create_task(self._clean_delete(umo))
         self._clean_tasks[umo] = task
-        yield event.plain_result(f"开始删除 {state['stat']['count']} 个文件，预计 1-3 分钟，删完推给你。")
+        eta = self._mods["eta_text"](self._mods["estimate_delete_seconds"](total))
+        yield event.plain_result(f"开始删除 {total} 个文件，{eta}，删完推给你。中途发「清理进度」可查看。")
+
+    async def _maybe_push_progress(self, umo: str, progress: dict):
+        now = time.time()
+        done, total = progress["done"], progress["total"]
+        milestones = (25, 50, 75)
+        crossed = next((mark for mark in milestones
+                        if mark > progress.get("last_milestone", 0) and done * 100 >= total * mark), None)
+        due = now - progress["last_push"] >= 60
+        if not total or done >= total or (not due and crossed is None):
+            return
+        eta = self._mods["eta_text"](self._mods["estimate_delete_seconds"](total - done))
+        await self._send_clean(umo, f"已删 {done}/{total}（失败 {progress['fail']}），{eta}")
+        progress["last_push"] = now
+        if crossed is not None:
+            progress["last_milestone"] = crossed
 
     async def _clean_delete(self, umo: str):
         from concurrent.futures import ThreadPoolExecutor, as_completed
         state = self._clean.get(umo)
         if not state:
             return
-        cfg = self._config()
-        client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
         root, files = state["root"], state["files"]
-        ok = fail = bytes_freed = 0
+        progress = state.setdefault("progress", {"done": 0, "total": len(files), "ok": 0, "fail": 0,
+                                                   "started_at": time.time(), "last_push": time.time(),
+                                                   "last_milestone": 0})
+        bytes_freed = 0
         errors = []
 
         def delete_one(entry):
@@ -1153,29 +1178,47 @@ class CloudSaverWatchPlugin(Star):
                 return "error", entry, str(exc)
 
         try:
+            cfg = self._config()
+            client = self._mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+
             def delete_batch():
                 results = []
                 with ThreadPoolExecutor(max_workers=cfg.manage.delete_workers) as pool:
-                    futures = [pool.submit(delete_one, entry) for entry in files]
+                    futures = [pool.submit(delete_one, entry) for entry in batch]
                     for future in as_completed(futures):
                         results.append(future.result())
                 return results
 
-            for status, entry, error in await asyncio.to_thread(delete_batch):
-                    if status in ("ok", "missing"):
-                        ok += 1
+            for offset in range(0, len(files), DELETE_BATCH):
+                batch = files[offset:offset + DELETE_BATCH]
+                results = await asyncio.to_thread(delete_batch)
+                for status, entry, error in results:
+                    succeeded = status in ("ok", "missing")
+                    self._manage_log(ts=int(time.time()), action="delete", root=root, path=entry.path,
+                                     ok=succeeded, error=error)
+                    progress["done"] += 1
+                    if succeeded:
+                        progress["ok"] += 1
                         bytes_freed += entry.size
                     else:
-                        fail += 1
+                        progress["fail"] += 1
                         if len(errors) < 3:
                             errors.append(error)
-                    self._manage_log(ts=int(time.time()), action="delete", root=root, path=entry.path,
-                                     ok=status in ("ok", "missing"), error=error)
-            message = f"清理完成：成功 {ok} 个，失败 {fail} 个，释放 {self._format_bytes(bytes_freed)}"
+                    await self._maybe_push_progress(umo, progress)
+            message = (f"清理完成：成功 {progress['ok']} 个，失败 {progress['fail']} 个，"
+                       f"释放 {self._format_bytes(bytes_freed)}")
             if errors:
                 message += "\n失败原因：" + "；".join(errors)
             message += "\n（已进夸克回收站，30 天内可恢复）"
             await self._send_clean(umo, message)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("清理删除阶段中断")
+            await self._send_clean(
+                umo,
+                f"清理中断：已删 {progress['done']}/{progress['total']}，失败 {progress['fail']}，原因：{exc}",
+            )
         finally:
             self._clean.pop(umo, None)
             self._clean_tasks.pop(umo, None)
@@ -1196,6 +1239,49 @@ class CloudSaverWatchPlugin(Star):
     @filter.regex(r"^(?:清空|删除|格式化)(?:整个|全部|所有)?(?:网盘|云盘|目录|文件)(?:的)?(?:所有)?(?:文件)?$")
     async def clean_dangerous(self, event: AstrMessageEvent):
         yield event.plain_result("只能删 .nfo/.txt/.url/.htm/Thumbs.db 这类垃圾文件，不提供整目录删除。")
+
+    @filter.regex(r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?)$")
+    async def clean_progress(self, event: AstrMessageEvent):
+        event.stop_event()
+        umo = event.unified_msg_origin
+        state = self._clean.get(umo)
+        if not state:
+            message = "当前没有清理任务。"
+        elif state.get("status") == "scanning":
+            message = f"还在扫描 {state['root']}，大目录要一会儿，扫完我直接推给你。"
+        elif state.get("status") == "deleting":
+            progress = state.get("progress")
+            if not progress:
+                message = "正在删除，稍等。"
+            else:
+                elapsed = int((time.time() - progress["started_at"]) // 60)
+                eta = self._mods["eta_text"](
+                    self._mods["estimate_delete_seconds"](progress["total"] - progress["done"])
+                )
+                message = (f"已删 {progress['done']}/{progress['total']}（失败 {progress['fail']}），"
+                           f"已跑 {elapsed} 分钟，还要 {eta}。")
+        elif state.get("status") == "ready":
+            message = (f"扫描结果还等你确认：{state['stat']['count']} 个文件，"
+                       "回「确认清理」执行（10 分钟内有效）。")
+        else:
+            message = f"清理状态：{state.get('status')}"
+        yield event.plain_result(message)
+
+    @filter.regex(r".+")
+    async def clean_busy_fallback(self, event: AstrMessageEvent):
+        text = (event.get_message_str() or event.message_str or "").strip()
+        if text.startswith("/"):
+            return
+        state = self._clean.get(event.unified_msg_origin)
+        if not state or state.get("status") not in ("scanning", "deleting"):
+            return
+        event.stop_event()
+        if state["status"] == "scanning":
+            phase = "扫描中"
+        else:
+            progress = state.get("progress") or {}
+            phase = f"已删 {progress.get('done', 0)}/{progress.get('total', len(state.get('files', [])))}"
+        yield event.plain_result(f"清理任务还在跑（{phase}），跑完我推给你，别急。")
 
     async def terminate(self):
         logger.warning("网盘管理：插件重载会中断正在跑的清理任务")

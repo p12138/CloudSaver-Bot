@@ -9,6 +9,11 @@ from collections import Counter
 
 JUNK_EXTS = (".nfo", ".url", ".htm", ".html", ".db", ".log")
 CLEANABLE_EXTS = (".nfo", ".url", ".htm", ".html", ".db", ".log", ".txt")
+DELETE_FILES_PER_SECOND = 1.5
+CLEAN_PROGRESS_PATTERN = (
+    r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|"
+    r"(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?)$"
+)
 _CLEAN_ACTION_RE = re.compile(r"^(?:清理|清掉|清除|删除|删掉|扫描|扫)")
 _CLEAN_EXT_RE = re.compile(
     r"(?:后缀(?:为|是)?\s*)?\.?([A-Za-z0-9]{1,6})\s*(?:的)?\s*(?:后缀|文件)?",
@@ -20,6 +25,25 @@ _LOCAL_DEPTH_PHRASES = (
     "只清这一层", "只清本级", "只清当前层", "只清当前目录", "当前层级",
     "这一层", "本级", "根目录这一层", "不递归", "不包含子目录", "不含子目录",
 )
+
+
+def estimate_delete_seconds(count: int) -> int:
+    """Estimate delete duration conservatively, with a one-minute floor."""
+    import math
+
+    return max(60, math.ceil(max(0, int(count)) / DELETE_FILES_PER_SECOND))
+
+
+def eta_text(seconds: int) -> str:
+    """Format an ETA in seconds up to 90 seconds, otherwise rounded-up minutes."""
+    import math
+
+    seconds = int(seconds)
+    if seconds <= 0:
+        return "约 1 分钟"
+    if seconds <= 90:
+        return f"约 {seconds} 秒"
+    return f"约 {math.ceil(seconds / 60)} 分钟"
 
 
 def parse_clean_ext(text: str) -> tuple[str | None, bool]:

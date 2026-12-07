@@ -72,7 +72,7 @@ class ManageConfig:
     roots: list[str] = field(default_factory=lambda: ["/来自：分享/影视"])
     max_files_per_run: int = 3000
     scan_workers: int = 8
-    delete_workers: int = 4
+    delete_workers: int = 8
     state_ttl_seconds: int = 600
     max_ops_per_run: int = 50
     ops_preview_ttl: int = 300
@@ -159,7 +159,7 @@ class AppConfig:
                 enabled=bool(manage_raw.get("enabled", True)), roots=roots,
                 max_files_per_run=max(1, int(manage_raw.get("max_files_per_run") or 3000)),
                 scan_workers=max(1, int(manage_raw.get("scan_workers") or 8)),
-                delete_workers=max(1, int(manage_raw.get("delete_workers") or 4)),
+                delete_workers=max(1, int(manage_raw.get("delete_workers") or 8)),
                 state_ttl_seconds=max(1, int(manage_raw.get("state_ttl_seconds") or 600)),
                 max_ops_per_run=max(1, int(manage_raw.get("max_ops_per_run") or 50)),
                 ops_preview_ttl=max(1, int(manage_raw.get("ops_preview_ttl") or 300)),
