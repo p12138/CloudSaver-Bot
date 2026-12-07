@@ -74,10 +74,11 @@ class DeleteEtaTests(unittest.TestCase):
     def test_progress_query_pattern(self):
         pattern = re.compile(CLEAN_PROGRESS_PATTERN)
         positives = (
-            "还没删除完成吗", "还没删完么", "清理进度", "删除到哪了",
-            "还差多少", "还要多久", "多久好", "删除完成了吗",
+            "还没删除完成吗", "还没删完么", "还没删完吗", "清理进度", "删除到哪了",
+            "还差多少", "还要多久", "多久好", "删除完成了吗", "删完了吗",
+            "删除完了吗", "删除好了吗", "清理完了吗", "清理完了没",
         )
-        negatives = ("删除任务", "清理网盘垃圾", "我想看赘婿", "还没删除吗")
+        negatives = ("删除任务", "清理网盘垃圾", "我想看赘婿", "还没删除吗", "完了吗")
         for text in positives:
             with self.subTest(text=text):
                 self.assertIsNotNone(pattern.fullmatch(text))

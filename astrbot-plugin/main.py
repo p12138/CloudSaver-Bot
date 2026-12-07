@@ -1240,7 +1240,8 @@ class CloudSaverWatchPlugin(Star):
     async def clean_dangerous(self, event: AstrMessageEvent):
         yield event.plain_result("只能删 .nfo/.txt/.url/.htm/Thumbs.db 这类垃圾文件，不提供整目录删除。")
 
-    @filter.regex(r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?)$")
+    # 与 csw.clean.CLEAN_PROGRESS_PATTERN 保持一致（装饰器在类定义期求值，用不了 initialize 里的模块变量）
+    @filter.regex(r"^(?:还没(?:删除|清理)?(?:完成|删完|删好|好)(?:吗|么|没|呢)?[？?]?|(?:清理|删除)?(?:进度|到哪了|到哪|还差多少|还要多久|多久好|完成了吗|删完了吗|删好了吗|好了吗)[？?]?|(?:清理|清|删除|删)(?:完了|好了|完|没完)(?:吗|么|没|呢)?[？?]?)$")
     async def clean_progress(self, event: AstrMessageEvent):
         event.stop_event()
         umo = event.unified_msg_origin
