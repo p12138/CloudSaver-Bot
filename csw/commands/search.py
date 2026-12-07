@@ -228,6 +228,8 @@ def _page_fallback(mods, entries, page: int, pages: int, total_found: int, match
     lines = [_stats_line(page, pages, total_found, matched, total_alive, total_dead, unknown, filtered)]
     for index, entry in enumerate(current, 1):
         lines.append(f"{index}. {entry['title']}  |  {'/'.join(entry['tags'])}  |  {entry['meta']}")
-    hint = '，回"下一页"翻页' if pages > 1 else ""
+    hint = ""
+    if pages > 1:
+        hint = '，回"上一页"翻页' if page + 1 >= pages else '，回"下一页"翻页'
     lines.append(f"回复序号保存{hint}，/取消 退出。")
     return "\n".join(lines)
