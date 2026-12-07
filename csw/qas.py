@@ -160,8 +160,11 @@ class QasClient:
     # ---------- 触发执行 ----------
 
     def run_now(self) -> dict:
-        """立即触发一次任务执行，不必等 cron。"""
-        payload = self._request("POST", "/run_script_now")
+        """立即触发一次任务执行，不必等 cron。
+
+        请求体必须是 JSON（即使是空对象），否则 Flask 可能返回 415。
+        """
+        payload = self._request("POST", "/run_script_now", json={})
         if not payload.get("success"):
             raise QasError(f"触发执行失败: {payload.get('message') or payload}")
         return payload

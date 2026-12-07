@@ -13,6 +13,18 @@ from pathlib import Path
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
+from astrbot.core.message.components import Image, Plain
+
+
+def _reply_to_chain(reply):
+    chain = []
+    for part in reply.parts:
+        if part.kind == "text":
+            chain.append(Plain(part.payload))
+        elif part.kind == "image":
+            path = str(part.payload)
+            chain.append(Image.fromURL(path) if path.startswith("http") else Image.fromFileSystem(path))
+    return chain
 
 
 @register("cloud_saver_watch", "CloudSaver-Bot", "CloudSaver 追更插件", "1.0.0")
@@ -166,11 +178,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     @filter.command("保存")
     async def save_share(self, event: AstrMessageEvent):
@@ -317,11 +327,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     @filter.command("追更状态")
     async def follow_status(self, event: AstrMessageEvent):
@@ -332,11 +340,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     @filter.regex(r"^(?:我想看|我要看|想看|找一下|帮我找|搜一下|有没有)\s*(.{1,40})$")
     async def nl_search(self, event: AstrMessageEvent):
@@ -347,11 +353,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     @filter.regex(r"^\s*(\d{1,2})\s*$")
     async def pick_number(self, event: AstrMessageEvent):
@@ -394,7 +398,13 @@ class CloudSaverWatchPlugin(Star):
                 yield event.plain_result(f"qas 中已存在任务「{taskname}」，未重复创建。")
                 event.stop_event()
                 return
-            await asyncio.to_thread(qas.run_now)
+            try:
+                await asyncio.to_thread(qas.run_now)
+            except self._mods["QasError"] as exc:
+                logger.exception("qas 立即触发失败，任务已创建")
+                yield event.plain_result(f"任务「{taskname}」已创建；立即触发失败（{exc}），后续由 qas 定时执行。")
+                event.stop_event()
+                return
             yield event.plain_result(f"已保存「{picked['title']}」到 {savepath}，qas 已开始转存。")
         except Exception as exc:
             logger.exception("序号保存失败")
@@ -410,11 +420,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     @filter.command("取消")
     async def cancel_pick(self, event: AstrMessageEvent):
@@ -476,11 +484,9 @@ class CloudSaverWatchPlugin(Star):
         if reply is None:
             return
         event.stop_event()
-        for part in reply.parts:
-            if part.kind == "text":
-                yield event.plain_result(part.payload)
-            elif part.kind == "image":
-                yield event.image_result(part.payload)
+        chain = _reply_to_chain(reply)
+        if chain:
+            yield event.chain_result(chain)
 
     def _list_drive_dir(self, drive, path):
         fid = drive.resolve_path(path)
