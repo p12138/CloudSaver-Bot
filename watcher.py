@@ -28,13 +28,18 @@ from pathlib import Path
 from csw.config import AppConfig, FilterConfig, WatchItem
 from csw.models import ResourceItem
 from csw.notify import AstrBotNotifier, NotifyError
-from csw.qas import QasClient, QasError
 from csw.runtime import build_mods
 from csw.search_service import SearchError
 from csw.store import StateStore, is_new_resource, state_lock
 from csw.utils import sanitize_name, today_str
 
 logger = logging.getLogger("watcher")
+
+
+def _qas_classes():
+    """engine=qas 时才导入，避免 quark 模式下被 qas 依赖拖住。"""
+    from csw.qas import QasClient, QasError
+    return QasClient, QasError
 
 
 # ---------------------------------------------------------------- 日志
@@ -127,16 +132,66 @@ def compute_enddate(days: int) -> str | None:
     return (date.today() + timedelta(days=days)).strftime("%Y-%m-%d")
 
 
+def save_one(cfg, mods, watch, item, qas=None, saver=None) -> tuple[str, str]:
+    """把一条分享变成转存。返回 (status, note)，status 为 created/failed/skipped。"""
+    engine = (getattr(cfg, "save", None) and cfg.save.engine) or "quark"
+    taskname = sanitize_name(item.title or f"{watch.keyword}-{item.uid[-8:]}")
+    if engine == "quark":
+        if saver is None:
+            cookie = mods["quark_cookie"](cfg, mods)
+            if not cookie:
+                return "failed", "没有夸克 cookie"
+            saver = mods["QuarkSaver"](cookie)
+        try:
+            result = saver.save(
+                item.url,
+                watch.save_path,
+                taskname,
+                max_wait=cfg.save.max_wait,
+                batch_size=cfg.save.batch_size,
+                max_depth=cfg.save.max_depth,
+            )
+            if result.added or result.pending:
+                return "created", f"目录 {result.folder}：{result.summary()}"
+            return "skipped", "已存在，无新增"
+        except Exception as exc:
+            logger.exception("夸克转存失败：%s", exc)
+            return "failed", str(exc)[:200]
+
+    if qas is None:
+        QasClient, _ = _qas_classes()
+        qas = QasClient(cfg.qas.base_url, cfg.qas.token)
+    _, QasError = _qas_classes()
+    try:
+        existing = {t.get("taskname") or "" for t in qas.list_tasks()}
+        if taskname in existing:
+            return "skipped", "已存在同名任务"
+        savepath = build_savepath(watch.save_path, taskname)
+        qas.add_task(
+            taskname=taskname,
+            shareurl=item.url,
+            savepath=savepath,
+            enddate=compute_enddate(cfg.watch.task_enddate_days),
+        )
+        return "created", savepath
+    except QasError as exc:
+        logger.exception("qas 转存失败：%s", exc)
+        return "failed", str(exc)[:200]
+
+
 def run(args: argparse.Namespace) -> int:
     cfg = AppConfig.load(args.config)
     for key, value in cfg.masked().items():
         logger.debug("%s: %s", key, value)
 
-    if not cfg.qas.base_url or not cfg.qas.token:
-        logger.error("qas 未配置 base_url 或 token，无法继续")
-        return 2
-
-    qas = QasClient(cfg.qas.base_url, cfg.qas.token)
+    engine = (getattr(cfg, "save", None) and cfg.save.engine) or "quark"
+    qas = None
+    if engine == "qas":
+        if not cfg.qas.base_url or not cfg.qas.token:
+            logger.error("qas 未配置 base_url 或 token，无法继续")
+            return 2
+        QasClient, _ = _qas_classes()
+        qas = QasClient(cfg.qas.base_url, cfg.qas.token)
 
     mods = build_mods(Path(__file__).resolve().parent)
     service = mods["SearchService"](cfg, mods)
@@ -262,67 +317,27 @@ def run(args: argparse.Namespace) -> int:
         todo, rest = fresh[:quota], fresh[quota:]
 
         for item in todo:
-            try:
-                existing_tasks = {task.get("taskname") or "" for task in qas.list_tasks()}
-            except QasError as exc:
-                logger.error("读取 qas 任务列表失败：%s", exc)
-                failures += 1
-                break
             taskname = sanitize_name(item.title or f"{watch.keyword}-{item.uid[-8:]}")
             savepath = build_savepath(watch.save_path, taskname)
-
-            if taskname in existing_tasks:
-                logger.info("跳过（已有同名任务）：%s", taskname)
-                if not args.dry_run:
-                    store.mark(
-                    watch.keyword,
-                    item.uid,
-                    title=item.title,
-                    url=item.url,
-                    status="created",
-                    taskname=taskname,
-                    note="已存在同名任务，未重复创建",
-                )
-                continue
-
             if args.dry_run:
-                logger.info(
-                    "[dry-run] 将建任务：%s | %s | %s", taskname, item.url, savepath
-                )
+                logger.info("[dry-run] 将转存：%s | %s | %s", taskname, item.url, savepath)
                 created.append(item)
                 continue
-
-            try:
-                qas.add_task(
-                    taskname=taskname,
-                    shareurl=item.url,
-                    savepath=savepath,
-                    enddate=compute_enddate(cfg.watch.task_enddate_days),
-                )
-            except QasError as exc:
-                logger.error("建任务失败（%s）：%s", taskname, exc)
-                store.mark(
-                    watch.keyword,
-                    item.uid,
-                    title=item.title,
-                    url=item.url,
-                    status="failed",
-                    note=str(exc)[:200],
-                )
+            status, note = save_one(cfg, mods, watch, item, qas=qas)
+            if status == "failed":
+                logger.error("转存失败（%s）：%s", taskname, note)
+                store.mark(watch.keyword, item.uid, title=item.title, url=item.url,
+                           status="failed", note=note)
                 failures += 1
                 continue
-
-            existing_tasks.add(taskname)
-            logger.info("已建任务：%s -> %s", taskname, savepath)
-            store.mark(
-                watch.keyword,
-                item.uid,
-                title=item.title,
-                url=item.url,
-                status="created",
-                taskname=taskname,
-            )
-            created.append(item)
+            if status == "skipped":
+                logger.info("跳过：%s（%s）", taskname, note)
+            else:
+                logger.info("已转存：%s -> %s", taskname, note)
+            store.mark(watch.keyword, item.uid, title=item.title, url=item.url,
+                       status="created", taskname=taskname, note=note)
+            if status == "created":
+                created.append(item)
 
         for item in rest:
             if not args.dry_run:
@@ -345,12 +360,12 @@ def run(args: argparse.Namespace) -> int:
     # ---------- 汇总与通知 ----------
 
     logger.info(
-        "本轮结果：新建 %d 个任务，基线 %d 条，失败 %d 次", len(created), baselines, failures
+        "本轮结果：新建 %d 条转存，基线 %d 条，失败 %d 次", len(created), baselines, failures
     )
 
     if created and notifier and not args.dry_run:
         lines = [f"[CloudSaver-Bot] {today_str()} 追更扫描"]
-        lines.append(f"新建任务 {len(created)} 个：")
+        lines.append(f"新增转存 {len(created)} 条：")
         for item in created[:10]:
             lines.append(f"- {item.title or item.uid}")
             lines.append(f"  {item.url}")
