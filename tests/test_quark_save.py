@@ -55,6 +55,11 @@ class FakeDrive:
         self.waited.append(task_id)
         return True
 
+    def _request(self, _method, _endpoint, json=None):
+        self.deleted = getattr(self, "deleted", [])
+        self.deleted.append((json or {}).get("filelist") or [])
+        return {}
+
 
 class FakeSession:
     def __init__(self, share_tree=None, names=None, drive=None, save_error=None, save_payload=None):
@@ -168,6 +173,14 @@ class QuarkSaverTests(unittest.TestCase):
         with self.assertRaises(SaveError) as ctx:
             saver.save("https://pan.quark.cn/s/abcd1234", "/media", "任务")
         self.assertIn("容量不足", str(ctx.exception))
+
+    def test_empty_share_raises_and_removes_folder(self):
+        saver, drive, _ = self.build({"0": []})
+
+        with self.assertRaises(SaveError) as ctx:
+            saver.save("https://pan.quark.cn/s/abcd1234", "/media", "任务")
+        self.assertIn("没有可转存的内容", str(ctx.exception))
+        self.assertEqual(len(drive.deleted), 1)
 
     def test_settled_share_reports_nothing_new(self):
         share = {"0": [entry("s1", "A.mp4")]}

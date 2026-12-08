@@ -101,7 +101,12 @@ class QuarkSaver:
         pending: list[tuple[str, str]] = []
         skipped = 0
         if first_time:
-            for entry in self._list_share(pwd_id, stoken, "0"):
+            entries = self._list_share(pwd_id, stoken, "0")
+            if not entries:
+                # 分享方清空了内容，但 token 还能拿到；别在网盘里留一个空目录
+                self._delete(to_fid)
+                raise SaveError("转存失败：分享里没有可转存的内容，链接可能已被清空")
+            for entry in entries:
                 fid = str(entry.get("fid") or "")
                 if fid:
                     pending.append((fid, str(entry.get("share_fid_token") or "")))
@@ -284,6 +289,14 @@ class QuarkSaver:
             else:
                 raise SaveError(f"转存失败：{part} 是文件，不能当作目录")
         return fid
+
+    def _delete(self, fid: str) -> None:
+        """删掉刚建的空目录；失败只记日志，不要盖住真正的错误。"""
+        try:
+            self.drive._request("POST", "/file/delete",
+                                json={"action_type": 2, "filelist": [str(fid)], "exclude_fids": []})
+        except DriveError as exc:
+            logger.info("清理空目录失败：%s", exc)
 
     def _ensure_target(self, parent_fid: str, folder_name: str) -> tuple[str, bool]:
         try:
