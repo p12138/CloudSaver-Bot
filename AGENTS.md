@@ -105,30 +105,19 @@ tests/               单测，python -m unittest discover -s tests
 python -m unittest discover -s tests
 ```
 
-正常环境（人手动跑）**259 项全绿**，约 2–3 秒。
+必须在沙箱里也 **259 项全绿、约 2–3 秒**。不要设 `TMP`/`TEMP`，不要把临时
+目录指到别处，也不需要任何额外参数。
 
-### 沙箱里的 PermissionError 不是你的锅
+如果出现成片的 `PermissionError`（`tempfile` / `...\Temp\tmpXXXX` 路径），只有
+一个常见原因：`csw/_wincompat.py` 没有生效（`csw/__init__.py` 里 import 它，
+它负责把 `tempfile.mkdtemp` 从 `mode=0o700` 改成默认 mode，避免 chmod 重写
+DACL 把沙箱令牌挡在外面）。先确认这个 import 还在，再谈别的。
 
-Codex 的 Windows 沙箱会拒绝部分文件写入，跑测试时会冒出成片的：
-
-```
-PermissionError: [Errno 13] Permission denied: '...\17044c6056d8752c.png'
-PermissionError: [WinError 5] 拒绝访问。: '...\Temp\tmpab12cd'
-```
-
-处理原则：
-
-- 带 `PermissionError` 的用例**直接忽略**：不要改业务代码、不要重试、
-  不要去动 `tempfile` / `TMP` / `TEMP` 设置。`csw/_wincompat.py` 已经
-  把 chmod 和临时目录删除的报错降级为静默，剩下的写入拒绝是环境本身的
-  限制，代码层面解决不了。
-- 真正要看的是 **`AssertionError` / `FAIL:` 且与文件读写无关**的那些
-  —— 那才是你的改动引入的逻辑问题。
-- 拿不准时不要猜：把「改了哪些文件 + 测试输出最后 20 行」写进回复，
-  由人复核。
+**不要**通过改测试、改业务代码、重定向临时目录来绕过报错——那会把真实问题
+藏起来，是本项目历史上浪费最多时间的一类错误。
 
 ### 验收
 
-- 与逻辑相关的断言必须通过；`PermissionError` 引发的错误不计。
+- 单测全绿（259 项），条数不得减少。
 - `git status --porcelain` 里只应出现你本来要改的文件。
 - 在最终回复里写清楚：改了哪些文件、为什么、测试结果、还有什么没做。
