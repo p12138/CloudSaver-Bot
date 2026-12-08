@@ -4,5 +4,11 @@
     "description": "CloudSaver-Bot 仓库根目录（需含 config.json 和 csw/ 包）",
     "default": "",
     "hint": "填 NAS 上的绝对路径，例如 /volume1/docker/CloudSaver-Bot。留空仅在本地开发时可用。"
+  },
+  "quark_cookie": {
+    "type": "text",
+    "description": "夸克网盘 cookie（搜索探测、转存、追更都用它）",
+    "default": "",
+    "hint": "浏览器登录 pan.quark.cn 后，从开发者工具复制整段 Cookie 粘进来。留空则用 config.json 的 search.quark_cookie；再空才回落到 qas。"
   }
 }

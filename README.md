@@ -127,13 +127,22 @@ AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
 | `CLOUDSAVER_PASSWORD` | `cloudsaver.password` |
 | `ASTRBOT_API_KEY` / `ASTRBOT_UMO` | `notify.api_key` / `notify.umo` |
 
-### 更新夸克 cookie
+### 夸克 cookie 填在哪（三处入口，优先级从高到低）
 
-搜索探测、转存、追更都直接用 `search.quark_cookie`，不再回落到 qas。cookie 会过期，
-症状是搜索结果全部标「失效」、或者转存报分享解析失败，此时跑一次：
+搜索探测、转存、追更都要用同一份夸克 cookie，按你的使用方式选一处填即可：
+
+| 入口 | 适用场景 | 怎么填 |
+| --- | --- | --- |
+| **AstrBot WebUI → 插件 → CloudSaver 追更 → `quark_cookie`** | 用 AstrBot 当微信宿主（推荐，填完保存即生效） | 登录 `pan.quark.cn`，开发者工具里复制整段 Cookie 粘进那个多行输入框 |
+| `config.json` 的 `search.quark_cookie` | 不走 AstrBot、只用命令行 / cron 追更 | 直接编辑文件，或用下面的脚本 |
+| 环境变量 `QUARK_COOKIE` | 容器化部署，凭证不进配置文件 | `QUARK_COOKIE="..." ./deploy/run.sh` |
+
+WebUI 里那一栏**优先于** `config.json`；都为空时才回落到 qas 取 cookie（旧方案）。
+
+cookie 过期时的症状：搜索结果全部标「失效」、或转存报分享解析失败。改文件的话用脚本最省事：
 
 ```bash
-python deploy/update-cookie.py                 # 从现有 qas 配置里抄一份（最省事）
+python deploy/update-cookie.py                 # 从现有 qas 配置里抄一份
 python deploy/update-cookie.py --string "..."  # 或直接粘浏览器里复制的 cookie
 python deploy/update-cookie.py --check         # 只看当前有没有、指纹对不对
 python deploy/update-cookie.py --verify        # 用夸克接口验证这份 cookie 还能用

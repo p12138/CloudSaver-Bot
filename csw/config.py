@@ -248,6 +248,12 @@ class AppConfig:
         if v := os.environ.get("ASTRBOT_UMO"):
             self.notify.umo = v
 
+    def apply_runtime_overrides(self, quark_cookie: str = "") -> None:
+        """宿主 UI 里填的值（AstrBot 插件配置）覆盖配置文件；留空则沿用文件里的值。"""
+        quark_cookie = (quark_cookie or "").strip()
+        if quark_cookie:
+            self.search.quark_cookie = quark_cookie
+
     def masked(self) -> dict:
         """给日志用的脱敏视图，永不打印完整凭证。"""
 

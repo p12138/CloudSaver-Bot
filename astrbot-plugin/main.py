@@ -28,6 +28,7 @@ def _reply_to_chain(reply):
 class CloudSaverWatchPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
+        self._user_config = config
         configured_root = (config.get("repo_path") or "").strip()
         self.root = Path(configured_root).expanduser() if configured_root else Path(__file__).resolve().parents[1]
         self._mods = None
@@ -52,10 +53,20 @@ class CloudSaverWatchPlugin(Star):
         if self._mods is None:
             logger.error("Invalid CloudSaver-Bot repository root: %s. Set repo_path in the WebUI to the absolute repository path containing config.json and csw/.", self.root)
 
+    def _plugin_value(self, key: str) -> str:
+        """读 WebUI 插件配置里的一项；没配就是空串。"""
+        try:
+            value = self._user_config.get(key)
+        except Exception:
+            return ""
+        return str(value or "").strip()
+
     def _config(self):
         if self._mods is None:
             raise RuntimeError(f"无效的仓库目录 {self.root}；请在 WebUI 填写 repo_path")
-        return self._mods["AppConfig"].load(self.root / "config.json")
+        config = self._mods["AppConfig"].load(self.root / "config.json")
+        config.apply_runtime_overrides(quark_cookie=self._plugin_value("quark_cookie"))
+        return config
 
     def _ensure_router(self):
         """Build the same router lazily for lightweight test/plugin construction paths."""
