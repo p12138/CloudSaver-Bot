@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import secrets
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote
 
 try:
     import httpx
@@ -15,6 +18,7 @@ except ImportError:  # Keep module imports usable until declared dependencies ar
     httpx = None
 
 BASE = "https://ilinkai.weixin.qq.com"
+CDN_BASE = "https://novac2c.cdn.weixin.qq.com/c2c"
 CHANNEL_VERSION = "0.1.0"
 BOT_AGENT = "CloudSaver-Bot/0.1.0"
 APP_CLIENT_VERSION = (0 << 16) | (1 << 8) | 0
@@ -88,6 +92,15 @@ def _check_response(response, payload: dict) -> dict:
         code = errcode if errcode != 0 else ret
         raise ILinkError(str(payload.get("errmsg") or payload.get("message") or "iLink 请求失败"), code)
     return payload
+
+
+def aes_padded_size(size: int, block: int = 16) -> int:
+    return size + (block - size % block)
+
+
+def pkcs7_pad(data: bytes, block: int = 16) -> bytes:
+    padding = block - len(data) % block
+    return data + bytes([padding]) * padding
 
 
 class ILinkClient:
@@ -182,6 +195,80 @@ class ILinkClient:
             "client_id": f"csb-{uuid.uuid4().hex[:16]}",
             "message_type": 2, "message_state": 2,
             "item_list": [{"type": 1, "text_item": {"text": text}}],
+        }
+        if context_token:
+            msg["context_token"] = context_token
+        await self._post("/ilink/bot/sendmessage", {"msg": msg})
+
+    async def send_image(self, to_user_id: str, image_path: str | Path,
+                         context_token: str = "") -> None:
+        try:
+            from Crypto.Cipher import AES
+        except ImportError as exc:
+            raise ILinkError("缺少依赖 pycryptodome，请安装 requirements.txt 中的依赖") from exc
+
+        path = Path(image_path)
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise ILinkError(f"图片文件不存在或无法读取：{path}") from exc
+        if not raw:
+            raise ILinkError(f"图片文件为空：{path}")
+
+        filekey = uuid.uuid4().hex
+        aeskey = uuid.uuid4().bytes.hex()
+        filesize = aes_padded_size(len(raw))
+        upload = await self._post("/ilink/bot/getuploadurl", {
+            "filekey": filekey,
+            "media_type": 1,
+            "to_user_id": to_user_id,
+            "rawsize": len(raw),
+            "rawfilemd5": hashlib.md5(raw).hexdigest(),
+            "filesize": filesize,
+            "no_need_thumb": True,
+            "aeskey": aeskey,
+        })
+        upload_param = upload.get("upload_param") or ""
+        upload_full_url = upload.get("upload_full_url") or ""
+        if not upload_param and not upload_full_url:
+            raise ILinkError("缺少上传地址")
+        if not upload_full_url:
+            upload_full_url = (
+                f"{CDN_BASE}/upload?encrypted_query_param={quote(upload_param)}"
+                f"&filekey={quote(filekey)}"
+            )
+        encrypted = AES.new(bytes.fromhex(aeskey), AES.MODE_ECB).encrypt(pkcs7_pad(raw))
+        response = await self._client.post(
+            upload_full_url, content=encrypted,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        encrypted_param = response.headers.get("x-encrypted-param") or ""
+        if response.status_code != 200 or not encrypted_param:
+            body = ""
+            try:
+                body = response.text[:200]
+            except Exception:
+                pass
+            raise ILinkError(
+                f"图片上传失败：HTTP {response.status_code}，响应：{body}",
+                response.status_code,
+            )
+
+        msg = {
+            "from_user_id": "", "to_user_id": to_user_id,
+            "client_id": f"csb-{uuid.uuid4().hex[:16]}",
+            "message_type": 2, "message_state": 2,
+            "item_list": [{
+                "type": 2,
+                "image_item": {
+                    "media": {
+                        "encrypt_query_param": encrypted_param,
+                        "aes_key": base64.b64encode(aeskey.encode("ascii")).decode("ascii"),
+                        "encrypt_type": 1,
+                    },
+                    "mid_size": filesize,
+                },
+            }],
         }
         if context_token:
             msg["context_token"] = context_token

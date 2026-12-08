@@ -225,7 +225,15 @@ async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[s
                 if path.startswith(("http://", "https://")):
                     output.append(f"海报：{path}")
                 else:
-                    logger.info("iLink 暂不发送本地图片：%s", path)
+                    client = service.client_factory(account.base_url, account.token)
+                    try:
+                        await client.send_image(
+                            inbound.user_id, path, inbound.context_token
+                        )
+                    except Exception as exc:
+                        logger.warning("iLink 发送本地图片失败：%s：%s", path, exc)
+                    finally:
+                        await client.aclose()
         return ["\n".join(output)] if output else []
 
     service = ImService(store, on_message, logger=logger, base_url=config.im.base_url)
