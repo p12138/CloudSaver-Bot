@@ -61,7 +61,7 @@ class NotifyConfig:
 class WatchItem:
     keyword: str = ""
     save_path: str = ""
-    source: str = "qas"  # auto | pansou | cloudsaver | qas（auto 跟随 search.sources）
+    source: str = "auto"  # auto | pansou | cloudsaver | qas（auto 跟随 search.sources）
     max_new_per_run: int = 3
     enabled: bool = True
 

@@ -35,7 +35,7 @@
       {
         "keyword": "示例关键词",
         "save_path": "/来自：分享/影视",
-        "source": "qas",
+        "source": "auto",
         "max_new_per_run": 3,
         "enabled": true
       }

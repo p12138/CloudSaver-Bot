@@ -97,8 +97,8 @@ python watcher.py --list       # 查看快照统计
     "items": [
       {
         "keyword": "赘婿",
-        "save_path": "/来自：分享/影视",      // qas 的保存根目录，不要带结尾斜杠
-        "source": "qas",                     // qas | cloudsaver
+        "save_path": "/来自：分享/影视",      // 保存根目录（夸克网盘路径），不要带结尾斜杠
+        "source": "auto",                    // auto 跟随 search.sources（推荐）| pansou | qas | cloudsaver
         "max_new_per_run": 3,                // 每轮最多建几个任务，防止一次灌爆
         "enabled": true
       }
@@ -154,6 +154,22 @@ python deploy/update-cookie.py --verify        # 用夸克接口验证这份 coo
 
 脚本只打印长度和 sha256 指纹；写文件是**原地覆写同一个 inode**，所以 `docker-astrbot`
 的读权限（ACL）不会被弄丢——用临时文件 rename 会丢，别改那样。
+
+### qas 现在还剩什么用
+
+转存默认已改成直连夸克（`save.engine = "quark"`），qas **不再**用来建追更任务。
+它现在只剩两件事：
+
+1. **当 cookie 供应商**。`search.quark_cookie` 为空时会回落到 qas 接口取 cookie，
+   而 qas 会自己续期——这是它现在最大的价值。所以 `config.json` 里的 `qas` 段
+   **不要删**，除非你已经把 cookie 固化进 `search.quark_cookie` 或 `QUARK_COOKIE`。
+2. **跑它自己的任务**。你手动加进 qas 的固定分享链接追更（`quark_config.json` 里的
+   `tasklist`）还是它在管，按它自己的 crontab 跑，跟本项目互不干扰。
+
+**关于重复推送**：qas 自带 Server酱 / Push 通道（`push_config.PUSH_KEY`），本项目的
+`notify` 走 AstrBot 推微信，两套互相独立。只要**同一部剧不要既在 qas 的 tasklist 里、
+又在 watch 关键词里**，就不会重复；一旦重叠，就会转存两份、通知两条。想彻底避开就
+只用一边管：要么把它从 watch 关键词里拿掉，要么把那条任务从 qas 里删掉。
 
 ## 基线机制（重要）
 
