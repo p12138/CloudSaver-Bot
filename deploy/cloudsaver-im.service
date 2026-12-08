@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=lw
-Group=lw
+Group=Users
 WorkingDirectory=/home/lw/CloudSaver-Bot
 ExecStart=/home/lw/CloudSaver-Bot/.venv/bin/python -u serve.py run --config config.json --bot 4106a43aadbf@im.bot
 Restart=always
