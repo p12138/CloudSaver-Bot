@@ -173,6 +173,60 @@ python watcher.py --force
 
 ⚠️ `--force` 会按 `max_new_per_run` 建任务，不会一次全建，但仍然建议先 `--dry-run` 看一眼。
 
+## 不用 AstrBot：个人微信直连（iLink）
+
+只想装这一个项目、**不装 AstrBot 也不用企业微信**，用个人微信直接发指令：仓库自带的
+`serve.py` 就是宿主，扫码绑定你自己的微信后常驻即可，指令走的是同一套路由
+（「我想看赘婿」「保存 3」「清理垃圾文件」都支持）。
+
+1. 打开 `config.json`，把 `im.enabled` 改成 `true`（`base_url` 默认
+   `https://ilinkai.weixin.qq.com`，`accounts_file` 默认 `data/im_accounts.json`；
+   `allow_from` 留空表示不限制谁能用）：
+
+   ```json
+   "im": { "enabled": true, "base_url": "https://ilinkai.weixin.qq.com" }
+   ```
+
+2. 扫码绑定：
+
+   ```bash
+   python serve.py bind
+   ```
+
+   终端会打印二维码图片路径（`data/bind-qr.png`）、可直接扫的终端二维码、以及原始 URL，
+   用手机微信扫任意一种，5 分钟内有效。绑定信息会存进 `accounts_file`。
+
+3. 看账号 / 发测试消息：
+
+   ```bash
+   python serve.py list                                  # 列出已绑定账号的 bot_id
+   python serve.py test <bot_id> --text "测试一下"        # 给这个账号自己发一条
+   ```
+
+4. 常驻接收指令：
+
+   ```bash
+   python serve.py run
+   ```
+
+   开机自启用 systemd（路径按你的实际位置改）：
+
+   ```ini
+   [Unit]
+   Description=CloudSaver-Bot IM service
+   After=network-online.target
+
+   [Service]
+   WorkingDirectory=/volume1/docker/CloudSaver-Bot
+   ExecStart=/volume1/docker/CloudSaver-Bot/.venv/bin/python serve.py run --config /volume1/docker/CloudSaver-Bot/config.json
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+> ⚠️ 个人微信通道（iLink）走的是微信官方开放能力，但仍有账号风控风险，建议用**小号**试。
+
 ## 部署到 NAS（推荐用一键脚本）
 
 适用飞牛 / 群晖 / Debian 系 NAS，不需要容器。

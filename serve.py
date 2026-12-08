@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from csw.config import AppConfig
-from csw.im import Account, AccountStore, ImService
+from csw.im import Account, AccountStore, ImService, ascii_qr, save_png
 from csw.im.ilink import ILinkError
 from csw.router import Context, Router
 from csw.commands import install_all
@@ -106,12 +106,24 @@ def import_astrbot(source: str | Path, store: AccountStore) -> list[Account]:
 
 
 async def _run_bind(config: AppConfig, store: AccountStore, note: str) -> int:
+    root = Path(config.source_path).resolve().parent
+
+    def on_qr(url: str) -> None:
+        """二维码过期时 bind 会再调一次，所以这里每次都完整打印一遍。"""
+        print("用手机微信扫码（5 分钟内有效）：")
+        image = save_png(url, root / "data" / "bind-qr.png")
+        if image:
+            print(f"二维码图片：{image}")
+        art = ascii_qr(url)
+        if art:
+            print(art)
+        print(f"或复制到浏览器打开：{url}")
+
     service = ImService(store, _reply_not_configured, base_url=config.im.base_url, note=note)
-    print("用手机微信扫码：")
     try:
         account = await service.bind(
             store.tokens(),
-            on_qr=lambda url: print(url),
+            on_qr=on_qr,
             on_prompt=lambda prompt: input(prompt),
         )
         print(f"绑定成功：{account.bot_id}（{account.user_id}）")
