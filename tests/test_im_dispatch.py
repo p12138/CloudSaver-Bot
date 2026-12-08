@@ -39,7 +39,8 @@ class ImDispatchTests(unittest.TestCase):
                 def __init__(self, _store, callback, **_kwargs):
                     self.callback = callback
 
-                async def run(self, _stop):
+                async def run(self, _stop, only_bots=None):
+                    captured["only_bots"] = only_bots
                     account = SimpleNamespace(user_id="user", bot_id="bot", note="note")
                     inbound = SimpleNamespace(user_id="user", text="/保存 https://pan.quark.cn/s/AbCd1234")
                     captured["result"] = await self.callback(account, inbound)
@@ -48,12 +49,40 @@ class ImDispatchTests(unittest.TestCase):
                  patch.object(serve, "Router", return_value=FakeRouter()), \
                  patch.object(serve, "install_all"), \
                  patch.object(serve, "ImService", FakeService):
-                asyncio.run(serve._run_service(config, object()))
+                asyncio.run(serve._run_service(config, object(), ["bot-a"]))
 
             self.assertEqual(captured["text"], "/保存 https://pan.quark.cn/s/AbCd1234")
             self.assertEqual(captured["ctx"].channel, "ilink")
             self.assertEqual(captured["ctx"].origin, "ilink:user")
             self.assertEqual(captured["result"], ["saved"])
+            self.assertEqual(captured["only_bots"], ["bot-a"])
+
+
+class RunFilterTests(unittest.IsolatedAsyncioTestCase):
+    """同一个 bot 只能有一个进程拉消息，所以 run 必须支持收窄范围。"""
+
+    async def test_only_bots_skips_other_accounts(self):
+        from csw.im.ilink import Account
+        from csw.im.service import ImService
+
+        class FakeStore:
+            def load(self):
+                return [
+                    Account(bot_id="a@im.bot", token="t1", base_url="https://x", user_id="u1"),
+                    Account(bot_id="b@im.bot", token="t2", base_url="https://x", user_id="u2"),
+                ]
+
+        seen = []
+        service = ImService(FakeStore(), lambda _account, _inbound: None)
+        stop = asyncio.Event()
+
+        async def fake_run_account(account, _stop):
+            seen.append(account.bot_id)
+            stop.set()  # 跑一轮就停，避免真的去轮询
+
+        service._safe_run_account = fake_run_account
+        await service.run(stop, only_bots=["b@im.bot"])
+        self.assertEqual(seen, ["b@im.bot"])
 
 
 class DriveClientTests(unittest.IsolatedAsyncioTestCase):

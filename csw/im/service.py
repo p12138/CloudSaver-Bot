@@ -8,7 +8,7 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Iterable
 
 from .accounts import AccountStore
 from .ilink import Account, ILinkClient, ILinkError, Inbound, StaleTokenError
@@ -93,14 +93,27 @@ class ImService:
             await asyncio.sleep(1)
         raise ILinkError("扫码绑定超时（5 分钟）")
 
-    async def run(self, stop: asyncio.Event, idle_poll: float = 5.0) -> None:
+    async def run(
+        self,
+        stop: asyncio.Event,
+        idle_poll: float = 5.0,
+        only_bots: Iterable[str] | None = None,
+    ) -> None:
         """常驻运行：没有账号就等着，账号任务全退了再看有没有新账号。
 
         这样「先把服务起起来、再拿手机扫码绑定」也能生效，不用重开进程——
         扫码成功后 ``im_accounts.json`` 一落盘，下一轮轮询就会把账号接起来。
+
+        ``only_bots`` 用于限定只跑哪些账号：同一个 bot 被两个进程拉消息会
+        互相抢游标，所以在 AstrBot 还占着主号时必须把范围收窄。
         """
+        wanted = {str(bot_id) for bot_id in (only_bots or ()) if bot_id}
         while not stop.is_set():
-            accounts = [account for account in self.store.load() if not account.stale]
+            accounts = [
+                account
+                for account in self.store.load()
+                if not account.stale and (not wanted or account.bot_id in wanted)
+            ]
             if not accounts:
                 self.logger.info(
                     "还没有可运行的微信账号，%.0f 秒后重试（期间可扫码绑定）", idle_poll

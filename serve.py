@@ -49,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
             child.add_argument("--text", default="CloudSaver-Bot 测试消息")
         elif name == "import-astrbot":
             child.add_argument("--source", default="", help="AstrBot cmd_config.json path")
+        elif name == "run":
+            # 同一个 bot 只能有一个进程拉消息，否则会互相抢游标。
+            child.add_argument(
+                "--bot", action="append", default=[], metavar="BOT_ID",
+                help="只运行指定 bot_id（可重复；默认运行全部账号）",
+            )
     return parser
 
 
@@ -157,7 +163,7 @@ async def _reply_not_configured(_account, _inbound):
     return None
 
 
-async def _run_service(config: AppConfig, store: AccountStore) -> int:
+async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[str] | None = None) -> int:
     logger = logging.getLogger("csw.im")
     repo_root = Path(config.source_path).resolve().parent
     state_file = Path(config.watch.state_file)
@@ -240,7 +246,9 @@ async def _run_service(config: AppConfig, store: AccountStore) -> int:
         except (NotImplementedError, RuntimeError):
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
     logger.info("iLink 通道已启动；共享路由层已接入全部指令")
-    await service.run(stop)
+    if only_bots:
+        logger.info("只运行指定账号：%s", ", ".join(only_bots))
+    await service.run(stop, only_bots=only_bots)
     return 0
 
 
@@ -294,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
             print("测试消息发送失败，请查看日志原因")
             return 1
         if args.command == "run":
-            return asyncio.run(_run_service(config, store))
+            return asyncio.run(_run_service(config, store, args.bot))
     except (OSError, ValueError, ILinkError) as exc:
         logging.getLogger("csw.im").error("%s", exc)
         return 1
