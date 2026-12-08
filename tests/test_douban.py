@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from csw.douban import DoubanClient, clean_title, poster_candidates
+from csw.douban import DoubanClient, clean_title, poster_candidates, poster_variants
 
 
 class DoubanClientTests(unittest.TestCase):
@@ -27,7 +28,7 @@ class DoubanClientTests(unittest.TestCase):
         url = "https://example.com/a.jpg"
         self.assertEqual(poster_candidates(url), [url])
 
-    def test_download_poster_retries_and_hashes_original_url(self):
+    def test_download_poster_cache_key_has_version_prefix(self):
         import hashlib
 
         url = "https://img9.doubanio.com/view/photo/x.jpg?size=large"
@@ -39,11 +40,27 @@ class DoubanClientTests(unittest.TestCase):
                 Mock(status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}),
             ]
             path = DoubanClient().download_poster(url, cache_dir=tmp)
-            expected_name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
+            expected_name = hashlib.md5(("v2:" + url).encode("utf-8")).hexdigest()[:16] + ".jpg"
             self.assertEqual(Path(path).name, expected_name)
             self.assertEqual(Path(path).read_bytes(), payload)
             self.assertEqual(get.call_count, 2)
             self.assertIn("https://img1.doubanio.com/", get.call_args_list[0].args[0])
+
+    def test_download_poster_ignores_legacy_cache(self):
+        import hashlib
+
+        url = "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg"
+        legacy_name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
+        payload = b"\xff\xd8" + b"q" * 2048
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            (Path(tmp) / legacy_name).write_bytes(b"old")
+            get.return_value = Mock(
+                status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}
+            )
+            path = DoubanClient().download_poster(url, cache_dir=tmp)
+            self.assertEqual(get.call_count, 1)
+            self.assertIsNotNone(path)
+            self.assertNotEqual(os.path.basename(path), legacy_name)
 
     @patch("csw.douban.requests.get")
     def test_search_parses_results_and_limit(self, get):
@@ -131,6 +148,43 @@ class DoubanClientTests(unittest.TestCase):
             second = DoubanClient().download_poster("https://img.example/p.jpg", cache_dir=tmp)
             self.assertEqual(first, second)
             self.assertEqual(get.call_count, 1)
+
+
+class PosterVariantsTests(unittest.TestCase):
+    def test_variants_prefer_large_size(self):
+        url = "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg"
+        result = poster_variants(url)
+        self.assertEqual(
+            result[0],
+            "https://img1.doubanio.com/view/photo/l_ratio_poster/public/p1.jpg",
+        )
+        self.assertTrue(all("/l_ratio_poster/" in candidate for candidate in result[:3]))
+
+    def test_variants_order_is_l_then_m_then_s(self):
+        url = "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg"
+        result = poster_variants(url)
+        last_l = max(index for index, item in enumerate(result) if "/l_ratio_poster/" in item)
+        first_m = min(index for index, item in enumerate(result) if "/m_ratio_poster/" in item)
+        last_m = max(index for index, item in enumerate(result) if "/m_ratio_poster/" in item)
+        first_s = min(index for index, item in enumerate(result) if "/s_ratio_poster/" in item)
+        self.assertLess(last_l, first_m)
+        self.assertLess(last_m, first_s)
+        self.assertEqual(len(result), len(set(result)))
+
+    def test_variants_passthrough_when_no_size_token(self):
+        url = "https://img1.doubanio.com/view/photo/x.jpg"
+        self.assertEqual(poster_variants(url), poster_candidates(url))
+
+    def test_download_poster_requests_large_first(self):
+        url = "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg"
+        payload = b"\xff\xd8" + b"p" * 2048
+        with tempfile.TemporaryDirectory() as tmp, patch("csw.douban.requests.get") as get:
+            get.return_value = Mock(
+                status_code=200, content=payload, headers={"Content-Type": "image/jpeg"}
+            )
+            path = DoubanClient().download_poster(url, cache_dir=tmp)
+            self.assertIsNotNone(path)
+            self.assertIn("/l_ratio_poster/", get.call_args_list[0].args[0])
 
 
 if __name__ == "__main__":

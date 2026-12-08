@@ -25,6 +25,7 @@ _DEFAULT_POSTER_DIR = Path(tempfile.gettempdir()) / "csb_posters"
 _INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
 _TRAILING_YEAR = re.compile(r"\s*[(（]\d{4}[)）]\s*$")
 _POSTER_HOST_RE = re.compile(r"//img\d+\.doubanio\.com/")
+_SIZE_RE = re.compile(r"/(?:s|m|l)_ratio_poster/")
 
 
 def poster_candidates(url: str) -> list[str]:
@@ -36,6 +37,19 @@ def poster_candidates(url: str) -> list[str]:
         for number in (1, 2, 3)
     ]
     candidates.append(url)
+    return list(dict.fromkeys(candidates))
+
+
+def poster_variants(url: str) -> list[str]:
+    """返回豆瓣海报的高清优先候选地址，失败时逐级降级。"""
+    if not _SIZE_RE.search(url):
+        return poster_candidates(url)
+
+    candidates: list[str] = []
+    for size in ("l", "m", "s"):
+        sized_url = _SIZE_RE.sub(f"/{size}_ratio_poster/", url)
+        candidates.extend(poster_candidates(sized_url))
+    candidates.extend(poster_candidates(url))
     return list(dict.fromkeys(candidates))
 
 
@@ -96,12 +110,12 @@ class DoubanClient:
                     root.chmod(0o777)
                 except OSError:
                     pass
-            name = hashlib.md5(url.encode("utf-8")).hexdigest()[:16] + ".jpg"
+            name = hashlib.md5(("v2:" + url).encode("utf-8")).hexdigest()[:16] + ".jpg"
             target = root / name
             if target.is_file() and target.stat().st_size > 1024:
                 return str(target)
 
-            candidates = poster_candidates(url)
+            candidates = poster_variants(url)
             for candidate in candidates:
                 try:
                     response = requests.get(candidate, headers=_HEADERS, timeout=self.timeout)
@@ -113,7 +127,7 @@ class DoubanClient:
                     logger.debug("豆瓣海报候选失败：%s", candidate)
                 except requests.RequestException:
                     logger.debug("豆瓣海报候选请求失败：%s", candidate, exc_info=True)
-            logger.warning("豆瓣海报下载失败（已尝试 %d 个域名）", len(candidates))
+            logger.warning("豆瓣海报下载失败（已尝试 %d 个地址）", len(candidates))
             return None
         except (requests.RequestException, OSError, ValueError) as exc:
             logger.warning("豆瓣海报下载失败：%s", exc)
