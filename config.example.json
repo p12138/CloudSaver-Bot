@@ -10,6 +10,12 @@
     "base_url": "https://qs.example.com",
     "token": "填你自己部署的 quark-auto-save 的 API Token"
   },
+  "save": {
+    "engine": "quark",
+    "max_wait": 90,
+    "batch_size": 50,
+    "max_depth": 3
+  },
   "cloudsaver": {
     "enabled": false,
     "base_url": "",

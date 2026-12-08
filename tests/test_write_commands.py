@@ -14,6 +14,25 @@ class QasError(Exception):
     pass
 
 
+class SaveError(RuntimeError):
+    pass
+
+
+class FakeSaver:
+    calls = []
+    result = None
+    error = None
+
+    def __init__(self, cookie):
+        self.cookie = cookie
+
+    def save(self, url, parent, folder, **kwargs):
+        type(self).calls.append((url, parent, folder, kwargs))
+        if self.error:
+            raise self.error
+        return self.result
+
+
 class FakeQas:
     tasks = []
     suggestions_data = []
@@ -71,10 +90,17 @@ class WriteCommandsTests(unittest.TestCase):
         FakeQas.run_error = None
         FakeQas.run_count = 0
         FakeQas.adds = []
+        FakeSaver.calls = []
+        FakeSaver.error = None
+        FakeSaver.result = SimpleNamespace(
+            folder="/media/任务", files=["a.mp4"], added=1, skipped=2, pending=0,
+            summary=lambda: "目录 /media/任务：新增 1 个文件，跳过已存在的 2 个",
+        )
         self.manifests = []
         self.config = SimpleNamespace(
             qas=SimpleNamespace(base_url="http://qas", token="token"),
             search=SimpleNamespace(sources=["qas"], pansou_base_url="", pansou_timeout=20, pansou_refresh=False, quark_cookie=""),
+            save=SimpleNamespace(engine="qas", max_wait=30, batch_size=50, max_depth=3),
             cloudsaver=SimpleNamespace(enabled=False, base_url="", username="", password=""),
             watch=SimpleNamespace(state_file=str(Path(self.tmp.name) / "state.json"), task_enddate_days=0,
                                   items=[SimpleNamespace(keyword="剧名", save_path="/media", max_new_per_run=1)]),
@@ -84,6 +110,8 @@ class WriteCommandsTests(unittest.TestCase):
         mods = build_mods(Path(self.tmp.name), extras={
             "QasClient": FakeQas, "QasError": QasError, "StateStore": FakeStore,
             "state_lock": fake_lock,
+            "QuarkSaver": FakeSaver, "SaveError": SaveError,
+            "quark_cookie": lambda _cfg, _mods: "cookie",
             "ManifestStore": lambda _root: SimpleNamespace(save=lambda *args: self.manifests.append(args)),
             "manifest_root": Path(self.tmp.name) / "manifests",
         })
@@ -165,6 +193,41 @@ class WriteCommandsTests(unittest.TestCase):
     def test_number_out_of_range_reports_current_page(self):
         self.router.state(self.ctx)["pending"] = {"created": 9999999999, "entries": [{"title": "only", "url": "x"}], "page": 0}
         self.assertEqual(self.call("2").texts()[0], "当前页只有 1-1 号。")
+
+    def test_number_uses_quark_engine_and_clears_pending(self):
+        self.config.save.engine = "quark"
+        self.router.state(self.ctx)["pending"] = {"created": 9999999999, "entries": [
+            {"title": "当前页作品", "url": "https://pan.quark.cn/s/bbbb2222"},
+        ], "page": 0}
+        reply = self.call("1")
+        self.assertIn("已保存「当前页作品」", reply.texts()[0])
+        self.assertIn("新增 1 个文件", reply.texts()[0])
+        url, parent, folder, kwargs = FakeSaver.calls[0]
+        self.assertEqual((url, parent, folder), ("https://pan.quark.cn/s/bbbb2222", "/media", "当前页作品"))
+        self.assertEqual(kwargs["max_wait"], 30)
+        self.assertNotIn("pending", self.router.state(self.ctx))
+        self.assertEqual(len(self.manifests), 1)
+        self.assertEqual(FakeQas.adds, [])
+
+    def test_number_keeps_pending_when_quark_save_fails(self):
+        self.config.save.engine = "quark"
+        FakeSaver.error = SaveError("转存失败：分享链接已失效")
+        self.router.state(self.ctx)["pending"] = {"created": 9999999999, "entries": [
+            {"title": "当前页作品", "url": "https://pan.quark.cn/s/bbbb2222"},
+        ], "page": 0}
+        reply = self.call("1")
+        self.assertIn("保存失败：转存失败：分享链接已失效", reply.texts()[0])
+        self.assertIn("pending", self.router.state(self.ctx))
+
+    def test_quark_engine_without_cookie_reports_hint(self):
+        self.config.save.engine = "quark"
+        self.router.mods["quark_cookie"] = lambda _cfg, _mods: ""
+        self.router.state(self.ctx)["pending"] = {"created": 9999999999, "entries": [
+            {"title": "当前页作品", "url": "https://pan.quark.cn/s/bbbb2222"},
+        ], "page": 0}
+        reply = self.call("1")
+        self.assertIn("没有可用的夸克 cookie", reply.texts()[0])
+        self.assertEqual(FakeSaver.calls, [])
 
 
 if __name__ == "__main__":

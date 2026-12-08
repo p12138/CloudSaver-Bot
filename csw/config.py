@@ -32,6 +32,16 @@ class SearchConfig:
 
 
 @dataclass
+class SaveConfig:
+    """转存引擎：quark 直连夸克（默认，不依赖 qas）；qas 走旧的定时任务链路。"""
+
+    engine: str = "quark"
+    max_wait: int = 90
+    batch_size: int = 50
+    max_depth: int = 3
+
+
+@dataclass
 class CloudSaverConfig:
     enabled: bool = False
     base_url: str = ""
@@ -103,6 +113,7 @@ class ImConfig:
 class AppConfig:
     qas: QasConfig = field(default_factory=QasConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
+    save: SaveConfig = field(default_factory=SaveConfig)
     cloudsaver: CloudSaverConfig = field(default_factory=CloudSaverConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     watch: WatchConfig = field(default_factory=WatchConfig)
@@ -129,6 +140,7 @@ class AppConfig:
         manage_raw = data.get("manage") or {}
         im_raw = data.get("im") or {}
         search_raw = data.get("search") or {}
+        save_raw = data.get("save") or {}
         valid_sources = ("pansou", "cloudsaver", "qas")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
@@ -138,6 +150,9 @@ class AppConfig:
         reply_style = str(search_raw.get("reply_style") or "text").strip().lower()
         if reply_style not in ("text", "card"):
             reply_style = "text"
+        save_engine = str(save_raw.get("engine") or "quark").strip().lower()
+        if save_engine not in ("quark", "qas"):
+            save_engine = "quark"
 
         cfg = cls(
             qas=QasConfig(
@@ -151,6 +166,12 @@ class AppConfig:
                 pansou_refresh=bool(search_raw.get("pansou_refresh", False)),
                 quark_cookie=search_raw.get("quark_cookie") or "",
                 reply_style=reply_style,
+            ),
+            save=SaveConfig(
+                engine=save_engine,
+                max_wait=max(10, int(save_raw.get("max_wait") or 90)),
+                batch_size=max(1, min(100, int(save_raw.get("batch_size") or 50))),
+                max_depth=max(0, min(5, int(save_raw.get("max_depth") if save_raw.get("max_depth") is not None else 3))),
             ),
             cloudsaver=CloudSaverConfig(
                 enabled=bool(cs_raw.get("enabled")),
@@ -216,6 +237,10 @@ class AppConfig:
             self.search.pansou_base_url = v.rstrip("/")
         if v := os.environ.get("QUARK_COOKIE"):
             self.search.quark_cookie = v
+        if v := os.environ.get("SAVE_ENGINE"):
+            engine = v.strip().lower()
+            if engine in ("quark", "qas"):
+                self.save.engine = engine
         if v := os.environ.get("CLOUDSAVER_PASSWORD"):
             self.cloudsaver.password = v
         if v := os.environ.get("ASTRBOT_API_KEY"):
@@ -237,6 +262,7 @@ class AppConfig:
             "配置文件": self.source_path,
             "qas": f"{self.qas.base_url or '(未设置)'} token={mask(self.qas.token)}",
             "搜索": f"sources={self.search.sources} pansou={self.search.pansou_base_url or '(未设置)'} cookie={mask(self.search.quark_cookie, 6)}",
+            "转存": f"engine={self.save.engine} 等待上限={self.save.max_wait}s 批次={self.save.batch_size} 深度={self.save.max_depth}",
             "cloudsaver": f"enabled={self.cloudsaver.enabled} "
             f"{self.cloudsaver.base_url or '(未设置)'} "
             f"user={self.cloudsaver.username or '(未设置)'} "

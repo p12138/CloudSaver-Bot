@@ -16,6 +16,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     labels = importlib.import_module("csw.labels")
     card = importlib.import_module("csw.card")
     quark_share = importlib.import_module("csw.quark_share")
+    quark_save = importlib.import_module("csw.quark_save")
     paging = importlib.import_module("csw.paging")
     dedupe = importlib.import_module("csw.dedupe")
     netdisk = importlib.import_module("csw.netdisk")
@@ -35,6 +36,8 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
         "CloudSaverClient": cloudsaver.CloudSaverClient, "CloudSaverError": cloudsaver.CloudSaverError,
         "DoubanClient": douban.DoubanClient, "rank_items": rank.rank_items, "score_title": rank.score_title,
         "QuarkShareProbe": quark_share.QuarkShareProbe, "ShareInfo": quark_share.ShareInfo,
+        "QuarkSaver": quark_save.QuarkSaver, "SaveError": quark_save.SaveError,
+        "SaveResult": quark_save.SaveResult,
         "Card": card.Card, "render_grid": card.render_grid, "render_sheet": card.render_sheet,
         "resolve_tags": labels.resolve_tags, "card_meta": labels.card_meta, "card_note": labels.card_note,
         "format_size": labels.format_size, "episode_count": labels.episode_count,
