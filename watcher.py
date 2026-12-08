@@ -152,7 +152,7 @@ def save_one(cfg, mods, watch, item, qas=None, saver=None) -> tuple[str, str]:
                 max_depth=cfg.save.max_depth,
             )
             if result.added or result.pending:
-                return "created", f"目录 {result.folder}：{result.summary()}"
+                return "created", result.summary()
             return "skipped", "已存在，无新增"
         except Exception as exc:
             logger.exception("夸克转存失败：%s", exc)
