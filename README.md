@@ -243,6 +243,38 @@ python watcher.py --force
 
 > ⚠️ 个人微信通道（iLink）走的是微信官方开放能力，但仍有账号风控风险，建议用**小号**试。
 
+### 个人微信服务（systemd）
+
+在 NAS（Debian 12 / systemd 252）上建议直接用仓库自带的 unit 常驻，开机自启，
+进程崩了 5 秒内自动拉起：
+
+```bash
+sudo cp deploy/cloudsaver-im.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cloudsaver-im.service
+```
+
+先停掉以前用 `setsid nohup` 手工起的旧进程，避免两个进程抢同一条消息游标：
+
+```bash
+pkill -f '[s]erve.py run'
+```
+
+> ⚠️ 别写成 `pkill -f "serve.py run"`：`[s]` 这个写法是为了避免匹配到包含该
+> 字符串的自身 shell 命令行，否则会把当前 shell 一起杀掉。
+
+看状态 / 日志：
+
+```bash
+systemctl status cloudsaver-im
+journalctl -u cloudsaver-im -f
+```
+
+日志同时落在 `logs/im-service.log`（由 systemd 的 `append:` 写入）。
+
+> ⚠️ unit 里硬编码了小号 `--bot 4106a43aadbf@im.bot`，因为 `data/im_accounts.json`
+> 里还有 AstrBot 正在用的主号 `6ef9cbae6375@im.bot`，两个进程不能同时拉同一个 bot。
+> 将来主号从 AstrBot 迁出后，删掉 unit 里的 `--bot ...` 参数即可让服务跑全部账号；
+> 换绑新号时也要同步改这里。
+
 ## 部署到 NAS（推荐用一键脚本）
 
 适用飞牛 / 群晖 / Debian 系 NAS，不需要容器。

@@ -1,0 +1,18 @@
+[Unit]
+Description=CloudSaver-Bot personal WeChat (iLink) service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lw
+Group=lw
+WorkingDirectory=/home/lw/CloudSaver-Bot
+ExecStart=/home/lw/CloudSaver-Bot/.venv/bin/python -u serve.py run --config config.json --bot 4106a43aadbf@im.bot
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/lw/CloudSaver-Bot/logs/im-service.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target
