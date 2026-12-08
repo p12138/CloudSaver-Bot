@@ -188,6 +188,44 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(chunks), 1)
         self.assertTrue(all(len(chunk) <= 3800 for chunk in chunks))
 
+    async def test_run_waits_for_account_then_serves_it(self):
+        """先起服务、后扫码绑定也要能用：没账号时等，账号落盘后自动接起来。"""
+        with tempfile.TemporaryDirectory() as temp:
+            store = AccountStore(Path(temp) / "accounts.json")
+            events = []
+            stop = asyncio.Event()
+
+            class FakeClient:
+                def __init__(self, *_args, **_kwargs):
+                    pass
+
+                async def notify_start(self):
+                    events.append("start")
+
+                async def notify_stop(self):
+                    pass
+
+                async def aclose(self):
+                    pass
+
+                async def get_updates(self, *_args, **_kwargs):
+                    stop.set()
+                    return {"get_updates_buf": "1", "msgs": []}
+
+            async def on_message(_account, _inbound):
+                return []
+
+            service = ImService(store, on_message, client_factory=FakeClient)
+            task = asyncio.create_task(service.run(stop, idle_poll=0.01))
+
+            await asyncio.sleep(0.05)
+            self.assertEqual(events, [])  # 没账号时不应该起客户端
+            self.assertFalse(task.done())
+
+            store.upsert(Account("bot", "token", user_id="user"))
+            await asyncio.wait_for(task, timeout=3)
+            self.assertEqual(events, ["start"])
+
 
 class ImportAstrBotTests(unittest.TestCase):
     def test_imports_expected_fields(self):

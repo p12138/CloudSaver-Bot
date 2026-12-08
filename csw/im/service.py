@@ -93,19 +93,34 @@ class ImService:
             await asyncio.sleep(1)
         raise ILinkError("扫码绑定超时（5 分钟）")
 
-    async def run(self, stop: asyncio.Event) -> None:
-        accounts = [account for account in self.store.load() if not account.stale]
-        if not accounts:
-            self.logger.info("还没有可运行的微信账号")
-            return
-        tasks = [asyncio.create_task(self._safe_run_account(account, stop)) for account in accounts]
-        try:
-            await asyncio.gather(*tasks)
-        finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+    async def run(self, stop: asyncio.Event, idle_poll: float = 5.0) -> None:
+        """常驻运行：没有账号就等着，账号任务全退了再看有没有新账号。
+
+        这样「先把服务起起来、再拿手机扫码绑定」也能生效，不用重开进程——
+        扫码成功后 ``im_accounts.json`` 一落盘，下一轮轮询就会把账号接起来。
+        """
+        while not stop.is_set():
+            accounts = [account for account in self.store.load() if not account.stale]
+            if not accounts:
+                self.logger.info(
+                    "还没有可运行的微信账号，%.0f 秒后重试（期间可扫码绑定）", idle_poll
+                )
+                if await _sleep_or_stop(stop, idle_poll):
+                    return
+                continue
+            tasks = [asyncio.create_task(self._safe_run_account(account, stop)) for account in accounts]
+            try:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            if stop.is_set():
+                return
+            # 账号任务全部退出（令牌失效等）：稍等再重新加载账号列表
+            if await _sleep_or_stop(stop, idle_poll):
+                return
 
     async def _safe_run_account(self, account: Account, stop: asyncio.Event) -> None:
         try:

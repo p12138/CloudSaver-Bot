@@ -56,5 +56,41 @@ class ImDispatchTests(unittest.TestCase):
             self.assertEqual(captured["result"], ["saved"])
 
 
+class DriveClientTests(unittest.IsolatedAsyncioTestCase):
+    """个人微信模式不该再被 qas 绑死：cookie 走统一取值入口。"""
+
+    async def test_uses_unified_cookie_source(self):
+        built = []
+
+        class FakeDrive:
+            def __init__(self, cookie):
+                built.append(cookie)
+
+        class FakeError(RuntimeError):
+            pass
+
+        mods = {
+            "quark_cookie": lambda cfg, m: "cookie-abc",
+            "QuarkDrive": FakeDrive,
+            "DriveError": FakeError,
+        }
+        drive = await serve.make_drive_client(SimpleNamespace(), mods)
+        self.assertIsInstance(drive, FakeDrive)
+        self.assertEqual(built, ["cookie-abc"])
+
+    async def test_no_cookie_raises_friendly_error(self):
+        class FakeError(RuntimeError):
+            pass
+
+        mods = {
+            "quark_cookie": lambda cfg, m: "",
+            "QuarkDrive": object,
+            "DriveError": FakeError,
+        }
+        with self.assertRaises(FakeError) as ctx:
+            await serve.make_drive_client(SimpleNamespace(), mods)
+        self.assertIn("search.quark_cookie", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
