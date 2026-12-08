@@ -12,8 +12,11 @@ class RuntimeOverrideTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "config.json"
-        self.path.write_text(json.dumps({"search": {"sources": ["pansou"], "quark_cookie": "file-cookie"}}),
-                             encoding="utf-8")
+        self.path.write_text(json.dumps({"search": {
+            "sources": ["pansou"],
+            "quark_cookie": "file-cookie",
+            "pansou_base_url": "http://file:8888",
+        }}), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -43,6 +46,34 @@ class RuntimeOverrideTest(unittest.TestCase):
         cfg = AppConfig.load(self.path)
         cfg.apply_runtime_overrides(quark_cookie="ui-cookie")
         self.assertEqual(cfg.search.quark_cookie, "ui-cookie")
+
+
+class PansouOverrideTest(unittest.TestCase):
+    """PanSou 地址同样可以由 WebUI 覆盖，且尾部斜杠会被去掉。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "config.json"
+        self.path.write_text(json.dumps({"search": {
+            "sources": ["pansou"], "pansou_base_url": "http://file:8888"}}), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_file_value_kept_when_override_empty(self):
+        cfg = AppConfig.load(self.path)
+        cfg.apply_runtime_overrides(pansou_base_url="")
+        self.assertEqual(cfg.search.pansou_base_url, "http://file:8888")
+
+    def test_override_wins_and_trims_slash(self):
+        cfg = AppConfig.load(self.path)
+        cfg.apply_runtime_overrides(pansou_base_url="  https://so.252035.xyz/  ")
+        self.assertEqual(cfg.search.pansou_base_url, "https://so.252035.xyz")
+
+    def test_blank_override_is_ignored(self):
+        cfg = AppConfig.load(self.path)
+        cfg.apply_runtime_overrides(pansou_base_url="   ")
+        self.assertEqual(cfg.search.pansou_base_url, "http://file:8888")
 
 
 if __name__ == "__main__":

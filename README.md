@@ -139,6 +139,10 @@ AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
 
 WebUI 里那一栏**优先于** `config.json`；都为空时才回落到 qas 取 cookie（旧方案）。
 
+同一个面板里还有 **`pansou_base_url`**（搜索服务地址），规则一样：填了就以 WebUI 为准，
+留空用 `config.json` 的 `search.pansou_base_url`，再空用环境变量 `PANSOU_BASE_URL`。
+自建的填 `http://127.0.0.1:8888` 这类地址，没有自建可以填公共实例 `https://so.252035.xyz`。
+
 cookie 过期时的症状：搜索结果全部标「失效」、或转存报分享解析失败。改文件的话用脚本最省事：
 
 ```bash

@@ -65,7 +65,10 @@ class CloudSaverWatchPlugin(Star):
         if self._mods is None:
             raise RuntimeError(f"无效的仓库目录 {self.root}；请在 WebUI 填写 repo_path")
         config = self._mods["AppConfig"].load(self.root / "config.json")
-        config.apply_runtime_overrides(quark_cookie=self._plugin_value("quark_cookie"))
+        config.apply_runtime_overrides(
+            quark_cookie=self._plugin_value("quark_cookie"),
+            pansou_base_url=self._plugin_value("pansou_base_url"),
+        )
         return config
 
     def _ensure_router(self):
