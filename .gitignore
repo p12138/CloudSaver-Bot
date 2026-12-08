@@ -17,3 +17,7 @@ config.json
 
 # WorkBuddy 项目数据，不入库
 .workbuddy/
+
+# 沙箱内临时目录（TMP/TEMP 重定向到这里，避免写系统 Temp 被拒）
+.tmp/
+.agents-smoke.txt
