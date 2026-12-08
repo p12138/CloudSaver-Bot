@@ -28,6 +28,14 @@ class DriveItem:
     path: str = ""
 
 
+@dataclass(frozen=True)
+class ShareResult:
+    share_id: str
+    url: str
+    passcode: str
+    title: str
+
+
 class QuarkDrive:
     def __init__(self, cookie: str, timeout: int = 25):
         self.timeout = timeout
@@ -150,6 +158,60 @@ class QuarkDrive:
     def copy(self, fids: list[str], to_pdir_fid: str) -> str:
         return self._transfer("/file/copy", 2, fids, to_pdir_fid)
 
+    def delete(self, fids: list[str]) -> str:
+        if not fids:
+            raise DriveError("没有要删除的文件")
+        data = self._request("POST", "/file/delete", json={
+            "action_type": 1,
+            "filelist": [str(fid) for fid in fids],
+            "exclude_fids": [],
+        })
+        task_id = data.get("task_id")
+        if not task_id:
+            raise DriveError("删除已提交，但响应中缺少 task_id")
+        return str(task_id)
+
+    def delete_sync(self, fids: list[str], timeout: float = 30.0) -> None:
+        task_id = self.delete(fids)
+        if not self.wait_task(task_id, timeout):
+            raise DriveError(f"删除任务超时，task_id={task_id}")
+
+    def share(self, fids: list[str], title: str, expired_type: int = 1, passcode: str = "") -> ShareResult:
+        if not fids:
+            raise DriveError("没有要分享的文件")
+        data = self._request("POST", "/share", json={
+            "fid_list": [str(fid) for fid in fids],
+            "title": title,
+            "url_type": 1,
+            "expired_type": expired_type,
+            "passcode": passcode,
+        })
+        task_id = data.get("task_id")
+        if not task_id:
+            raise DriveError("分享已提交，但响应中缺少 task_id")
+        task_data: dict = {}
+        if not self.wait_task(task_id, 30, data_holder=task_data):
+            raise DriveError(f"分享任务超时，task_id={task_id}")
+        share_id = task_data.get("share_id")
+        if not share_id:
+            raise DriveError("分享任务已完成，但响应中缺少 share_id")
+        detail = self._request("GET", "/share/mypage/detail", params={"share_id": str(share_id)})
+        rows = detail.get("list") or []
+        if not rows:
+            raise DriveError("找不到刚创建的分享，分享可能还在审核")
+        row = rows[0]
+        if int(row.get("status") or 0) != 1:
+            raise DriveError("分享状态异常，分享可能还在审核，请稍后重试")
+        share_url = row.get("share_url")
+        if not share_url:
+            raise DriveError("分享已创建，但响应中缺少 share_url")
+        return ShareResult(
+            share_id=str(share_id),
+            url=str(share_url),
+            passcode=str(row.get("passcode") or ""),
+            title=str(row.get("title") or title),
+        )
+
     def _transfer(self, endpoint: str, action_type: int, fids: list[str], to_pdir_fid: str) -> str:
         # current_dir_fid must not be sent: Quark rejects it together with filelist.
         data = self._request("POST", endpoint, json={
@@ -163,10 +225,15 @@ class QuarkDrive:
             raise DriveError("操作已提交，但响应中缺少 task_id")
         return str(task_id)
 
-    def wait_task(self, task_id: str, timeout: float = 120.0) -> bool:
+    def wait_task(self, task_id: str, timeout: float = 120.0, data_holder: dict | None = None) -> bool:
         deadline = time.monotonic() + timeout
+        if data_holder is not None:
+            data_holder.clear()
         while True:
             data = self._request("GET", "/task", params={"task_id": str(task_id), "retry_index": 0})
+            if data_holder is not None:
+                data_holder.clear()
+                data_holder.update(data)
             status = int(data.get("status") or 0)
             if status == 2:
                 return True

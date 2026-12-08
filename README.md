@@ -363,6 +363,9 @@ bash deploy/install-plugin.sh --no-reload          # 装完不重载，自己去
 | `/归位` → `/确认归位` | 把根目录散落的视频连同 `.nfo`、海报归入同名目录 |
 | `/清理` → `/确认清理` | 扫描并删除 `.nfo`/`.url`/`.log` 等垃圾文件 |
 
+底层 `QuarkDrive` 另提供 `delete()` / `delete_sync()`（删除到回收站，异步任务可等待）
+和 `share()`（创建永久分享并返回 `ShareResult`，含分享链接、提取码、标题、share_id）。
+
 安全边界：所有写操作只允许在 `manage.roots` 白名单内；不能把目录移进自己的子目录；
 `清空/删除/格式化 整个网盘` 这类指令直接拒绝。
 
