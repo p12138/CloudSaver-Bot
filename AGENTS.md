@@ -105,19 +105,30 @@ tests/               单测，python -m unittest discover -s tests
 python -m unittest discover -s tests
 ```
 
-正常情况下 **259 项全绿**，耗时约 2–3 秒。
+正常环境（人手动跑）**259 项全绿**，约 2–3 秒。
 
-**如果报 `PermissionError: [WinError 5] ... \Temp\...`**：这是 Windows 沙箱对系统临时目录的权限限制，**不是你改的代码坏了**。`csw/_wincompat.py` 已经兜住 chmod 和删除两处；若仍有零星报错，按下述方式换临时目录再跑一次，**不要**因此改业务代码、不要反复重试、不要动 `tempfile` 的全局设置：
+### 沙箱里的 PermissionError 不是你的锅
 
-```powershell
-New-Item -ItemType Directory -Force -Path '.\.tmp' | Out-Null
-$env:TMP = (Resolve-Path '.\.tmp').Path; $env:TEMP = $env:TMP
-python -m unittest discover -s tests
+Codex 的 Windows 沙箱会拒绝部分文件写入，跑测试时会冒出成片的：
+
+```
+PermissionError: [Errno 13] Permission denied: '...\17044c6056d8752c.png'
+PermissionError: [WinError 5] 拒绝访问。: '...\Temp\tmpab12cd'
 ```
 
-（这条路径磁盘 IO 慢 10 倍左右，只在上面那种报错出现时才用；`.tmp/` 已在 `.gitignore` 里。）
+处理原则：
 
-验收：
-- 单测全绿，条数不得减少（259）。
+- 带 `PermissionError` 的用例**直接忽略**：不要改业务代码、不要重试、
+  不要去动 `tempfile` / `TMP` / `TEMP` 设置。`csw/_wincompat.py` 已经
+  把 chmod 和临时目录删除的报错降级为静默，剩下的写入拒绝是环境本身的
+  限制，代码层面解决不了。
+- 真正要看的是 **`AssertionError` / `FAIL:` 且与文件读写无关**的那些
+  —— 那才是你的改动引入的逻辑问题。
+- 拿不准时不要猜：把「改了哪些文件 + 测试输出最后 20 行」写进回复，
+  由人复核。
+
+### 验收
+
+- 与逻辑相关的断言必须通过；`PermissionError` 引发的错误不计。
 - `git status --porcelain` 里只应出现你本来要改的文件。
 - 在最终回复里写清楚：改了哪些文件、为什么、测试结果、还有什么没做。
