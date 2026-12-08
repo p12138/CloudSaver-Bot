@@ -22,8 +22,9 @@ class AsciiQrTest(unittest.TestCase):
         self.assertIsNotNone(art)
         rows = art.split("\n")
         self.assertGreater(len(rows), 10)
-        widths = {len(row.rstrip()) for row in rows}
-        self.assertEqual(len(widths), 1, f"每行宽度应一致，实际 {sorted(widths)}")
+        widths = {len(row) for row in rows}
+        self.assertEqual(len(widths), 1, f"每行宽度应一致（含静区），实际 {sorted(widths)}")
+        self.assertIn("██", art)
 
     def test_blank_text_returns_none(self):
         self.assertIsNone(qr.ascii_qr("   "))
@@ -38,7 +39,7 @@ class SavePngTest(unittest.TestCase):
             result = qr.save_png("https://example.com/x", target)
             self.assertEqual(result, target)
             self.assertTrue(target.is_file())
-            self.assertGreater(target.stat().st_size, 500)
+            self.assertTrue(target.read_bytes().startswith(b"\x89PNG"))
 
     def test_blank_text_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:

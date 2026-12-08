@@ -28,13 +28,11 @@ def _matrix(text: str, border: int) -> list[list[bool]] | None:
 
 
 def ascii_qr(text: str, *, border: int = 2) -> str | None:
-    """终端里可扫的二维码：每个模块两字符宽，行尾不留空格。"""
+    """终端里可扫的二维码：每个模块两字符宽；左右静区一起保留（少了会影响识别）。"""
     matrix = _matrix(text, border)
     if not matrix:
         return None
-    return "\n".join(
-        "".join("██" if cell else "  " for cell in row).rstrip() for row in matrix
-    )
+    return "\n".join("".join("██" if cell else "  " for cell in row) for row in matrix)
 
 
 def save_png(text: str, path: Path, *, box_size: int = 8, border: int = 2) -> Path | None:
