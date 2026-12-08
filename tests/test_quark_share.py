@@ -73,6 +73,15 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(len(infos), 1)
         self.assertIsNone(infos[0].alive)
 
+    @patch("csw.quark_share.requests.get")
+    @patch("csw.quark_share.requests.post")
+    def test_empty_share_is_marked_dead(self, post, get):
+        post.return_value = _json({"code": 0, "data": {"stoken": "st"}})
+        get.return_value = _json({"data": {"list": []}, "metadata": {"_total": 0}})
+        info = self.probe.probe("https://pan.quark.cn/s/empty123")
+        self.assertFalse(info.alive)
+        self.assertEqual(info.note, "分享里没有文件")
+
 
 class HintTextTest(unittest.TestCase):
     def test_join_names(self):

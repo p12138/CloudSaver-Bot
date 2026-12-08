@@ -157,6 +157,10 @@ class QuarkShareProbe:
             total = int((listing.get("metadata") or {}).get("_total") or 0)
             if len(files) < total:
                 info.truncated = True
+        if info.alive is True and info.files == 0 and not info.truncated:
+            # 链接还能打开，但里面什么都没有：分享方清空了，转存不了
+            info.alive = False
+            info.note = "分享里没有文件"
         return info
 
     def _list_dir(self, pwd_id: str, stoken: str, fid: str, deadline: float | None = None) -> dict:
