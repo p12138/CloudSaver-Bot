@@ -43,7 +43,9 @@ CloudSaver 能搜到资源，但没有定时/订阅能力。
 
 | 组件 | 作用 | 是否必需 |
 |---|---|---|
-| [quark-auto-save](https://github.com/Cp0204/quark-auto-save)（qas） | 搜索资源 + 建追更任务 + 真实转存到夸克 | **必需**，自己部署一份，配自己的夸克 cookie |
+| [PanSou](https://github.com/fish2018/pansou) | 搜索网盘资源，仓库内置客户端（`search.sources=["pansou"]`） | **必需**（或可连公共实例 `https://so.252035.xyz`） |
+| 夸克 cookie | 只能自己提供：搜索时探测分享是否失效、转存、追更都靠它 | **必需**，填进 `search.quark_cookie`，见下文 |
+| [quark-auto-save](https://github.com/Cp0204/quark-auto-save)（qas） | 旧方案：搜索 + 建转存任务 + 真实转存 | 可选，只有 `save.engine="qas"` 或 `search.sources` 含 `qas` 时才需要 |
 | AstrBot | 通知通道（`POST /api/v1/im/messages`），也是微信指令的宿主 | **必需**（不用通知可关掉 `notify.enabled`，只留日志） |
 | CloudSaver | 备选搜索源 | 可选，默认关闭，需某个监听项写 `"source": "cloudsaver"` |
 
@@ -121,8 +123,24 @@ AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
 | 变量 | 覆盖项 |
 | --- | --- |
 | `QAS_BASE_URL` / `QAS_TOKEN` | `qas.base_url` / `qas.token` |
+| `QUARK_COOKIE` | `search.quark_cookie`（夸克 cookie，也可以直接写进配置文件） |
 | `CLOUDSAVER_PASSWORD` | `cloudsaver.password` |
 | `ASTRBOT_API_KEY` / `ASTRBOT_UMO` | `notify.api_key` / `notify.umo` |
+
+### 更新夸克 cookie
+
+搜索探测、转存、追更都直接用 `search.quark_cookie`，不再回落到 qas。cookie 会过期，
+症状是搜索结果全部标「失效」、或者转存报分享解析失败，此时跑一次：
+
+```bash
+python deploy/update-cookie.py                 # 从现有 qas 配置里抄一份（最省事）
+python deploy/update-cookie.py --string "..."  # 或直接粘浏览器里复制的 cookie
+python deploy/update-cookie.py --check         # 只看当前有没有、指纹对不对
+python deploy/update-cookie.py --verify        # 用夸克接口验证这份 cookie 还能用
+```
+
+脚本只打印长度和 sha256 指纹；写文件是**原地覆写同一个 inode**，所以 `docker-astrbot`
+的读权限（ACL）不会被弄丢——用临时文件 rename 会丢，别改那样。
 
 ## 基线机制（重要）
 
