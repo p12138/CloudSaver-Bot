@@ -309,6 +309,7 @@ class DeleteConfirmationTest(unittest.TestCase):
         config.llm.api_key = "k"
         config.llm.model = "m"
         config.manage.roots = ["/allowed"]
+        captured["config"] = config
 
         def create_client(cfg):
             client = _create_llm_client(cfg)
@@ -316,6 +317,7 @@ class DeleteConfirmationTest(unittest.TestCase):
             return client
 
         self._start_service(self._mods(self._drive([])), config, LocalService, create_client)
+        self.assertIn("/allowed", captured["client"].system_prompt)
         tools = captured["client"].tools
         expected = {
             "search_resource": {"keyword"},

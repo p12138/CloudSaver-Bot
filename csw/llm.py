@@ -130,6 +130,7 @@ class LLMClient:
         self.client_factory = client_factory
         self.sessions = sessions or ChatSessionStore()
         self.tools: dict[str, ToolSpec] = {}
+        self.system_prompt = SYSTEM_PROMPT
 
     @property
     def configured(self) -> bool:
@@ -227,7 +228,7 @@ class LLMClient:
     def reply(self, text: str, origin: str = "") -> str:
         if not self.configured:
             raise LLMError("LLM 未配置")
-        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages: list[dict[str, Any]] = [{"role": "system", "content": self.system_prompt}]
         if origin:
             messages.extend(self.sessions.history(origin))
         messages.append({"role": "user", "content": text})

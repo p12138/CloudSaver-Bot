@@ -172,6 +172,16 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
     if client is None:
         return None
 
+    # 把网盘白名单根目录写进 system prompt，模型才知道从哪开始浏览/删除，
+    # 否则它会从 "/" 列目录被拒，只能反复来问用户要准确路径。
+    roots = [str(root) for root in (getattr(getattr(llm_config, "manage", None), "roots", None) or []) if root]
+    if roots and hasattr(client, "system_prompt"):
+        client.system_prompt = (
+            f"{client.system_prompt}\n\n用户网盘允许操作的根目录（浏览/删除/分享只能在这些目录内）：\n"
+            + "\n".join(f"- {root}" for root in roots)
+            + "\n用户说片名要删除时，先用 list_drive 从这些根目录开始逐层查找准确路径。"
+        )
+
     if getattr(client, "tools", None) is None:
         client.tools = {}
     if not hasattr(client, "register_tool"):
@@ -291,7 +301,8 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
         try:
             cfg = await config_provider()
             if not mods["allowed_drive_path"](path, cfg.manage.roots):
-                return "只能浏览配置允许的网盘目录。"
+                roots = "、".join(str(root) for root in cfg.manage.roots) or "（未配置）"
+                return f"只能浏览配置允许的网盘目录。允许的根目录：{roots}。请从这些目录开始浏览。"
             drive = await drive_client()
             _fid, items = await asyncio.to_thread(mods["list_drive_dir"], drive, path)
             lines = [f"{path}（{len(items)} 项）："]
