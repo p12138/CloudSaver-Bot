@@ -1,0 +1,179 @@
+const token = new URLSearchParams(location.search).get("token") || "";
+const $ = (id) => document.getElementById(id);
+let currentResults = [];
+
+async function api(path, options = {}) {
+  options.headers = { ...(options.headers || {}), "Authorization": "Bearer " + token };
+  if (options.body && typeof options.body !== "string") {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(options.body);
+  }
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  if (!response.ok) throw new Error((data && data.detail) || text || response.status);
+  return data;
+}
+
+function out(id, text) { $(id).textContent = typeof text === "string" ? text : JSON.stringify(text, null, 2); }
+function showError(id, error) { out(id, "错误：" + error.message); }
+
+document.querySelectorAll("nav button").forEach((button) => {
+  button.onclick = () => {
+    document.querySelectorAll("nav button").forEach((item) => item.classList.remove("active"));
+    document.querySelectorAll("section").forEach((item) => item.classList.remove("active"));
+    button.classList.add("active");
+    $("tab-" + button.dataset.tab).classList.add("active");
+  };
+});
+
+async function loadLlm() {
+  try {
+    const data = await api("/api/llm");
+    $("llm-preset").innerHTML = data.presets.map((item) => `<option value="${item.base_url}|${item.model}">${item.name}</option>`).join("");
+    $("llm-enabled").checked = data.enabled;
+    $("llm-base").value = data.base_url;
+    $("llm-key").value = "";
+    $("llm-key").placeholder = data.api_key || "未设置";
+    $("llm-model").value = data.model;
+    $("llm-rounds").value = data.max_tool_rounds;
+    out("llm-out", "API Key：" + (data.api_key || "未设置"));
+  } catch (error) { showError("llm-out", error); }
+}
+$("llm-preset").onchange = () => {
+  const [base, model] = $("llm-preset").value.split("|");
+  $("llm-base").value = base;
+  $("llm-model").value = model;
+};
+$("llm-save").onclick = async () => {
+  try {
+    const data = await api("/api/llm", { method: "POST", body: {
+      enabled: $("llm-enabled").checked, base_url: $("llm-base").value, api_key: $("llm-key").value,
+      model: $("llm-model").value, max_tool_rounds: Number($("llm-rounds").value),
+    }});
+    out("llm-out", data);
+  } catch (error) { showError("llm-out", error); }
+};
+$("llm-test").onclick = async () => {
+  try { out("llm-out", await api("/api/llm/test", { method: "POST" })); }
+  catch (error) { showError("llm-out", error); }
+};
+
+async function loadAccounts() {
+  try {
+    const accounts = await api("/api/accounts");
+    $("accounts").innerHTML = accounts.map((a) => `<div class="item"><b>${a.bot_id}</b><br><small>备注：${a.note || "无"} · user：${a.user_id} · ${a.stale ? "需重绑" : "正常"}</small><br><button onclick="unbind('${a.bot_id}')">解绑</button></div>`).join("") || "暂无绑定账号";
+  } catch (error) { showError("account-out", error); }
+}
+window.unbind = async (botId) => {
+  try { out("account-out", await api("/api/unbind", { method: "POST", body: { bot_id: botId } })); await loadAccounts(); }
+  catch (error) { showError("account-out", error); }
+};
+$("unbind-all").onclick = async () => {
+  if (!confirm("确定解绑全部账号？")) return;
+  try { out("account-out", await api("/api/unbind", { method: "POST", body: { all: true } })); await loadAccounts(); }
+  catch (error) { showError("account-out", error); }
+};
+$("bind-start").onclick = async () => {
+  try {
+    const data = await api("/api/bind/start", { method: "POST" });
+    $("bind-qr").innerHTML = `<img class="qr" src="${data.qr_png}?t=${Date.now()}"><p class="muted">5 分钟内有效：${data.qrcode_url}</p>`;
+    out("account-out", data);
+  } catch (error) { showError("account-out", error); }
+};
+$("bind-status").onclick = async () => {
+  try { out("account-out", await api("/api/bind/status")); }
+  catch (error) { showError("account-out", error); }
+};
+$("verify-send").onclick = async () => {
+  try { out("account-out", await api("/api/bind/verifycode", { method: "POST", body: { code: $("verify-code").value } })); }
+  catch (error) { showError("account-out", error); }
+};
+$("bind-cancel").onclick = async () => {
+  try { out("account-out", await api("/api/bind/cancel", { method: "POST" })); $("bind-qr").innerHTML = ""; }
+  catch (error) { showError("account-out", error); }
+};
+
+$("search-go").onclick = async () => {
+  try {
+    const data = await api("/api/search", { method: "POST", body: { keyword: $("search-keyword").value } });
+    currentResults = data.results;
+    $("search-result").innerHTML = (data.poster_url ? `<img class="poster" src="${data.poster_url}">` : "") +
+      `<p>${data.info || ""} · 共 ${data.total_found} 条，有效 ${data.total_alive} 条</p>` +
+      data.results.map((item, index) => `<div class="item"><b>${index + 1}. ${item.title}</b><br><small>${item.tags.join("/")} · ${item.size} · ${item.meta}</small><br><button onclick="saveResult(${index + 1})">保存</button> <a href="${item.url}" target="_blank">打开链接</a></div>`).join("");
+    out("search-out", data);
+  } catch (error) { showError("search-out", error); }
+};
+window.saveResult = async (index) => {
+  try { out("search-out", await api("/api/save", { method: "POST", body: { keyword: $("search-keyword").value, index } })); }
+  catch (error) { showError("search-out", error); }
+};
+
+async function loadWatch() {
+  try {
+    const data = await api("/api/watch");
+    $("watch-list").innerHTML = data.items.map((item) => {
+      const stats = data.stats[item.keyword] || {};
+      return `<div class="item"><b>${item.keyword}</b> ${item.enabled ? "启用" : "停用"}<br><small>${item.save_path || "/"} · ${item.source} · 每轮 ${item.max_new_per_run}<br>基线 ${stats.baseline || 0} · 已建 ${stats.created || 0} · 待建 ${stats.pending || 0} · 失败 ${stats.failed || 0} · 上次 ${stats.last_run || "-"}</small><br><button onclick="deleteWatch('${encodeURIComponent(item.keyword)}')">删除</button></div>`;
+    }).join("") || "暂无追更关键词";
+    out("watch-out", data);
+  } catch (error) { showError("watch-out", error); }
+}
+window.deleteWatch = async (keyword) => {
+  if (!confirm("确定删除这个追更关键词？")) return;
+  try { out("watch-out", await api("/api/watch/" + keyword, { method: "DELETE" })); await loadWatch(); }
+  catch (error) { showError("watch-out", error); }
+};
+$("watch-add").onclick = async () => {
+  try {
+    out("watch-out", await api("/api/watch", { method: "POST", body: {
+      keyword: $("watch-keyword").value, save_path: $("watch-path").value,
+      source: $("watch-source").value, max_new_per_run: Number($("watch-max").value),
+      enabled: $("watch-enabled").checked,
+    }}));
+    await loadWatch();
+  } catch (error) { showError("watch-out", error); }
+};
+
+$("drive-list").onclick = async () => {
+  try {
+    const data = await api("/api/drive?path=" + encodeURIComponent($("drive-path").value));
+    $("drive-items").innerHTML = data.items.map((item) => `<div class="item"><a href="javascript:void(0)" onclick="enterDir('${encodeURIComponent(item.path)}')">${item.type === "dir" ? "📁" : "📄"} ${item.name}</a> <small>${item.size}</small></div>`).join("") || "空目录";
+    out("drive-out", data);
+  } catch (error) { showError("drive-out", error); }
+};
+window.enterDir = (path) => {
+  $("drive-path").value = decodeURIComponent(path);
+  $("drive-target-path").value = $("drive-path").value;
+  $("drive-list").click();
+};
+$("drive-delete").onclick = async () => {
+  try { out("drive-out", await api("/api/drive/delete", { method: "POST", body: { path: $("drive-target-path").value } })); }
+  catch (error) { showError("drive-out", error); }
+};
+$("delete-confirm").onclick = async () => {
+  if (!confirm("确定删除？文件将进入夸克回收站。")) return;
+  try { out("drive-out", await api("/api/drive/delete/confirm", { method: "POST" })); await $("drive-list").click(); }
+  catch (error) { showError("drive-out", error); }
+};
+$("delete-cancel").onclick = async () => {
+  try { out("drive-out", await api("/api/drive/delete/cancel", { method: "POST" })); }
+  catch (error) { showError("drive-out", error); }
+};
+$("drive-share").onclick = async () => {
+  try { out("drive-out", await api("/api/drive/share", { method: "POST", body: { path: $("drive-target-path").value } })); }
+  catch (error) { showError("drive-out", error); }
+};
+$("drive-move").onclick = async () => {
+  try { out("drive-out", await api("/api/drive/move", { method: "POST", body: { path: $("drive-target-path").value, target: $("drive-move-target").value } })); }
+  catch (error) { showError("drive-out", error); }
+};
+$("drive-rename").onclick = async () => {
+  try { out("drive-out", await api("/api/drive/rename", { method: "POST", body: { path: $("drive-target-path").value, new_name: $("drive-new-name").value } })); }
+  catch (error) { showError("drive-out", error); }
+};
+
+loadLlm();
+loadAccounts();
+loadWatch();

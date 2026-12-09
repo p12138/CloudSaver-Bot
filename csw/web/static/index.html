@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudSaver-Bot 控制台</title>
+  <style>
+    :root { color-scheme: light dark; --card: #ffffff14; --line: #8884; --accent: #4f8cff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0e1420; color: #e8edf5; }
+    header { padding: 18px 16px 10px; font-size: 20px; font-weight: 700; }
+    main { max-width: 780px; margin: 0 auto; padding: 0 12px 40px; }
+    nav { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 12px; }
+    button, input, select { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
+    button { cursor: pointer; background: #ffffff18; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+    button.danger { background: #d64545; border-color: #d64545; color: white; }
+    nav button.active { border-color: var(--accent); color: var(--accent); }
+    section { display: none; background: #ffffff0a; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    section.active { display: block; }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    label { display: block; margin: 8px 0 4px; color: #aebbd0; font-size: 13px; }
+    input, select { width: 100%; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+    .row > * { flex: 1 1 160px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    pre { white-space: pre-wrap; word-break: break-all; background: #0006; border-radius: 8px; padding: 10px; min-height: 30px; }
+    .item { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; }
+    .item small { color: #9fb0c8; word-break: break-all; }
+    img.poster { width: 96px; border-radius: 8px; }
+    .qr { width: 180px; height: 180px; image-rendering: pixelated; }
+    .muted { color: #9fb0c8; font-size: 13px; }
+  </style>
+</head>
+<body>
+<header>CloudSaver-Bot 控制台</header>
+<main>
+  <nav>
+    <button data-tab="llm" class="active">模型配置</button>
+    <button data-tab="account">微信绑定</button>
+    <button data-tab="search">搜索转存</button>
+    <button data-tab="watch">追更</button>
+    <button data-tab="drive">网盘管理</button>
+  </nav>
+
+  <section id="tab-llm" class="active">
+    <h2>模型配置</h2>
+    <label>厂商预设</label>
+    <select id="llm-preset"></select>
+    <label>启用模型</label><input id="llm-enabled" type="checkbox">
+    <label>Base URL（不带 /v1 自动补）</label><input id="llm-base">
+    <label>API Key</label><input id="llm-key" type="password" autocomplete="off">
+    <label>模型名</label><input id="llm-model">
+    <label>最大工具轮次</label><input id="llm-rounds" type="number" min="1" value="4">
+    <div class="actions"><button class="primary" id="llm-save">保存配置</button><button id="llm-test">测试连接</button></div>
+    <pre id="llm-out"></pre>
+  </section>
+
+  <section id="tab-account">
+    <h2>微信绑定 / 解绑</h2>
+    <div class="actions"><button class="primary" id="bind-start">开始绑定</button><button id="bind-status">刷新状态</button></div>
+    <div id="bind-qr"></div>
+    <label>配对码（状态为 need_verifycode 时填写）</label>
+    <div class="row"><input id="verify-code" placeholder="手机显示的配对码"><button id="verify-send">提交</button></div>
+    <div class="actions"><button id="bind-cancel">取消绑定</button></div>
+    <h2>已绑定账号</h2><div id="accounts"></div>
+    <div class="actions"><button class="danger" id="unbind-all">解绑全部</button></div>
+    <pre id="account-out"></pre>
+  </section>
+
+  <section id="tab-search">
+    <h2>搜索与转存</h2>
+    <div class="row"><input id="search-keyword" placeholder="输入片名"><button class="primary" id="search-go">搜索</button></div>
+    <div id="search-result"></div>
+    <pre id="search-out"></pre>
+  </section>
+
+  <section id="tab-watch">
+    <h2>追更配置</h2>
+    <div class="row"><input id="watch-keyword" placeholder="关键词"><input id="watch-path" placeholder="保存路径（可空）"><input id="watch-max" type="number" value="3" min="0"></div>
+    <div class="row"><select id="watch-source"><option>auto</option><option>pansou</option><option>cloudsaver</option><option>qas</option></select><label><input id="watch-enabled" type="checkbox" checked style="width:auto"> 启用</label><button class="primary" id="watch-add">新增</button></div>
+    <div id="watch-list"></div><pre id="watch-out"></pre>
+  </section>
+
+  <section id="tab-drive">
+    <h2>网盘管理</h2>
+    <div class="row"><input id="drive-path" placeholder="目录路径，留空查看允许的根目录"><button class="primary" id="drive-list">列目录</button></div>
+    <div id="drive-items"></div>
+    <label>操作路径</label><input id="drive-target-path">
+    <div class="actions"><button id="drive-share">分享</button><button id="drive-delete" class="danger">请求删除</button></div>
+    <div class="actions"><button id="delete-confirm" class="danger">确认删除</button><button id="delete-cancel">取消删除</button></div>
+    <div class="row"><input id="drive-move-target" placeholder="移动目标目录"><button id="drive-move">移动</button></div>
+    <div class="row"><input id="drive-new-name" placeholder="新名称"><button id="drive-rename">重命名</button></div>
+    <pre id="drive-out"></pre>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

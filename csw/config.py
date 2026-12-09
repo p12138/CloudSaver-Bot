@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
+import tempfile
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from csw.clean import norm_path
 
@@ -275,6 +276,45 @@ class AppConfig:
             self.llm.api_key = v
         if v := os.environ.get("LLM_MODEL"):
             self.llm.model = v
+
+    @property
+    def path(self) -> Path:
+        return Path(self.source_path or "config.json")
+
+    def atomic_save(self) -> None:
+        """Write the full config atomically with NAS-friendly permissions."""
+        target = self.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".config-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(self.to_dict(), stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.chmod(tmp, 0o664)
+            except OSError:
+                pass
+            os.replace(tmp, target)
+        except Exception:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+    def to_dict(self) -> dict:
+        return {
+            "qas": asdict(self.qas),
+            "search": asdict(self.search),
+            "save": asdict(self.save),
+            "cloudsaver": asdict(self.cloudsaver),
+            "notify": asdict(self.notify),
+            "watch": {**asdict(self.watch), "items": [asdict(item) for item in self.watch.items]},
+            "filter": asdict(self.filter),
+            "manage": asdict(self.manage),
+            "im": asdict(self.im),
+            "llm": asdict(self.llm),
+        }
 
     def apply_runtime_overrides(self, quark_cookie: str = "", pansou_base_url: str = "") -> None:
         """宿主 UI 里填的值（AstrBot 插件配置）覆盖配置文件；留空则沿用文件里的值。"""

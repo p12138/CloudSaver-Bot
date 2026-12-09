@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import signal
 import time
 from pathlib import Path
@@ -38,6 +39,7 @@ def _parser() -> argparse.ArgumentParser:
         ("unbind", "Remove a bound account"),
         ("test", "Send a test message"),
         ("run", "Run the resident IM service"),
+        ("web", "Run the Web UI and resident IM service in one process"),
         ("import-astrbot", "Import accounts from AstrBot config"),
     )
     for name, help_text in commands:
@@ -54,11 +56,15 @@ def _parser() -> argparse.ArgumentParser:
         elif name == "import-astrbot":
             child.add_argument("--source", default="", help="AstrBot cmd_config.json path")
         elif name == "run":
-            # 同一个 bot 只能有一个进程拉消息，否则会互相抢游标。
             child.add_argument(
                 "--bot", action="append", default=[], metavar="BOT_ID",
                 help="只运行指定 bot_id（可重复；默认运行全部账号）",
             )
+        elif name == "web":
+            child.add_argument("--host", default="127.0.0.1")
+            child.add_argument("--port", type=int, default=8765)
+            child.add_argument("--token", default="", help="Web access token; defaults to WEB_TOKEN")
+
     return parser
 
 
@@ -430,7 +436,8 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
     return client
 
 
-async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[str] | None = None) -> int:
+def build_runtime(config: AppConfig, store: AccountStore):
+    """Assemble config/store/mods/router/LLM/on_message shared by run and web."""
     logger = logging.getLogger("csw.im")
     repo_root = Path(config.source_path).resolve().parent
     state_file = Path(config.watch.state_file)
@@ -562,6 +569,28 @@ async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[s
         await service.send_push(bot_id, ctx.user_id, text)
 
     mods["push_text"] = push_text
+    return SimpleNamespace(
+        config=config, store=store, logger=logger, repo_root=repo_root,
+        mods=mods, router=router, service=service, on_message=on_message,
+        make_drive_client=lambda: make_drive_client(config, mods),
+    )
+
+
+async def _run_web(config: AppConfig, store: AccountStore, *, host: str, port: int, token: str) -> int:
+    token = (token or os.environ.get("WEB_TOKEN") or "").strip()
+    if not token:
+        raise ValueError("Web UI 需要访问令牌：使用 --token 或 WEB_TOKEN 环境变量")
+    try:
+        from csw.web.app import create_app
+        import uvicorn
+    except ImportError as exc:
+        raise RuntimeError("Web UI 需要可选依赖：pip install 'fastapi>=0.110' 'uvicorn>=0.27'") from exc
+
+    runtime = build_runtime(config, store)
+    app = create_app(runtime, token)
+    uv_config = uvicorn.Config(app, host=host, port=port, log_level="info", lifespan="off")
+    server = uvicorn.Server(uv_config)
+    server.install_signal_handlers = lambda: None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -569,10 +598,29 @@ async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[s
             loop.add_signal_handler(sig, stop.set)
         except (NotImplementedError, RuntimeError):
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
-    logger.info("iLink 通道已启动；共享路由层已接入全部指令")
+    runtime.logger.info("Web UI 已启动：http://%s:%s", host, port)
+
+    async def run_im():
+        await runtime.service.run(stop)
+        server.should_exit = True
+
+    await asyncio.gather(server.serve(), run_im())
+    return 0
+
+
+async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[str] | None = None) -> int:
+    runtime = build_runtime(config, store)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
+    runtime.logger.info("iLink 通道已启动；共享路由层已接入全部指令")
     if only_bots:
-        logger.info("只运行指定账号：%s", ", ".join(only_bots))
-    await service.run(stop, only_bots=only_bots)
+        runtime.logger.info("只运行指定账号：%s", ", ".join(only_bots))
+    await runtime.service.run(stop, only_bots=only_bots)
     return 0
 
 
@@ -627,6 +675,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if args.command == "run":
             return asyncio.run(_run_service(config, store, args.bot))
+        if args.command == "web":
+            return asyncio.run(_run_web(config, store, host=args.host, port=args.port, token=args.token))
     except (OSError, ValueError, ILinkError) as exc:
         logging.getLogger("csw.im").error("%s", exc)
         return 1

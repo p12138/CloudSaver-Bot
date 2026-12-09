@@ -35,6 +35,20 @@ def ascii_qr(text: str, *, border: int = 2) -> str | None:
     return "\n".join("".join("██" if cell else "  " for cell in row) for row in matrix)
 
 
+def qr_png_bytes(text: str, *, box_size: int = 8, border: int = 2) -> bytes | None:
+    """Render a QR PNG in memory; return None when qrcode/Pillow is unavailable."""
+    if qrcode is None or not (text or "").strip():
+        return None
+    try:
+        import io
+        image = qrcode.make((text or "").strip(), box_size=box_size, border=2 if border is None else border)
+        stream = io.BytesIO()
+        image.save(stream, format="PNG")
+        return stream.getvalue()
+    except (ImportError, OSError):
+        return None
+
+
 def save_png(text: str, path: Path, *, box_size: int = 8, border: int = 2) -> Path | None:
     """存成 PNG；缺 Pillow 或写盘失败时返回 None，交给调用方降级。"""
     if qrcode is None or not (text or "").strip():

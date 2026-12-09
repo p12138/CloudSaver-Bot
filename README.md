@@ -52,6 +52,32 @@ CloudSaver 能搜到资源，但没有定时/订阅能力。
 `config.example.json` 里的 `example.com` 全是占位符，装完必须换成你自己的地址，
 否则连不上；`install.sh` 检测到占位符未改会直接拒绝安装定时任务。
 
+## Web UI（可选）
+安装可选依赖后，可以在同一个进程里同时跑 FastAPI 管理页面和现有微信 IM 服务：
+
+```bash
+python -m pip install "fastapi>=0.110" "uvicorn>=0.27"
+python serve.py web --config config.json --host 127.0.0.1 --port 8765 --token 你的访问令牌
+```
+
+也可以设置环境变量 `WEB_TOKEN`，此时命令行可省略 `--token`。未设置令牌时 `web` 命令拒绝启动。
+浏览器打开 `http://127.0.0.1:8765/?token=你的访问令牌`；所有 API 都要求
+`Authorization: Bearer <token>` 或 `?token=`，静态页面同样受保护（健康检查除外）。
+FastAPI/uvicorn 是**可选依赖**：安装前 `serve.py` 的 `bind/list/run` 等命令不受影响；
+Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他功能。
+
+页面分五个标签：
+- 模型配置：选择主流厂商预设，填写 API Key，支持 OpenAI 兼容端点、保存和测试连接；Key 只显示前后各 4 位。
+- 微信绑定：后台扫码、二维码展示、配对码提交、状态查询、账号列表与解绑；二维码 5 分钟有效，同时只允许一个绑定任务。
+- 搜索转存：按片名搜索豆瓣信息和夸克资源，展示标题、年份、评分、海报和链接，可按序号转存。
+- 追更：增删改关键词、保存路径、来源与每轮上限，并展示 StateStore 快照统计。
+- 网盘管理：白名单目录浏览、分享、移动、重命名和删除。
+
+**删除安全设计**：`/api/drive/delete` 只按 token/session 把待删项写入内存 pending 状态（10 分钟过期），
+绝不直接调用删除；前端必须再次确认，`/api/drive/delete/confirm` 才会执行 `delete_sync` 把文件移入夸克回收站，
+`/api/drive/delete/cancel` 只清除 pending。所有路径都先经过 `config.manage.roots` 白名单校验，
+白名单根目录本身禁止删除。
+
 ## 快速开始
 
 ```bash

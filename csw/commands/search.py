@@ -54,12 +54,10 @@ def register_search(router) -> None:
     router.register("search", cmd("搜索"), search_command)
 
 
-async def _do_search(rt, keyword: str, ctx) -> Reply:
-    mods = rt.mods
-    config = rt.config_provider()
+async def search_items(mods, config, keyword: str) -> dict:
+    """Shared search pipeline: movie metadata plus ranked, probed share results."""
     douban = mods["DoubanClient"]()
     dlist = await asyncio.to_thread(douban.search, keyword, limit=3)
-    # 豆瓣 suggest 按热度排序，首条未必是用户要的那一部（如搜「流浪地球」首条是第二部）
     exact = [item for item in dlist if item.get("title") == keyword]
     main_movie = (exact or dlist or [None])[0]
     detail = (
@@ -73,7 +71,6 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
     if config.filter.require_title_match:
         results = [item for item in results if keyword.lower() in (item.title or "").lower()]
 
-    # 同一标题可能对应多个分享链接，只留最新的一条再参与排序
     unique: dict[str, object] = {}
     for item in results:
         key = item.title or item.url
@@ -91,13 +88,15 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
     total_found = len(results)
     ranked = mods["rank_items"](results, cores, year, limit=60)
     if not ranked:
-        return Reply.text(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
+        return {
+            "keyword": keyword, "movie": None, "poster_url": "", "info": f"「{keyword}」搜索结果",
+            "results": [], "total_found": total_found, "total_alive": 0, "total_dead": 0,
+            "unknown": 0, "matched": 0, "filtered": total_found,
+        }
 
-    # 只留跟最佳候选同一档位的候选
     score_title = mods["score_title"]
     best_score = score_title(ranked[0].title or "", cores, year) or 0
     same_tier = [item for item in ranked if (score_title(item.title or "", cores, year) or 0) >= best_score - 70][:60]
-    # 探测真实体积，顺手把已失效的链接挑出去
     pairs = await _probe_shares(mods, config, same_tier)
     pairs = mods["merge_pairs"](pairs)
     alive = [pair for pair in pairs if pair[1].alive is not False]
@@ -107,21 +106,20 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
     matched = len(pairs)
     filtered = total_found - matched
     chosen = alive or pairs
-    entries = []
+    results_out = []
     for item, info in chosen:
         clean = mods["display_title"](item.title or "")
-        name = mods["short_title"](clean) or "未命名资源"
-        episodes = mods["episode_count"](clean)
-        entries.append({
-            "title": name,
+        results_out.append({
+            "title": mods["short_title"](clean) or "未命名资源",
             "url": item.url,
             "tags": mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),
             "size": mods["format_size"](info.size) or "未知",
-            "meta": mods["card_meta"](info.size, episodes, info.files),
-            "note": mods["card_note"](info.size, episodes, info.files, item.published or ""),
+            "meta": mods["card_meta"](info.size, mods["episode_count"](clean), info.files),
+            "note": mods["card_note"](info.size, mods["episode_count"](clean), info.files, item.published or ""),
             "dead": info.alive is False,
         })
 
+    movie = detail or main_movie or {}
     if detail:
         title = detail.get("title") or main_movie.get("title") or keyword
         info = f"《{title}》"
@@ -142,19 +140,56 @@ async def _do_search(rt, keyword: str, ctx) -> Reply:
     else:
         info = f"「{keyword}」搜索结果"
 
-    # 豆瓣图有防盗链，平台直连会被 418 拒绝，必须先下载到本地再发
-    poster = None
-    if main_movie and main_movie.get("img"):
-        poster = await asyncio.to_thread(douban.download_poster, main_movie["img"])
-        if not poster:
-            log.warning("海报下载失败，本次仅发送文字列表：%s", main_movie["img"])
+    return {
+        "keyword": keyword,
+        "movie": {
+            "title": movie.get("title") or keyword,
+            "year": movie.get("year") or "",
+            "rate": movie.get("rate") or "",
+            "types": movie.get("types") or [],
+            "img": movie.get("img") or "",
+        },
+        "poster_url": (detail or {}).get("img") or (main_movie or {}).get("img") or "",
+        "info": info,
+        "results": results_out,
+        "total_found": total_found,
+        "total_alive": total_alive,
+        "total_dead": total_dead,
+        "unknown": unknown,
+        "matched": matched,
+        "filtered": filtered,
+    }
 
+
+async def _do_search(rt, keyword: str, ctx) -> Reply:
+    mods = rt.mods
+    config = rt.config_provider()
+    data = await search_items(mods, config, keyword)
+    entries = [{
+        "title": item["title"], "url": item["url"], "tags": item["tags"],
+        "size": item["size"], "meta": item["meta"], "note": item["note"], "dead": item["dead"],
+    } for item in data["results"]]
+    total_found = data["total_found"]
+    total_alive = data["total_alive"]
+    total_dead = data["total_dead"]
+    unknown = data["unknown"]
+    matched = data["matched"]
+    filtered = data["filtered"]
+    info = data["info"]
+    if not entries:
+        return Reply.text(f"没有找到「{keyword}」的可转存资源，换个片名或稍后再试。")
+
+    poster = None
+    if data["poster_url"]:
+        poster = await asyncio.to_thread(mods["DoubanClient"]().download_poster, data["poster_url"])
+        if not poster:
+            log.warning("海报下载失败，本次仅发送文字列表：%s", data["poster_url"])
     pages = mods["total_pages"](len(entries))
     rt.state(ctx)["pending"] = {
         "keyword": keyword, "poster": poster, "info": info, "entries": entries, "page": 0,
         "total_found": total_found, "total_alive": total_alive, "total_dead": total_dead,
         "unknown": unknown, "matched": matched, "filtered": filtered,
-        "probed": len(pairs), "created": time.time(),
+        "probed": data["matched"], "created": time.time(),
     }
     text = _page_fallback(mods, entries, 0, pages, total_found, matched,
                           total_alive, total_dead, unknown, filtered)
