@@ -110,6 +110,15 @@ class ImConfig:
 
 
 @dataclass
+class LlmConfig:
+    enabled: bool = False
+    base_url: str = ""
+    api_key: str = ""
+    model: str = ""
+    max_tool_rounds: int = 4
+
+
+@dataclass
 class AppConfig:
     qas: QasConfig = field(default_factory=QasConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
@@ -120,6 +129,7 @@ class AppConfig:
     filter: FilterConfig = field(default_factory=FilterConfig)
     manage: ManageConfig = field(default_factory=ManageConfig)
     im: ImConfig = field(default_factory=ImConfig)
+    llm: LlmConfig = field(default_factory=LlmConfig)
     source_path: str = ""
 
     @classmethod
@@ -141,6 +151,7 @@ class AppConfig:
         im_raw = data.get("im") or {}
         search_raw = data.get("search") or {}
         save_raw = data.get("save") or {}
+        llm_raw = data.get("llm") or {}
         valid_sources = ("pansou", "cloudsaver", "qas")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
@@ -222,8 +233,17 @@ class AppConfig:
                 bot_type=int(im_raw.get("bot_type") or 3),
                 allow_from=[str(value) for value in (im_raw.get("allow_from") or []) if str(value).strip()],
             ),
+            llm=LlmConfig(
+                enabled=bool(llm_raw.get("enabled", False)),
+                base_url=str(llm_raw.get("base_url") or "").strip().rstrip("/"),
+                api_key=str(llm_raw.get("api_key") or "").strip(),
+                model=str(llm_raw.get("model") or "").strip(),
+                max_tool_rounds=max(1, int(llm_raw.get("max_tool_rounds") or 4)),
+            ),
             source_path=str(raw_path),
         )
+        if cfg.llm.base_url and not cfg.llm.base_url.endswith("/v1"):
+            cfg.llm.base_url += "/v1"
         cfg._apply_env()
         return cfg
 
@@ -247,6 +267,14 @@ class AppConfig:
             self.notify.api_key = v
         if v := os.environ.get("ASTRBOT_UMO"):
             self.notify.umo = v
+        if v := os.environ.get("LLM_BASE_URL"):
+            self.llm.base_url = v.strip().rstrip("/")
+            if self.llm.base_url and not self.llm.base_url.endswith("/v1"):
+                self.llm.base_url += "/v1"
+        if v := os.environ.get("LLM_API_KEY"):
+            self.llm.api_key = v
+        if v := os.environ.get("LLM_MODEL"):
+            self.llm.model = v
 
     def apply_runtime_overrides(self, quark_cookie: str = "", pansou_base_url: str = "") -> None:
         """宿主 UI 里填的值（AstrBot 插件配置）覆盖配置文件；留空则沿用文件里的值。"""
@@ -283,4 +311,7 @@ class AppConfig:
             "网盘管理": f"enabled={self.manage.enabled} roots={self.manage.roots}",
             "im": f"enabled={self.im.enabled} provider={self.im.provider} "
                   f"accounts_file={self.im.accounts_file} allow_from={self.im.allow_from}",
+            "llm": f"enabled={self.llm.enabled} base_url={self.llm.base_url or '(未设置)'} "
+                   f"model={self.llm.model or '(未设置)'} api_key={mask(self.llm.api_key, 4)} "
+                   f"max_tool_rounds={self.llm.max_tool_rounds}",
         }

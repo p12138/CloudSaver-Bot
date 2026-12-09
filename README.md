@@ -243,6 +243,33 @@ python watcher.py --force
 
 > ⚠️ 个人微信通道（iLink）走的是微信官方开放能力，但仍有账号风控风险，建议用**小号**试。
 
+### LLM 管家（命令之外自然对话）
+
+配置好 LLM 后，命令没接住的普通聊天会交给大模型，它可以通过工具直接帮你
+搜片、转存、浏览网盘、分享、发起删除——把小号微信变成夸克网盘管家：
+
+```json
+"llm": {
+  "enabled": true,
+  "base_url": "https://api.example.com/v1",
+  "api_key": "sk-REPLACE_ME",
+  "model": "example-model",
+  "max_tool_rounds": 4
+}
+```
+
+- `base_url` 是 OpenAI 兼容端点（不带 `/v1` 会自动补）；任何支持
+  function calling 的服务商都可以。未配置或调用失败时自动降级为普通回复。
+- 会话记忆按聊天对象保留最近 10 轮，10 分钟无活动即过期，纯内存、重启即清。
+
+**工具清单**：`search_resource`（搜夸克资源）→ `save_resource`（按序号转存）、
+`list_drive`（列网盘目录）、`share_file`（创建分享链接）、`request_delete`（发起删除）。
+
+**删除必须二次确认**：模型没有任何直接删除的工具，它只能发起 `request_delete`；
+你回复「确认删除」才会真正执行（文件进夸克回收站），「取消删除」放弃，
+待确认状态 10 分钟过期。`origin` 由服务端强制注入并覆盖模型传参，
+模型无法伪造别人的会话来确认删除。
+
 ### 个人微信服务（systemd）
 
 在 NAS（Debian 12 / systemd 252）上建议直接用仓库自带的 unit 常驻，开机自启，

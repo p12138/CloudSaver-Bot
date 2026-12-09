@@ -7,15 +7,19 @@ import asyncio
 import json
 import logging
 import signal
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 from csw.config import AppConfig
 from csw.im import Account, AccountStore, ImService, ascii_qr, save_png
 from csw.im.ilink import ILinkError
+from csw.llm import LLMClient, ToolResponse, create_llm_client
 from csw.router import Context, Router
 from csw.commands import install_all
 from csw.runtime import build_mods
+
+logger = logging.getLogger("csw.im")
 
 
 def _store_for(config: AppConfig) -> AccountStore:
@@ -163,6 +167,231 @@ async def _reply_not_configured(_account, _inbound):
     return None
 
 
+def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: dict) -> LLMClient | None:
+    client = create_llm_client(llm_config)
+    if client is None:
+        return None
+
+    if getattr(client, "tools", None) is None:
+        client.tools = {}
+    if not hasattr(client, "register_tool"):
+        return client
+
+    async def config_provider():
+        result = router.config_provider()
+        if hasattr(result, "__await__"):
+            result = await result
+        if hasattr(result, "manage") and getattr(result.manage, "roots", None):
+            nonlocal llm_config
+            llm_config = result
+        return result
+
+    async def drive_client():
+        result = mods["drive_client"](llm_config)
+        if hasattr(result, "__await__"):
+            result = await result
+        return result
+
+    def cache_key(origin: str, keyword: str) -> str:
+        return f"{origin}|{keyword}"
+
+    def prune_llm_state(now: float) -> None:
+        for store in (llm_tools["search_cache"], llm_tools["pending_deletes"]):
+            for key, value in list(store.items()):
+                if now - value.get("at", value.get("created", now)) > 600:
+                    store.pop(key, None)
+        sessions = getattr(llm_tools.get("client"), "sessions", None)
+        if sessions is not None:
+            sessions.prune(now)
+    llm_tools["prune"] = prune_llm_state
+    llm_tools["client"] = client
+
+    async def search_resource(keyword: str, origin: str = "") -> str:
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return "请先告诉我搜索什么。"
+        try:
+            cfg = await config_provider()
+            service = mods["SearchService"](cfg, mods)
+            results = await asyncio.to_thread(service.search, keyword)
+            results = [item for item in results if mods["extract_uid"](item.url).startswith("quark:")]
+            if cfg.filter.require_title_match:
+                results = [item for item in results if keyword.lower() in (item.title or "").lower()]
+            results = sorted(results, key=lambda item: (bool(item.published), item.published or ""), reverse=True)
+            seen: set[str] = set()
+            unique = []
+            for item in results:
+                key = item.title or item.url
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(item)
+            entries = [
+                {"title": mods["display_title"](item.title or ""), "url": item.url,
+                 "size": "", "date": item.published or ""}
+                for item in unique[:6]
+            ]
+            if not entries:
+                return f"没有找到「{keyword}」的可转存夸克资源。"
+            llm_tools["search_cache"][cache_key(origin, keyword)] = {
+                "entries": entries, "at": time.time(),
+            }
+            lines = [f"「{keyword}」搜索结果（保存时用序号 1-{len(entries)}）："]
+            for index, entry in enumerate(entries, 1):
+                meta = " ".join(part for part in (entry["size"], entry["date"]) if part)
+                lines.append(f"{index}. {entry['title']} | {meta} | {entry['url']}")
+            return "\n".join(lines)
+        except Exception as exc:
+            logger.warning("LLM search_resource 失败：%s", exc)
+            return f"搜索失败：{exc}"
+
+    async def save_resource(keyword: str, index: int, origin: str = "") -> str:
+        keyword = (keyword or "").strip()
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return "序号必须是数字。"
+        cached = llm_tools["search_cache"].get(cache_key(origin, keyword))
+        if not cached or asyncio.get_running_loop().time() - cached["at"] > 600:
+            return "没有找到这次会话的搜索缓存，请先搜索资源。"
+        entries = cached["entries"]
+        if index < 1 or index > len(entries):
+            return f"序号无效，当前只有 1-{len(entries)}。"
+        entry = entries[index - 1]
+        try:
+            cfg = await config_provider()
+            if cfg.save.engine != "quark":
+                return "当前保存引擎不是 quark，LLM 转存暂不可用。"
+            cookie = await asyncio.to_thread(mods["quark_cookie"], cfg, mods)
+            if not cookie:
+                return "没有可用的夸克 cookie，无法转存。"
+            parent = (cfg.watch.items[0].save_path if cfg.watch.items else "") or "/"
+            folder = mods["sanitize_name"](entry["title"])
+            saver = mods["QuarkSaver"](cookie)
+
+            def save():
+                result = saver.save(
+                    entry["url"], parent, folder,
+                    max_wait=cfg.save.max_wait, batch_size=cfg.save.batch_size,
+                    max_depth=cfg.save.max_depth,
+                )
+                try:
+                    mods["ManifestStore"](mods["manifest_root"]).save(folder, result.folder, result.files)
+                except Exception as exc:
+                    logger.warning("保存文件清单失败：%s", exc)
+                return result
+
+            result = await asyncio.to_thread(save)
+            return f"已保存「{entry['title']}」\n{result.summary()}"
+        except Exception as exc:
+            logger.warning("LLM save_resource 失败：%s", exc)
+            return f"保存失败：{exc}"
+
+    async def list_drive(path: str = "/", origin: str = "") -> str:
+        path = mods["norm_path"](path or "/")
+        try:
+            cfg = await config_provider()
+            if not mods["allowed_drive_path"](path, cfg.manage.roots):
+                return "只能浏览配置允许的网盘目录。"
+            drive = await drive_client()
+            _fid, items = await asyncio.to_thread(mods["list_drive_dir"], drive, path)
+            lines = [f"{path}（{len(items)} 项）："]
+            for index, item in enumerate(items, 1):
+                kind = "目录" if item.is_dir else "文件"
+                size = mods["fmt_size"](int(item.size or 0)) if not item.is_dir else ""
+                lines.append(f"{index}. {item.name} | {kind}" + (f" | {size}" if size else ""))
+            return "\n".join(lines)
+        except Exception as exc:
+            logger.warning("LLM list_drive 失败：%s", exc)
+            return f"列目录失败：{exc}"
+
+    async def request_delete(path: str, origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        try:
+            if not origin:
+                # 会话上下文缺失时无法做二次确认，宁可不执行也不能落空 key。
+                return "无法确认发起会话，删除请求被拒绝。"
+            cfg = llm_config
+            roots = cfg.manage.roots
+            if not mods["allowed_drive_path"](path, roots):
+                return "这个路径不在允许操作的目录范围内，不能删除。"
+            if path in roots:
+                return "不允许删除白名单根目录本身。"
+            drive = await drive_client()
+            item = await asyncio.to_thread(drive.stat, path)
+            if not mods["allowed_drive_path"](item.path or path, roots):
+                return "这个路径不在允许操作的目录范围内，不能删除。"
+            llm_tools["pending_deletes"][origin] = {
+                "fids": [item.fid], "paths": [item.path or path],
+                "names": [item.name], "created": time.time(),
+            }
+            return ("已向用户发起删除确认，请转告用户回复「确认删除」执行、"
+                    f"「取消删除」放弃。待删除：{item.path or path}。")
+        except Exception as exc:
+            logger.warning("LLM request_delete 失败：%s", exc)
+            return f"删除预览失败：{exc}"
+
+    async def share_file(path: str, origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        try:
+            cfg = await config_provider()
+            if not mods["allowed_drive_path"](path, cfg.manage.roots):
+                return "只能分享配置允许的网盘目录内的文件。"
+            drive = await drive_client()
+            item = await asyncio.to_thread(drive.stat, path)
+            result = await asyncio.to_thread(
+                drive.share, [item.fid], item.name or mods["sanitize_name"](path),
+            )
+            message = f"分享链接：{result.url}"
+            if result.passcode:
+                message += f"\n提取码：{result.passcode}"
+            return message
+        except Exception as exc:
+            logger.warning("LLM share_file 失败：%s", exc)
+            return f"分享失败：{exc}"
+
+    async def sync_tool(name: str, handler, arguments: dict):
+        # origin 的剥除与强制注入已由 csw/llm.py 的 _run_tool 统一负责，
+        # 这里原样透传（request_delete 等工具的签名都带 origin 形参）。
+        arguments = dict(arguments or {})
+        if asyncio.iscoroutinefunction(handler):
+            return await handler(**arguments)
+        return await asyncio.to_thread(handler, **arguments)
+
+    def tool_handler(name: str, handler):
+        async def wrapped(**arguments):
+            arguments.setdefault("origin", "")
+            tool: ToolResponse = await sync_tool(name, handler, arguments)
+            if not isinstance(tool, ToolResponse):
+                tool = ToolResponse(str(tool))
+            if tool.pending_delete is not None:
+                llm_tools["pending_deletes"][arguments.get("origin", "")] = tool.pending_delete
+            return tool
+        return wrapped
+
+    object_tools = {
+        "search_resource": search_resource,
+        "save_resource": save_resource,
+        "list_drive": list_drive,
+        "request_delete": request_delete,
+        "share_file": share_file,
+    }
+    for name, handler in object_tools.items():
+        if name in ("search_resource", "save_resource", "request_delete"):
+            parameters = {
+                "type": "object",
+                "properties": {"keyword": {"type": "string"}, "path": {"type": "string"}, "index": {"type": "integer"}},
+                "required": [],
+            }
+        else:
+            parameters = {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": [],
+            }
+        client.register_tool(name, f"调用 {name} 完成夸克网盘相关操作", parameters, tool_handler(name, handler))
+    return client
+
+
 async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[str] | None = None) -> int:
     logger = logging.getLogger("csw.im")
     repo_root = Path(config.source_path).resolve().parent
@@ -199,23 +428,72 @@ async def _run_service(config: AppConfig, store: AccountStore, only_bots: list[s
     mods["repo_root"] = repo_root
     router = Router(mods, lambda: AppConfig.load(config.source_path))
     install_all(router)
+    llm_tools = {"search_cache": {}, "pending_deletes": {}}
+    llm_client = _build_llm_client(config, mods, config, router, llm_tools)
 
     async def on_message(account: Account, inbound):
         allowed = config.im.allow_from or ([account.user_id] if account.user_id else [])
         if inbound.user_id not in allowed:
             return ["当前微信没有使用权限。"]
         text = inbound.text.strip()
+        origin = f"ilink:{inbound.user_id}"
+        normalized = text.replace(" ", "").replace("\u3000", "")
+        now = time.time()
+        prune = llm_tools.get("prune")
+        if prune is not None:
+            prune(now)
+        for key, value in list(llm_tools["search_cache"].items()):
+            if now - value.get("at", now) > 600:
+                llm_tools["search_cache"].pop(key, None)
+        pending = llm_tools["pending_deletes"].get(origin)
+        if pending is not None and now - pending["created"] > 600:
+            llm_tools["pending_deletes"].pop(origin, None)
+            pending = None
+        if normalized in ("确认删除", "/确认删除"):
+            if pending is None:
+                return ["没有待确认的删除操作。"]
+            llm_tools["pending_deletes"].pop(origin, None)
+            try:
+                drive_result = mods["drive_client"](config)
+                drive = await drive_result if hasattr(drive_result, "__await__") else drive_result
+                await asyncio.to_thread(drive.delete_sync, pending["fids"])
+                return [f"已删除：{'、'.join(pending['names'])}（已进回收站）"]
+            except Exception as exc:
+                logger.warning("LLM 确认删除失败：%s", exc)
+                return [f"删除失败：{exc}"]
+        if normalized in ("取消删除", "/取消删除"):
+            llm_tools["pending_deletes"].pop(origin, None)
+            if pending is None:
+                return ["没有待确认的删除操作。"]
+            return ["已取消删除操作。"]
+        if pending is not None and normalized in ("取消", "/取消"):
+            llm_tools["pending_deletes"].pop(origin, None)
+            return ["已取消删除操作。"]
         if text == "/ping":
             return ["pong"]
         if text == "/id":
             return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
         if text == "/help":
             return ["可用指令：/ping /id /help /搜索 片名 /保存 链接 /追更 链接 /追更列表 /追更状态 /目录 路径 /移动 1,3 到 目录 /复制 /重命名 /确认操作 /取消操作 /归位 /确认归位 /取消归位 /新建 /清理 /确认清理 /清理进度 /取消清理"]
-        ctx = Context(user_id=inbound.user_id, channel="ilink", origin=f"ilink:{inbound.user_id}",
+        ctx = Context(user_id=inbound.user_id, channel="ilink", origin=origin,
                       raw=SimpleNamespace(account=account, inbound=inbound))
         reply = await router.handle(text, ctx)
         if reply is None:
+            if llm_client is not None:
+                try:
+                    reply_function = getattr(llm_client, "reply", lambda: None)
+                    answer = await asyncio.to_thread(reply_function, inbound.text, origin)
+                    if hasattr(answer, "__await__"):
+                        answer = await answer
+                    if callable(answer):
+                        answer = None
+                    if isinstance(answer, str) and answer:
+                        return [answer]
+                except Exception:
+                    logger.warning("LLM 调用失败，降级为默认回复", exc_info=True)
             return [f"收到：{inbound.text}"]
+        if not hasattr(reply, "parts"):
+            return [str(reply)]
         output = []
         for part in reply.parts:
             if part.kind == "text":

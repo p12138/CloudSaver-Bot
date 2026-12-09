@@ -58,5 +58,12 @@
     "accounts_file": "data/im_accounts.json",
     "bot_type": 3,
     "allow_from": []
+  },
+  "llm": {
+    "enabled": false,
+    "base_url": "https://api.example.com/v1",
+    "api_key": "sk-REPLACE_ME",
+    "model": "example-model",
+    "max_tool_rounds": 4
   }
 }
