@@ -292,6 +292,43 @@ class DeleteConfirmationTest(unittest.TestCase):
              patch.object(serve, "create_llm_client", create_client):
             asyncio.run(serve._run_service(config, object(), []))
 
+    def test_tool_schemas_match_handler_signatures(self):
+        """每个工具的 schema 参数必须都能被它的 handler 接受（真机踩过 keyword/index 误传）。"""
+        captured = {}
+
+        class LocalService:
+            def __init__(self, _store, callback, **_kwargs):
+                pass
+
+            async def run(self, _stop, only_bots=None):
+                return None
+
+        config = _base_config()
+        config.llm.enabled = True
+        config.llm.base_url = "https://api.example.test/v1"
+        config.llm.api_key = "k"
+        config.llm.model = "m"
+        config.manage.roots = ["/allowed"]
+
+        def create_client(cfg):
+            client = _create_llm_client(cfg)
+            captured["client"] = client
+            return client
+
+        self._start_service(self._mods(self._drive([])), config, LocalService, create_client)
+        tools = captured["client"].tools
+        expected = {
+            "search_resource": {"keyword"},
+            "save_resource": {"keyword", "index"},
+            "list_drive": {"path"},
+            "request_delete": {"path"},
+            "share_file": {"path"},
+        }
+        self.assertEqual(set(tools), set(expected))
+        for name, params in expected.items():
+            self.assertEqual(set(tools[name].parameters.get("properties") or {}), params,
+                             f"{name} 的 schema 参数必须精确匹配")
+
     def test_request_delete_stores_pending_and_never_deletes_directly(self):
         events = []
         drive = self._drive(events)

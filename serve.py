@@ -375,20 +375,47 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
         "request_delete": request_delete,
         "share_file": share_file,
     }
+    # 每个工具只能声明它真实接受的参数，否则模型按 schema 传 keyword/index
+    # 给只收 path 的 request_delete，直接 TypeError（真机实测踩过）。
+    tool_schemas = {
+        "search_resource": {
+            "type": "object",
+            "properties": {"keyword": {"type": "string", "description": "要搜索的片名/关键词"}},
+            "required": ["keyword"],
+        },
+        "save_resource": {
+            "type": "object",
+            "properties": {
+                "keyword": {"type": "string", "description": "之前搜索用过的关键词"},
+                "index": {"type": "integer", "description": "搜索结果序号，从 1 开始"},
+            },
+            "required": ["keyword", "index"],
+        },
+        "list_drive": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "网盘目录路径，默认 /"}},
+            "required": [],
+        },
+        "request_delete": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "要删除的网盘文件/目录的准确路径"}},
+            "required": ["path"],
+        },
+        "share_file": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "要分享的网盘文件/目录的准确路径"}},
+            "required": ["path"],
+        },
+    }
+    tool_descriptions = {
+        "search_resource": "搜索夸克网盘可转存资源，返回带序号的结果列表",
+        "save_resource": "按之前搜索的关键词和结果序号，把资源转存到自己的网盘",
+        "list_drive": "列出网盘目录里的文件和子目录（删除/分享前先用它确认准确路径）",
+        "request_delete": "发起删除确认（不会直接删除；返回提示让用户回复确认删除）",
+        "share_file": "为网盘里的文件创建分享链接",
+    }
     for name, handler in object_tools.items():
-        if name in ("search_resource", "save_resource", "request_delete"):
-            parameters = {
-                "type": "object",
-                "properties": {"keyword": {"type": "string"}, "path": {"type": "string"}, "index": {"type": "integer"}},
-                "required": [],
-            }
-        else:
-            parameters = {
-                "type": "object",
-                "properties": {"path": {"type": "string"}},
-                "required": [],
-            }
-        client.register_tool(name, f"调用 {name} 完成夸克网盘相关操作", parameters, tool_handler(name, handler))
+        client.register_tool(name, tool_descriptions[name], tool_schemas[name], tool_handler(name, handler))
     return client
 
 
