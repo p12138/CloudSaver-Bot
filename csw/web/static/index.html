@@ -14,6 +14,9 @@
     main { max-width: 780px; margin: 0 auto; padding: 0 12px 40px; }
     nav { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 12px; }
     button, input, select, textarea { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
+select option { background: #1e2530; color: #e8eaf0; }
+.check-row { display: flex; align-items: center; gap: 8px; }
+.check-row input[type=checkbox] { width: 18px; height: 18px; accent-color: #4c8dff; cursor: pointer; }
     button { cursor: pointer; background: #ffffff18; }
     button.primary { background: var(--accent); border-color: var(--accent); color: white; }
     button.danger { background: #d64545; border-color: #d64545; color: white; }
@@ -75,10 +78,12 @@
     <h2>模型配置</h2>
     <label>厂商预设</label>
     <select id="llm-preset"></select>
-    <label>启用模型</label><input id="llm-enabled" type="checkbox">
+    <label class="check-row"><input id="llm-enabled" type="checkbox" style="width:auto"> 启用模型</label>
     <label>Base URL（不带 /v1 自动补）</label><input id="llm-base">
     <label>API Key</label><input id="llm-key" type="password" autocomplete="off">
     <label>模型名</label><input id="llm-model">
+      <div class="row"><button id="llm-fetch-models" type="button">拉取模型列表</button></div>
+      <div id="llm-model-list"></div>
     <label>最大工具轮次</label><input id="llm-rounds" type="number" min="1" value="4">
     <div class="actions"><button class="primary" id="llm-save">保存配置</button><button id="llm-test">测试连接</button></div>
     <pre id="llm-out"></pre>

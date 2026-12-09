@@ -1,55 +1,50 @@
 # CloudSaver-Bot
 
-把「搜索资源」和「quark-auto-save 追更」缝在一起的最小胶水层。
+把「PanSou 搜索」和「夸克网盘直连转存」缝在一起的最小胶水层。
 
 追更支持两种模式：keyword 按关键词搜片；share 盯一个夸克分享链接（pan.quark.cn/s/...），定时增量转存新增文件。
 
-一句话：**定时搜关键词 → 发现没见过的资源 → 在 quark-auto-save 建一条追更任务 → 推微信通知。**
+一句话：**定时搜关键词 → 发现没见过的资源 → 直连夸克转存 → 推微信通知。**
 
 <p align="center">
-  <b>定时搜索</b> → <b>快照比对</b> → <b>建 qas 任务</b> → <b>微信/QQ 通知</b>
+  <b>定时搜索</b> → <b>快照比对</b> → <b>直连夸克转存</b> → <b>微信/QQ 通知</b>
 </p>
 
 ---
 
 ## 它解决什么问题
 
-quark-auto-save（下称 qas）的追更是「盯住一个分享链接，比对里面有没有新文件」。
-这在**合集型分享**（整季塞在一个链接里）下很完美，但遇到**散帖型分享**（每集一个新链接）就失效——
-它盯的那个链接永远不会有新文件。
+固定分享追更只适合「盯住一个链接、比对里面有没有新文件」的合集型分享；
+遇到散帖型分享（每集一个新链接）时，盯旧链接不会发现任何新内容。
 
-CloudSaver 能搜到资源，但没有定时/订阅能力。
-官方内置的「夸克自动转存」推送理论上能把两者连起来，但在本环境实测从未触发（日志为空），
-而且它只会机械地为每次转存建任务，做不到去重与配额控制。
-
-所以这个仓库只做 qas 和 CloudSaver 都没做的那一段：**定时发现 + 受控建任务**。
+PanSou 能搜到大量分享链接，但没有定时订阅；夸克网盘本身也不会按关键词自动发现资源。
+这个仓库负责补上这段：**定时发现 + 快照去重 + 受控直连转存**。
 
 ```
-定时器(本仓库) → 搜索 → 快照 diff → 建 qas 任务 → qas 定时增量转存 → 通知
+定时器(本仓库) → PanSou 搜索 → 快照 diff → 夸克直连转存 → 通知
 ```
 
 ## 设计取舍
 
 | 决定 | 原因 |
 | --- | --- |
-| 搜索优先走 qas `/task_suggestions` | 返回结构直接就是「可建任务的候选」，`shareurl` 可直接用，省掉一整层解析 |
-| 同标题、同链接的资源去重 | 实测同一部剧被几十个频道重复收录成上百个**不同** `pwd_id`；标题用于识别重复资源，链接变化仍会作为新资源追更 |
-| 标题必须含关键词 | 聚合源是泛匹配，搜「赘婿」返回 1608 条，真正相关的只有 31 条 |
+| 搜索只走 PanSou | 统一搜索结果结构，分享链接可直接用于直连转存 |
+| 同标题、同链接的资源去重 | 同一部剧常被多个频道重复收录；标题用于识别重复资源，链接变化仍会作为新资源处理 |
+| 标题必须含关键词 | PanSou 是泛匹配，搜「赘婿」可能返回上千条，标题过滤是必要手段 |
 | 快照存 JSON 文件 | 数据量小，`cp` 一个文件就是备份，不引入数据库依赖 |
-| 首次运行只建基线 | 否则第一次跑就会把搜到的几十条历史资源全建成任务，瞬间灌满 qas |
-| 建任务只传三个必填字段 | qas 会自动补 `addition`；多余字段（尤其 `runweek: null`）会引发执行期 TypeError |
+| 首次运行只建基线 | 否则第一次跑就会把历史资源全部转存，浪费夸克容量并触发配额限制 |
+| keyword / share 两种追更模式 | keyword 发现散帖；share 增量同步固定分享 |
+| `max_new_per_run` 限制每轮转存数 | 防止一次抓取过多新链接，给人工检查和清理留出空间 |
 
 ## 前置依赖（本仓库不含搜索服务）
 
-本仓库只是一层胶水，**它自己不会搜索、不会转存、也不会发消息**。用之前先准备好：
+本仓库不自建资源索引，运行时依赖 PanSou 搜索，并通过夸克接口完成探测、转存和网盘操作。用之前先准备好：
 
 | 组件 | 作用 | 是否必需 |
 |---|---|---|
 | [PanSou](https://github.com/fish2018/pansou) | 搜索网盘资源，仓库内置客户端（`search.sources=["pansou"]`） | **必需**（或可连公共实例 `https://so.252035.xyz`） |
-| 夸克 cookie | 只能自己提供：搜索时探测分享是否失效、转存、追更都靠它 | **必需**，填进 `search.quark_cookie`，见下文 |
-| [quark-auto-save](https://github.com/Cp0204/quark-auto-save)（qas） | 旧方案：搜索 + 建转存任务 + 真实转存 | 可选，只有 `save.engine="qas"` 或 `search.sources` 含 `qas` 时才需要 |
-| AstrBot | 通知通道（`POST /api/v1/im/messages`），也是微信指令的宿主 | **必需**（不用通知可关掉 `notify.enabled`，只留日志） |
-| CloudSaver | 备选搜索源 | 可选，默认关闭，需某个监听项写 `"source": "cloudsaver"` |
+| 夸克 cookie | 搜索时探测分享是否失效、转存、追更、网盘管理都靠它 | **必需**，填进 `search.quark_cookie`，见下文 |
+| [AstrBot](https://github.com/AstrBotDevs/AstrBot) | 通知通道（`POST /api/v1/im/messages`），也可作为微信 / QQ 指令宿主 | 通知需要；不用通知可关掉 `notify.enabled`，只留日志 |
 
 `config.example.json` 里的 `example.com` 全是占位符，装完必须换成你自己的地址，
 否则连不上；`install.sh` 检测到占位符未改会直接拒绝安装定时任务。
@@ -87,7 +82,7 @@ Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他�
 - 搜索转存：按片名搜索豆瓣信息和夸克资源，展示标题、年份、评分、海报和链接，可按序号转存。
 - 追更：增删改关键词、保存路径、来源与每轮上限，并展示 StateStore 快照统计。
 - 网盘管理：白名单目录浏览、分享、移动、重命名和删除。
-- 设置：配置 pansou 搜索源地址与超时、qas 追更凭据、夸克网盘 cookie，并可一键校验夸克登录是否有效；密码/令牌/cookie 只回显首尾掩码，输入框留空表示不修改。CloudSaver 已从设置页下线（它的搜索靠 Telegram 频道抓取，国内不可用），qas 也不再作为搜索源，仅用于追更任务与提供夸克 cookie。
+- 设置：配置 PanSou 搜索源地址与超时、夸克网盘 cookie，并可一键校验夸克登录是否有效；密码/cookie 只回显首尾掩码，输入框留空表示不修改。搜索只走 PanSou，追更和网盘操作直连夸克。
 
 **删除安全设计**：`/api/drive/delete` 只按登录会话（或 token 主会话）把待删项写入内存 pending 状态（10 分钟过期），
 绝不直接调用删除；前端必须再次确认，`/api/drive/delete/confirm` 才会执行 `delete_sync` 把文件移入夸克回收站，
@@ -100,11 +95,11 @@ Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他�
 python -m pip install -r requirements.txt
 
 cp config.example.json config.json
-# 编辑 config.json，填 qas token、AstrBot api_key / umo、要追的关键词
+# 编辑 config.json，填 PanSou 地址、夸克 cookie、AstrBot api_key / umo、要追的关键词
 
 python watcher.py --dry-run    # 先看会发生什么，不写任何东西
-python watcher.py              # 首次运行会自动建基线，不建任务
-python watcher.py              # 第二次开始，发现新资源就建任务并通知
+python watcher.py              # 首次运行会自动建基线，不转存
+python watcher.py              # 第二次开始，发现新资源就直连转存并通知
 python watcher.py --list       # 查看快照统计
 ```
 
@@ -112,15 +107,11 @@ python watcher.py --list       # 查看快照统计
 
 ```jsonc
 {
-  "qas": {
-    "base_url": "https://qs.example.com",   // quark-auto-save 地址
-    "token": "..."                           // WebUI「系统配置 → API」里的 Token
-  },
-  "cloudsaver": {
-    "enabled": false,                        // 备选搜索源，默认关闭
-    "base_url": "https://cloud.example.com",
-    "username": "",                          // CloudSaver 账号
-    "password": ""                           // 建议改用环境变量 CLOUDSAVER_PASSWORD
+  "search": {
+    "sources": ["pansou"],                   // 搜索源固定为 PanSou
+    "pansou_base_url": "https://so.252035.xyz",
+    "pansou_timeout": 20,
+    "quark_cookie": ""                       // 也可改用环境变量 QUARK_COOKIE
   },
   "notify": {
     "enabled": true,
@@ -134,15 +125,21 @@ python watcher.py --list       # 查看快照统计
     "dedupe_by_title": true                  // 同名资源只留最新一条
   },
   "watch": {
-    "task_enddate_days": 30,                 // 任务到期日；0 表示永不过期
     "state_file": "data/state.json",
     "items": [
       {
         "keyword": "赘婿",
         "save_path": "/来自：分享/影视",      // 保存根目录（夸克网盘路径），不要带结尾斜杠
-        "source": "auto",                    // auto 跟随 search.sources（推荐）| pansou | qas | cloudsaver
-        "max_new_per_run": 3,                // 每轮最多建几个任务，防止一次灌爆
+        "source": "auto",                    // auto 跟随 search.sources（当前只有 pansou）
+        "max_new_per_run": 3,                // 每轮最多直连转存几个新资源
         "enabled": true
+      },
+      {
+        "keyword": "示例分享追更",
+        "mode": "share",                     // keyword（默认）| share
+        "share_url": "https://pan.quark.cn/s/xxxx",
+        "save_path": "/追更",
+        "enabled": false
       }
     ]
   }
@@ -164,9 +161,8 @@ AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
 
 | 变量 | 覆盖项 |
 | --- | --- |
-| `QAS_BASE_URL` / `QAS_TOKEN` | `qas.base_url` / `qas.token` |
+| `PANSOU_BASE_URL` | `search.pansou_base_url` |
 | `QUARK_COOKIE` | `search.quark_cookie`（夸克 cookie，也可以直接写进配置文件） |
-| `CLOUDSAVER_PASSWORD` | `cloudsaver.password` |
 | `ASTRBOT_API_KEY` / `ASTRBOT_UMO` | `notify.api_key` / `notify.umo` |
 
 ### 夸克 cookie 填在哪（三处入口，优先级从高到低）
@@ -179,7 +175,7 @@ AstrBot 的会话地址，格式 `bot_id:MessageType:user_id`。
 | `config.json` 的 `search.quark_cookie` | 不走 AstrBot、只用命令行 / cron 追更 | 直接编辑文件，或用下面的脚本 |
 | 环境变量 `QUARK_COOKIE` | 容器化部署，凭证不进配置文件 | `QUARK_COOKIE="..." ./deploy/run.sh` |
 
-WebUI 里那一栏**优先于** `config.json`；都为空时才回落到 qas 取 cookie（旧方案）。
+AstrBot 插件面板里的 `quark_cookie` 优先级最高；未在插件里填时，`config.json` 和环境变量 `QUARK_COOKIE` 二选一即可（环境变量在加载时覆盖配置文件）。
 
 同一个面板里还有 **`pansou_base_url`**（搜索服务地址），规则一样：填了就以 WebUI 为准，
 留空用 `config.json` 的 `search.pansou_base_url`，再空用环境变量 `PANSOU_BASE_URL`。
@@ -188,8 +184,7 @@ WebUI 里那一栏**优先于** `config.json`；都为空时才回落到 qas 取
 cookie 过期时的症状：搜索结果全部标「失效」、或转存报分享解析失败。改文件的话用脚本最省事：
 
 ```bash
-python deploy/update-cookie.py                 # 从现有 qas 配置里抄一份
-python deploy/update-cookie.py --string "..."  # 或直接粘浏览器里复制的 cookie
+python deploy/update-cookie.py --string "..."  # 直接粘浏览器里复制的 cookie
 python deploy/update-cookie.py --check         # 只看当前有没有、指纹对不对
 python deploy/update-cookie.py --verify        # 用夸克接口验证这份 cookie 还能用
 ```
@@ -197,39 +192,25 @@ python deploy/update-cookie.py --verify        # 用夸克接口验证这份 coo
 脚本只打印长度和 sha256 指纹；写文件是**原地覆写同一个 inode**，所以 `docker-astrbot`
 的读权限（ACL）不会被弄丢——用临时文件 rename 会丢，别改那样。
 
-### qas 现在还剩什么用
-
-转存默认已改成直连夸克（`save.engine = "quark"`），qas **不再**用来建追更任务。
-它现在只剩两件事：
-
-1. **当 cookie 供应商**。`search.quark_cookie` 为空时会回落到 qas 接口取 cookie，
-   而 qas 会自己续期——这是它现在最大的价值。所以 `config.json` 里的 `qas` 段
-   **不要删**，除非你已经把 cookie 固化进 `search.quark_cookie` 或 `QUARK_COOKIE`。
-2. **跑它自己的任务**。你手动加进 qas 的固定分享链接追更（`quark_config.json` 里的
-   `tasklist`）还是它在管，按它自己的 crontab 跑，跟本项目互不干扰。
-
-**关于重复推送**：qas 自带 Server酱 / Push 通道（`push_config.PUSH_KEY`），本项目的
-`notify` 走 AstrBot 推微信，两套互相独立。只要**同一部剧不要既在 qas 的 tasklist 里、
-又在 watch 关键词里**，就不会重复；一旦重叠，就会转存两份、通知两条。想彻底避开就
-只用一边管：要么把它从 watch 关键词里拿掉，要么把那条任务从 qas 里删掉。
+qas 已完全移除：搜索走 pansou，追更支持 keyword/share 两种模式直连夸克转存，网盘清理与删剧通过夸克 API 直连，只需在设置页或环境变量 `QUARK_COOKIE` 配置一条夸克 cookie。
 
 ## 基线机制（重要）
 
-第一次扫某个关键词时，**只记录快照，不建任务**：
+第一次扫某个关键词时，**只记录快照，不直连转存**：
 
 ```
-第一次:  搜索 31 条 → 全部记为 baseline → 建 0 个任务
-第二次:  搜索 31 条 → 都是老朋友 → 建 0 个任务
-第 N 次: 搜索 33 条 → 多出 2 条 → 建 2 个任务 + 推微信
+第一次:  搜索 31 条 → 全部记为 baseline → 转存 0 个
+第二次:  搜索 31 条 → 都是老朋友 → 转存 0 个
+第 N 次: 搜索 33 条 → 多出 2 条 → 直连转存 2 个 + 推微信
 ```
 
-想跳过这个保护、立刻把现有结果建成任务：
+想跳过这个保护、立刻转存现有结果：
 
 ```bash
 python watcher.py --force
 ```
 
-⚠️ `--force` 会按 `max_new_per_run` 建任务，不会一次全建，但仍然建议先 `--dry-run` 看一眼。
+⚠️ `--force` 会按 `max_new_per_run` 直连转存，不会一次全转，但仍然建议先 `--dry-run` 看一眼。
 
 ## 不用 AstrBot：个人微信直连（iLink）
 
@@ -359,8 +340,8 @@ cd /volume1/docker/CloudSaver-Bot        # 换成你实际的路径
 bash deploy/install.sh                   # 建 venv、装依赖、生成 config、装 cron
 ```
 
-脚本第一次运行会生成 `config.json` 后停下。填好里面的 `qas.base_url`（**你自己部署的**
-quark-auto-save 地址）、`qas.token`、`notify.base_url` / `notify.api_key` / `notify.umo`、
+脚本第一次运行会生成 `config.json` 后停下。填好里面的 `search.pansou_base_url`、
+`search.quark_cookie`、`notify.base_url` / `notify.api_key` / `notify.umo`、
 `watch.items` 后**再跑一次** `install.sh`，它才会安装定时任务（默认每天 09:00 / 21:00）。
 `config.json` 里还留着 `example.com` 占位符时，脚本会拒绝继续。
 
@@ -369,7 +350,7 @@ quark-auto-save 地址）、`qas.token`、`notify.base_url` / `notify.api_key` /
 验证与排障：
 
 ```bash
-.venv/bin/python watcher.py --dry-run    # 看会建什么任务
+.venv/bin/python watcher.py --dry-run    # 看会发现什么新资源、会转存什么
 .venv/bin/python watcher.py --list       # 看快照统计
 tail -f logs/cron.log                    # 看定时运行日志
 ```
@@ -426,9 +407,13 @@ bash deploy/install-plugin.sh --no-reload          # 装完不重载，自己去
 | --- | --- |
 | `目录` / `追更列表` / `追更状态` / `清理` / `取消` | 中文快捷词，不用加斜杠 |
 | `/搜索 关键词` | 搜索资源并显示前 8 条分享链接 |
-| `/保存 夸克分享链接 [任务名]` | 创建 qas 任务并请求立即执行 |
-| `/追更 关键词` | 立即搜索并为未建过任务的新资源建 qas 任务（受 `max_new_per_run` 限流） |
-| `/追更列表` / `/追更状态` | 列出监听词 / 查看基线、已建、待建、失败数量 |
+| `/保存 夸克分享链接 [任务名]` | 直连夸克转存分享链接 |
+| `/追更 关键词` | 立即用 PanSou 搜索，并对未见过的新资源受控增量直连转存（受 `max_new_per_run` 限流） |
+| `/追更列表` / `/追更状态` | 列出监听词 / 查看基线、已转存、待转存、失败统计 |
+| `/删剧 剧名` | 查找追更任务和保存清单，预览要删除的任务与网盘文件 |
+| `/确认删剧` | 删除追更任务，并按清单删除网盘文件（进入夸克回收站） |
+| `/只删任务` | 仅删除追更任务，保留网盘文件 |
+| `/取消删除` | 放弃当前待确认的删除操作 |
 | `我想看 片名` | 交互搜片：豆瓣海报 + 评分 + 最多 6 条按相关度排序的夸克资源 |
 | `1` / `2`… | 保存上一条搜索结果里的第 N 条；`/取消` 退出 |
 | `/目录 [路径或短名] [页码]` | 浏览网盘目录，每页 30 项，序号是**全量序号** |
@@ -447,7 +432,7 @@ bash deploy/install-plugin.sh --no-reload          # 装完不重载，自己去
 安全边界：所有写操作只允许在 `manage.roots` 白名单内；不能把目录移进自己的子目录；
 `清空/删除/格式化 整个网盘` 这类指令直接拒绝。
 
-插件和 cron watcher **共用同一份快照**（`data/state.json`），所以两边不会重复建任务。
+插件和 cron watcher **共用同一份快照**（`data/state.json`），所以两边不会重复转存同一链接。
 关键词必须先写进 `config.json` 的 `watch.items`，插件才接受它——这是为了防止有人随便发个词就灌一堆任务。
 `/搜索` 可搜索任意关键词；`/保存` 面向夸克链接，按 `watch.items` 第一项的保存目录保存（没有监听项时保存到根目录下的同名文件夹）。
 
@@ -465,31 +450,39 @@ bash deploy/install-plugin.sh --no-reload          # 装完不重载，自己去
 
 ## 已知限制
 
-- **搜索质量取决于聚合源。** qas 的 `/task_suggestions` 实测走 PanSou，是泛匹配；标题过滤是必要手段，不是可选项。
-- **同标题换链接会触发新任务。** 快照同时比较标题和链接指纹：同标题、同链接会去重，同标题换了分享链接（如作者重发）会识别为新资源并新建任务；每个新链接都可能增加 qas 任务。
-- **任务会累积。** 默认给任务设 30 天到期日，但没有自动清理。定期用 `--list` 看 `created` 数量，必要时在 qas WebUI 手动清理。
-- **CloudSaver 源未经生产验证。** `/api/search` 的结构是从线上前端 JS 里逆出来的，字段解析写了多候选容错，但没在真实登录态下跑过完整链路。
-- **凭证风险。** qas 的 `/data` 接口会返回夸克 cookie 原文，AstrBot 的 `bot` scope 会返回 QQ AppSecret 和微信 token。`config.json` 已在 `.gitignore` 里，别提交。
+- **搜索质量取决于 PanSou。** 聚合结果是泛匹配，标题过滤是必要手段；关键词太宽会带来大量无关结果。
+- **同标题换链接仍可能被当作新资源。** 快照同时比较标题和链接指纹：同标题、同链接会去重，同标题但只要分享链接变化仍会再次转存。
+- **转存会消耗夸克配额和容量。** `max_new_per_run` 只限制单轮数量，历史文件仍会累积；定期用 `--list` 或 `/追更状态` 检查，必要时用 `/删剧` 清理。
+- **保存清单决定能否精准删文件。** 新转存会写入 `ManifestStore`；清单记录上线前的旧数据没有文件列表，只能用 `/只删任务` 删除追更项，网盘文件需在夸克 App 里手动清理。
+- **凭证风险。** `config.json` 会保存夸克 cookie 和 AstrBot API Key；它已在 `.gitignore` 里，别提交或粘贴到公开日志。
 
 ## 目录结构
 
 ```
 CloudSaver-Bot/
-├── watcher.py          主程序：搜索 → diff → 建任务 → 通知
+├── watcher.py          主程序：搜索 → diff → 直连转存 → 通知
+├── serve.py            Web UI / 个人微信 IM 服务入口
 ├── csw/
 │   ├── config.py       配置加载（JSON + 环境变量覆盖 + 脱敏视图）
-│   ├── models.py       统一的资源条目模型
-│   ├── qas.py          quark-auto-save 客户端
-│   ├── cloudsaver.py   CloudSaver 客户端（备选源）
-│   ├── notify.py       AstrBot 通知客户端
+│   ├── pansou.py       PanSou 搜索客户端
+│   ├── search_service.py 搜索结果聚合与适配
+│   ├── follow.py       keyword / share 追更流程
+│   ├── quark_save.py   夸克分享解析与直连转存
+│   ├── quark_drive.py  夸克网盘操作
+│   ├── driveflow.py    网盘浏览、移动、分享、删除等流程
 │   ├── store.py        快照存储（原子写）
-│   └── utils.py        分享码提取、文件名清洗
+│   ├── manifest.py     转存文件清单，用于精准删剧
+│   ├── notify.py       AstrBot 通知客户端
+│   └── commands/       聊天指令实现
+├── astrbot-plugin/     AstrBot 插件壳
+├── deploy/             安装、cookie 更新、systemd 脚本
+├── tests/              unittest 测试
 ├── config.example.json
-├── data/               快照（gitignore）
+├── data/               快照与绑定信息（gitignore）
 └── logs/
 ```
 
 ## 许可
 
-本仓库只通过 HTTP 接口调用 quark-auto-save 与 CloudSaver，不修改也不内嵌它们的代码。
-注意 qas 本身是 AGPL-3.0：若你修改 qas 源码并对公网提供服务，需要开源你的修改。
+本仓库不内嵌 PanSou、AstrBot 或其他第三方项目的源码，只通过 HTTP 接口调用外部服务。
+PanSou 与 AstrBot 分别遵循各自许可证；部署或修改它们时，请同时遵守对应项目的要求。

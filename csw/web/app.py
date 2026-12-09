@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import re
 import secrets
 import time
 from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
@@ -53,6 +55,11 @@ class LlmPayload(BaseModel):
     api_key: str = ""
     model: str = ""
     max_tool_rounds: int = 4
+
+
+class LlmModelsPayload(BaseModel):
+    base_url: str = ""
+    api_key: str = ""
 
 
 class AuthPayload(BaseModel):
@@ -116,6 +123,15 @@ class VerifyCodePayload(BaseModel):
 class UnbindPayload(BaseModel):
     bot_id: str = ""
     all: bool = False
+
+
+def _normalize_base_url(url: str) -> str:
+    u = url.strip().rstrip("/")
+    if not u:
+        return ""
+    if re.search(r"/v\d+$", u):
+        return u
+    return u + "/v1"
 
 
 def _mask(value: str, keep: int = 4) -> str:
@@ -415,11 +431,39 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "presets": LLM_PRESETS,
         }
 
+    @app.post("/api/llm/models")
+    async def list_llm_models(payload: LlmModelsPayload):
+        llm = state.config.llm
+        key = payload.api_key.strip() or llm.api_key
+        url = _normalize_base_url(payload.base_url or llm.base_url)
+        if not url:
+            raise HTTPException(400, "Base URL 不能为空")
+        if not key:
+            raise HTTPException(400, "缺少 API Key")
+        try:
+            resp = await asyncio.to_thread(
+                httpx.get,
+                f"{url}/models",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=15,
+            )
+            if not (200 <= resp.status_code < 300):
+                raise HTTPException(400, f"拉取失败：HTTP {resp.status_code}")
+            data = resp.json().get("data", [])
+            models = set()
+            for item in data:
+                model_id = item.get("id") if isinstance(item, dict) else item
+                if isinstance(model_id, str) and model_id:
+                    models.add(model_id)
+            return {"ok": True, "models": sorted(models)}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, f"拉取失败：{exc}") from exc
+
     @app.post("/api/llm")
     async def post_llm(payload: LlmPayload):
-        base_url = payload.base_url.strip().rstrip("/")
-        if base_url and not base_url.endswith("/v1"):
-            base_url += "/v1"
+        base_url = _normalize_base_url(payload.base_url)
         state.config.llm = LlmConfig(
             enabled=payload.enabled, base_url=base_url,
             api_key=payload.api_key.strip(), model=payload.model.strip(),

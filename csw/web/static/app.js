@@ -193,7 +193,10 @@ $("unbind-all").onclick = async () => {
 $("bind-start").onclick = async () => {
   try {
     const data = await api("/api/bind/start", { method: "POST" });
-    $("bind-qr").innerHTML = `<img class="qr" src="${data.qr_png}?t=${Date.now()}"><p class="muted">5 分钟内有效：${data.qrcode_url}</p>`;
+          const qr = qrSrc(data.qr_png);
+      $("bind-qr").innerHTML = qr
+        ? `<img class="qr" src="${qr}"><p class="muted">5 分钟内有效：${data.qrcode_url}</p>`
+        : `<p class="muted">二维码生成失败：服务端缺少 qrcode 依赖或生成异常，请刷新重试</p><p class="muted">5 分钟内有效：${data.qrcode_url}</p>`;
     out("account-out", data);
   } catch (error) { showError("account-out", error); }
 };
@@ -469,4 +472,38 @@ startApp();
       notifyWatch('添加失败: ' + err);
     });
   }, true);
+})();
+
+function qrSrc(qr_png) {
+  const v = String(qr_png || "").trim();
+  if (!v) return "";
+  if (v.startsWith("/") || v.startsWith("http")) return `${v}?t=${Date.now()}`;
+  return `data:image/png;base64,${v}`;
+}
+
+(function () {
+  function setupP17Models() {
+    const btn = $("llm-fetch-models");
+    if (!btn) { setTimeout(setupP17Models, 100); return; }
+    btn.addEventListener("click", async () => {
+      const box = $("llm-model-list");
+      box.textContent = "";
+      try {
+        const data = await api("/api/llm/models", {
+          method: "POST",
+          body: { base_url: $("llm-base").value, api_key: $("llm-key").value }
+        });
+        const models = (data && data.models) || [];
+        if (!models.length) { box.textContent = "未拉取到模型"; return; }
+        models.forEach((m) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = m;
+          b.addEventListener("click", () => { $("llm-model").value = m; box.textContent = ""; });
+          box.appendChild(b);
+        });
+      } catch (error) { showError("llm-out", error); }
+    });
+  }
+  setupP17Models();
 })();

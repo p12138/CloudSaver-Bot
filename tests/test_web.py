@@ -198,6 +198,40 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("abcd", current["api_key"])
         self.assertIn("ijkl", current["api_key"])
 
+    def test_llm_models_endpoint_validation(self):
+        empty = self._post("/api/llm/models", {"base_url": ""})
+        self.assertEqual(empty.status_code, 400)
+        unreachable = self._post(
+            "/api/llm/models", {"base_url": "http://127.0.0.1:1"}
+        )
+        self.assertEqual(unreachable.status_code, 400)
+
+    def test_llm_base_url_normalize(self):
+        saved = self._post("/api/llm", {
+            "enabled": True,
+            "base_url": "https://api.example.com",
+            "model": "m",
+            "api_key": "sk-test",
+        })
+        self.assertEqual(saved.status_code, 200)
+        loaded = self._get("/api/llm")
+        self.assertEqual(
+            loaded.json()["base_url"], "https://api.example.com/v1"
+        )
+
+        saved = self._post("/api/llm", {
+            "enabled": True,
+            "base_url": "https://open.bigmodel.cn/api/paas/v4",
+            "model": "m",
+            "api_key": "sk-test",
+        })
+        self.assertEqual(saved.status_code, 200)
+        loaded = self._get("/api/llm")
+        self.assertEqual(
+            loaded.json()["base_url"],
+            "https://open.bigmodel.cn/api/paas/v4",
+        )
+
     def test_watch_crud_persists_to_config(self):
         created = self._post("/api/watch", {
             "keyword": "流浪地球", "save_path": "/movies", "source": "auto",
