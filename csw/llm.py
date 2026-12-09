@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -201,6 +202,11 @@ class LLMClient:
                 if origin and _accepts_origin(tool.handler):
                     arguments["origin"] = origin
                 output = tool.handler(**arguments)
+                # 工具 handler 可能是 async（serve.py 注册的都是 async）；
+                # reply 跑在 to_thread 或同步单测里，此线程没有运行中的 loop，
+                # 用 asyncio.run 真正执行，而不是把 coroutine 当字符串返回。
+                if inspect.isawaitable(output):
+                    output = asyncio.run(output)
                 if isinstance(output, ToolResponse):
                     result = output
                 else:

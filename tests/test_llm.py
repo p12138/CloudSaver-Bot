@@ -104,6 +104,35 @@ class LLMClientTest(unittest.TestCase):
         self.assertEqual(tool_messages[0]["content"], "value=x")
 
     @patch("csw.llm.httpx", FakeHttpx)
+    def test_async_tool_handler_is_awaited(self):
+        """serve.py 注册的工具都是 async：必须真正执行，不能把 coroutine 当字符串返回。"""
+        executed = []
+
+        async def async_lookup(value):
+            executed.append(value)
+            return f"async value={value}"
+
+        FakeHttpxClient.responses = [
+            FakeResponse({"choices": [{"message": {
+                "role": "assistant", "content": None,
+                "tool_calls": [{"id": "call-1", "function": {
+                    "name": "lookup", "arguments": json.dumps({"value": "x"}),
+                }}],
+            }, "finish_reason": "tool_calls"}]}),
+            FakeResponse({"choices": [{"message": {
+                "role": "assistant", "content": "done",
+            }, "finish_reason": "stop"}]}),
+        ]
+        client = LLMClient(self.config)
+        client.register_tool("lookup", "lookup", {"type": "object", "properties": {"value": {"type": "string"}}},
+                             async_lookup)
+        self.assertEqual(client.reply("find x", "ilink:u1"), "done")
+        self.assertEqual(executed, ["x"])
+        tool_messages = [message for message in FakeHttpxClient.calls[1][1]["json"]["messages"]
+                         if message["role"] == "tool"]
+        self.assertEqual(tool_messages[0]["content"], "async value=x")
+
+    @patch("csw.llm.httpx", FakeHttpx)
     def test_max_tool_rounds_exhausted_returns_text_without_raise(self):
         FakeHttpxClient.responses = [
             FakeResponse({"choices": [{"message": {
