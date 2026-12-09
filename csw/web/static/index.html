@@ -13,7 +13,7 @@
     .header-actions { display: flex; align-items: center; gap: 10px; }
     main { max-width: 780px; margin: 0 auto; padding: 0 12px 40px; }
     nav { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 12px; }
-    button, input, select { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
+    button, input, select, textarea { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
     button { cursor: pointer; background: #ffffff18; }
     button.primary { background: var(--accent); border-color: var(--accent); color: white; }
     button.danger { background: #d64545; border-color: #d64545; color: white; }
@@ -22,7 +22,8 @@
     section.active { display: block; }
     h2 { margin: 0 0 12px; font-size: 17px; }
     label { display: block; margin: 8px 0 4px; color: #aebbd0; font-size: 13px; }
-    input, select { width: 100%; }
+    input, select, textarea { width: 100%; }
+    textarea { resize: vertical; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
     .row > * { flex: 1 1 160px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
@@ -67,6 +68,7 @@
     <button data-tab="search">搜索转存</button>
     <button data-tab="watch">追更</button>
     <button data-tab="drive">网盘管理</button>
+    <button data-tab="settings">设置</button>
   </nav>
 
   <section id="tab-llm" class="active">
@@ -118,6 +120,30 @@
     <div class="row"><input id="drive-move-target" placeholder="移动目标目录"><button id="drive-move">移动</button></div>
     <div class="row"><input id="drive-new-name" placeholder="新名称"><button id="drive-rename">重命名</button></div>
     <pre id="drive-out"></pre>
+  </section>
+
+  <section id="tab-settings">
+    <h2>设置</h2>
+    <label>启用的搜索源</label>
+    <div class="row">
+      <label><input id="src-pansou" type="checkbox" style="width:auto"> pansou</label>
+      <label><input id="src-cloudsaver" type="checkbox" style="width:auto"> CloudSaver</label>
+      <label><input id="src-qas" type="checkbox" style="width:auto"> qas</label>
+    </div>
+    <label>pansou 地址</label><input id="pansou-base">
+    <label>请求超时（秒）</label><input id="pansou-timeout" type="number" min="1" max="120">
+    <label><input id="pansou-refresh" type="checkbox" style="width:auto"> 强制刷新</label>
+    <label><input id="cs-enabled" type="checkbox" style="width:auto"> 启用 CloudSaver</label>
+    <label>CloudSaver 地址</label><input id="cs-base">
+    <label>CloudSaver 用户名</label><input id="cs-user">
+    <label>CloudSaver 密码</label><input id="cs-pass" type="password" autocomplete="off">
+    <label>qas 地址</label><input id="qas-base">
+    <label>qas Token</label><input id="qas-token" type="password" autocomplete="off">
+    <label>夸克网盘 cookie</label>
+    <textarea id="quark-cookie" rows="4" placeholder="留空表示不修改" autocomplete="off"></textarea>
+    <div class="actions"><button id="quark-test">测试夸克登录</button></div>
+    <div class="actions"><button class="primary" id="settings-save">保存设置</button></div>
+    <pre id="settings-out"></pre>
   </section>
 </main>
 <script src="/app.js"></script>

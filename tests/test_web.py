@@ -38,6 +38,7 @@ class WebApiTests(unittest.TestCase):
 
         self.drive = SimpleNamespace(
             stat=lambda path: SimpleNamespace(fid="f1", name="demo.mkv", is_dir=False, size=10, path=path),
+            list_dir=lambda fid="0", pdir_fid=None: [SimpleNamespace(fid="root1", name="root.mkv", is_dir=False, size=7)],
             delete_sync=lambda fids: self.deleted.append(fids),
             share=lambda fids, title: SimpleNamespace(url="https://pan.example/s/1", passcode="1234"),
             resolve_path=lambda path: "dir1",
@@ -135,24 +136,12 @@ class WebApiTests(unittest.TestCase):
         state = anon.get("/api/auth/state").json()
         self.assertTrue(state["initialized"])
         self.assertEqual(state["username"], "")
-
-        # 已初始化后再次 setup 必须拒绝
-        self.assertEqual(
-            anon.post("/api/auth/setup", json={"username": "other", "password": "secret1"}).status_code,
-            400,
-        )
-        # 密码错误
-        self.assertEqual(
-            anon.post("/api/auth/login", json={"username": "admin", "password": "wrong1"}).status_code,
-            401,
-        )
-        # 密码正确 → 下发 cookie，接口可用
+        self.assertEqual(anon.post("/api/auth/setup", json={"username": "other", "password": "secret1"}).status_code, 400)
+        self.assertEqual(anon.post("/api/auth/login", json={"username": "admin", "password": "wrong1"}).status_code, 401)
         ok = anon.post("/api/auth/login", json={"username": "admin", "password": "secret1"})
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(anon.get("/api/llm").status_code, 200)
         self.assertIn("csw_session", anon.cookies)
-
-        # 登出后原 cookie 失效
         self.assertEqual(anon.post("/api/auth/logout").status_code, 200)
         self.assertEqual(anon.get("/api/llm").status_code, 401)
 
@@ -298,6 +287,66 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(rename.status_code, 200)
         self.assertEqual(self.renamed, [("f1", "new.mkv")])
 
+
+
+    def test_settings_search_masks_secrets(self):
+        cookie = "quark-cookie-0123456789abcdefghijklmnopqrstuvwxyz"
+        password = "cloud-password-0123456789abcdef"
+        posted = self._post("/api/settings/search", {
+            "sources": ["pansou", "pansou"],
+            "pansou_base_url": " https://pansou.example/ ",
+            "pansou_timeout": 30,
+            "cloudsaver_enabled": True,
+            "cloudsaver_base_url": " https://cloudsaver.example/ ",
+            "cloudsaver_username": "demo-user",
+            "cloudsaver_password": password,
+            "quark_cookie": cookie,
+        })
+        self.assertEqual(posted.status_code, 200, posted.text)
+        data = self._get("/api/settings/search").json()
+        self.assertEqual(data["sources"], ["pansou"])
+        self.assertEqual(data["pansou"]["base_url"], "https://pansou.example")
+        self.assertEqual(data["cloudsaver"]["base_url"], "https://cloudsaver.example")
+        self.assertEqual(data["cloudsaver"]["username"], "demo-user")
+        self.assertEqual(data["quark"]["length"], len(cookie))
+        self.assertEqual(data["quark"]["source"], "config")
+        self.assertNotEqual(data["cloudsaver"]["password"], password)
+        self.assertTrue(data["cloudsaver"]["password"].startswith(password[:4]))
+        self.assertTrue(data["cloudsaver"]["password"].endswith(password[-4:]))
+        self.assertNotIn(password, posted.text)
+        self.assertNotIn(cookie, posted.text)
+        self.assertTrue(data["quark"]["cookie"].startswith(cookie[:8]))
+        self.assertTrue(data["quark"]["cookie"].endswith(cookie[-8:]))
+
+    def test_settings_search_validation(self):
+        self.assertEqual(self._post("/api/settings/search", {"sources": []}).status_code, 400)
+        self.assertEqual(self._post("/api/settings/search", {"sources": ["bogus"]}).status_code, 400)
+        self.assertEqual(self._post("/api/settings/search", {
+            "sources": ["pansou"], "pansou_base_url": "",
+        }).status_code, 400)
+
+    def test_settings_quark_test_requires_cookie(self):
+        original = self.mods["quark_cookie"]
+        self.mods["quark_cookie"] = lambda cfg, mods: ""
+        try:
+            missing = self._post("/api/settings/quark/test")
+        finally:
+            self.mods["quark_cookie"] = original
+        self.assertEqual(missing.status_code, 400)
+
+        saved = self._post("/api/settings/search", {
+            "sources": ["pansou"],
+            "pansou_base_url": "https://pansou.example",
+            "quark_cookie": "cookie",
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        tested = self._post("/api/settings/quark/test")
+        self.assertEqual(tested.status_code, 200, tested.text)
+        data = tested.json()
+        self.assertTrue(data["ok"])
+        self.assertGreaterEqual(data["root_count"], 1)
+        self.assertEqual(data["sample"], ["root.mkv"])
+        self.assertEqual(data["cookie_source"], "config")
 
 if __name__ == "__main__":
     unittest.main()

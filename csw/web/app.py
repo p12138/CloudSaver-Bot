@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from csw.commands.search import search_items
-from csw.config import AppConfig, LlmConfig, WatchItem
+from csw.config import AppConfig, CloudSaverConfig, LlmConfig, QasConfig, SearchConfig, WatchItem
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
@@ -70,6 +70,20 @@ class WatchPayload(BaseModel):
 
 class SearchPayload(BaseModel):
     keyword: str
+
+
+class SearchSettingsPayload(BaseModel):
+    sources: list[str] = []
+    pansou_base_url: str = ""
+    pansou_timeout: int = 20
+    pansou_refresh: bool = False
+    quark_cookie: str = ""
+    cloudsaver_enabled: bool = False
+    cloudsaver_base_url: str = ""
+    cloudsaver_username: str = ""
+    cloudsaver_password: str = ""
+    qas_base_url: str = ""
+    qas_token: str = ""
 
 
 class SavePayload(BaseModel):
@@ -238,6 +252,35 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
     )
 
+    def search_settings_dict() -> dict:
+        cfg = state.config
+        cookie = cfg.search.quark_cookie
+        qas_ready = bool(cfg.qas.base_url and cfg.qas.token)
+        return {
+            "sources": list(cfg.search.sources),
+            "available_sources": ["pansou", "cloudsaver", "qas"],
+            "pansou": {
+                "base_url": cfg.search.pansou_base_url,
+                "timeout": cfg.search.pansou_timeout,
+                "refresh": cfg.search.pansou_refresh,
+            },
+            "cloudsaver": {
+                "enabled": cfg.cloudsaver.enabled,
+                "base_url": cfg.cloudsaver.base_url,
+                "username": cfg.cloudsaver.username,
+                "password": _mask(cfg.cloudsaver.password),
+            },
+            "qas": {
+                "base_url": cfg.qas.base_url,
+                "token": _mask(cfg.qas.token),
+            },
+            "quark": {
+                "cookie": _mask(cookie, 8),
+                "length": len(cookie),
+                "source": "config" if cookie else ("qas" if qas_ready else ""),
+            },
+        }
+
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
         path = request.url.path
@@ -372,6 +415,83 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             return {"ok": True, "content": str(message.get("content") or "")[:200]}
         except Exception as exc:
             raise ApiError(f"连接失败：{exc}") from exc
+
+    @app.get("/api/settings/search")
+    async def get_search_settings():
+        return search_settings_dict()
+
+    @app.post("/api/settings/search")
+    async def post_search_settings(payload: SearchSettingsPayload):
+        sources = []
+        for source in payload.sources:
+            if source not in sources:
+                sources.append(source)
+        if not sources:
+            raise ApiError("至少启用一个搜索源")
+        available = {"pansou", "cloudsaver", "qas"}
+        for source in sources:
+            if source not in available:
+                raise ApiError(f"未知搜索源：{source}")
+
+        pansou_base_url = payload.pansou_base_url.strip().rstrip("/")
+        if "pansou" in sources and not pansou_base_url:
+            raise ApiError("启用 pansou 必须填写地址")
+        cloudsaver_base_url = payload.cloudsaver_base_url.strip().rstrip("/")
+        if payload.cloudsaver_enabled and not cloudsaver_base_url:
+            raise ApiError("启用 CloudSaver 必须填写地址")
+        qas_base_url = payload.qas_base_url.strip().rstrip("/")
+        pansou_timeout = max(1, min(120, payload.pansou_timeout))
+
+        old_search = state.config.search
+        old_cloudsaver = state.config.cloudsaver
+        old_qas = state.config.qas
+        quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
+        cloudsaver_password = payload.cloudsaver_password.strip() or old_cloudsaver.password
+        qas_token = payload.qas_token.strip() or old_qas.token
+        state.config.search = SearchConfig(
+            sources=sources,
+            pansou_base_url=pansou_base_url,
+            pansou_timeout=pansou_timeout,
+            pansou_refresh=payload.pansou_refresh,
+            quark_cookie=quark_cookie,
+            reply_style=old_search.reply_style,
+        )
+        state.config.cloudsaver = CloudSaverConfig(
+            enabled=payload.cloudsaver_enabled,
+            base_url=cloudsaver_base_url,
+            username=payload.cloudsaver_username.strip(),
+            password=cloudsaver_password,
+        )
+        state.config.qas = QasConfig(
+            base_url=qas_base_url,
+            token=qas_token,
+        )
+        state.save_config()
+        return search_settings_dict()
+
+    @app.post("/api/settings/quark/test")
+    async def test_quark_settings():
+        mods = state.active_mods()
+        try:
+            cookie = await asyncio.to_thread(
+                mods["quark_cookie"], state.config, mods
+            )
+        except Exception as exc:
+            raise ApiError(f"夸克校验失败：{exc}") from exc
+        if not cookie:
+            raise ApiError("还没有配置夸克 cookie")
+        try:
+            drive = await state.drive()
+            items = await asyncio.to_thread(drive.list_dir, "0")
+        except Exception as exc:
+            raise ApiError(f"夸克校验失败：{exc}") from exc
+        qas_ready = bool(state.config.qas.base_url and state.config.qas.token)
+        return {
+            "ok": True,
+            "root_count": len(items),
+            "sample": [item.name for item in items[:5]],
+            "cookie_source": "config" if state.config.search.quark_cookie else ("qas" if qas_ready else ""),
+        }
 
     @app.get("/api/accounts")
     async def accounts():
