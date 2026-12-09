@@ -190,7 +190,13 @@ def create_app(runtime, token: str) -> FastAPI:
     @app.middleware("http")
     async def auth(request: Request, call_next):
         path = request.url.path
-        if path == "/api/health" or path.startswith("/qr/"):
+        if (
+            path == "/"
+            or path == "/app.js"
+            or path == "/api/health"
+            or path.startswith("/qr/")
+            or not path.startswith("/api/")
+        ):
             return await call_next(request)
         if not _authorized(request, token):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)

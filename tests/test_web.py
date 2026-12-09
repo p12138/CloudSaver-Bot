@@ -91,11 +91,22 @@ class WebApiTests(unittest.TestCase):
     def _post(self, path, body=None):
         return self.client.post(path, json=body or {}, headers={"Authorization": "Bearer secret-token"})
 
-    def test_unauthorized_requests_are_rejected(self):
+    def test_static_pages_are_public_and_api_requires_token(self):
+        index = self.client.get("/")
+        self.assertEqual(index.status_code, 200)
+        self.assertIn('id="login"', index.text)
+
+        self.assertEqual(self.client.get("/?token=xxx").status_code, 200)
+        self.assertEqual(self.client.get("/api/llm?token=secret-token").status_code, 200)
         self.assertEqual(self.client.get("/api/llm").status_code, 401)
         self.assertEqual(self.client.post("/api/search", json={"keyword": "x"}).status_code, 401)
-        self.assertEqual(self.client.get("/").status_code, 401)
         self.assertEqual(self.client.get("/api/health").status_code, 200)
+        self.assertNotEqual(self.client.get("/favicon.ico").status_code, 401)
+
+        app_js = self.client.get("/app.js")
+        self.assertEqual(app_js.status_code, 200)
+        self.assertIn("localStorage", app_js.text)
+        self.assertIn("login", app_js.text.lower())
 
     def test_llm_read_write_masks_api_key_and_appends_v1(self):
         response = self._get("/api/llm")

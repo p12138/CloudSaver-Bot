@@ -1,14 +1,43 @@
-const token = new URLSearchParams(location.search).get("token") || "";
+const TOKEN_KEY = "csw_token";
 const $ = (id) => document.getElementById(id);
 let currentResults = [];
+let currentToken = "";
+
+function queryToken() {
+  return new URLSearchParams(location.search).get("token") || "";
+}
+
+function storedToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+}
+
+function saveToken(value) {
+  try { localStorage.setItem(TOKEN_KEY, value); } catch { /* localStorage may be unavailable */ }
+}
+
+function clearToken() {
+  try { localStorage.removeItem(TOKEN_KEY); } catch { /* localStorage may be unavailable */ }
+}
+
+function setCurrentToken(value) {
+  currentToken = value || "";
+}
+
+function removeTokenFromUrl() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("token")) return;
+  url.searchParams.delete("token");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
 
 async function api(path, options = {}) {
-  options.headers = { ...(options.headers || {}), "Authorization": "Bearer " + token };
+  const headers = { ...(options.headers || {}) };
+  if (currentToken) headers["Authorization"] = "Bearer " + currentToken;
   if (options.body && typeof options.body !== "string") {
-    options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(options.body);
+    headers["Content-Type"] = "application/json";
+    options = { ...options, body: JSON.stringify(options.body) };
   }
-  const response = await fetch(path, options);
+  const response = await fetch(path, { ...options, headers });
   const text = await response.text();
   let data;
   try { data = JSON.parse(text); } catch { data = text; }
@@ -19,6 +48,62 @@ async function api(path, options = {}) {
 function out(id, text) { $(id).textContent = typeof text === "string" ? text : JSON.stringify(text, null, 2); }
 function showError(id, error) { out(id, "错误：" + error.message); }
 
+function showLogin(message = "") {
+  $("login").hidden = false;
+  $("app").hidden = true;
+  $("logout").hidden = true;
+  $("login-error").textContent = message || "令牌无效";
+  $("login-error").hidden = !message;
+  requestAnimationFrame(() => $("login-token").focus());
+}
+
+function showApp() {
+  $("login").hidden = true;
+  $("app").hidden = false;
+  $("logout").hidden = false;
+  $("login-error").hidden = true;
+  $("login-token").value = "";
+}
+
+async function verifyToken(candidate) {
+  setCurrentToken(candidate);
+  try {
+    return await api("/api/llm");
+  } catch {
+    setCurrentToken("");
+    return null;
+  }
+}
+
+async function startApp() {
+  const urlToken = queryToken();
+  const savedToken = storedToken();
+  const candidate = urlToken || savedToken;
+
+  if (urlToken) {
+    saveToken(urlToken);
+    removeTokenFromUrl();
+  }
+
+  if (!candidate) {
+    setCurrentToken("");
+    showLogin();
+    return;
+  }
+
+  const llm = await verifyToken(candidate);
+  if (!llm) {
+    clearToken();
+    showLogin("令牌无效");
+    return;
+  }
+
+  showApp();
+  loadLlm(llm);
+  loadAccounts();
+  loadWatch();
+}
+
 document.querySelectorAll("nav button").forEach((button) => {
   button.onclick = () => {
     document.querySelectorAll("nav button").forEach((item) => item.classList.remove("active"));
@@ -28,9 +113,9 @@ document.querySelectorAll("nav button").forEach((button) => {
   };
 });
 
-async function loadLlm() {
+async function loadLlm(data) {
   try {
-    const data = await api("/api/llm");
+    if (!data) data = await api("/api/llm");
     $("llm-preset").innerHTML = data.presets.map((item) => `<option value="${item.base_url}|${item.model}">${item.name}</option>`).join("");
     $("llm-enabled").checked = data.enabled;
     $("llm-base").value = data.base_url;
@@ -174,6 +259,36 @@ $("drive-rename").onclick = async () => {
   catch (error) { showError("drive-out", error); }
 };
 
-loadLlm();
-loadAccounts();
-loadWatch();
+$("login-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const candidate = $("login-token").value.trim();
+  if (!candidate) {
+    showLogin("令牌无效");
+    return;
+  }
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  $("login-error").hidden = true;
+  try {
+    const llm = await verifyToken(candidate);
+    if (!llm) {
+      showLogin("令牌无效");
+      return;
+    }
+    saveToken(candidate);
+    showApp();
+    loadLlm(llm);
+    loadAccounts();
+    loadWatch();
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$("logout").onclick = () => {
+  clearToken();
+  setCurrentToken("");
+  location.reload();
+};
+
+startApp();

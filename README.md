@@ -61,8 +61,9 @@ python serve.py web --config config.json --host 127.0.0.1 --port 8765 --token �
 ```
 
 也可以设置环境变量 `WEB_TOKEN`，此时命令行可省略 `--token`。未设置令牌时 `web` 命令拒绝启动。
-浏览器打开 `http://127.0.0.1:8765/?token=你的访问令牌`；所有 API 都要求
-`Authorization: Bearer <token>` 或 `?token=`，静态页面同样受保护（健康检查除外）。
+浏览器打开 `http://127.0.0.1:8765/`，在登录页输入访问令牌即可。令牌保存在浏览器
+`localStorage` 中；也可以直接访问 `http://127.0.0.1:8765/?token=你的访问令牌`，页面会
+自动保存并从地址栏移除。所有 API 仍要求 `Authorization: Bearer <token>` 或 `?token=`。
 FastAPI/uvicorn 是**可选依赖**：安装前 `serve.py` 的 `bind/list/run` 等命令不受影响；
 Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他功能。
 

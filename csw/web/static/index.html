@@ -8,7 +8,8 @@
     :root { color-scheme: light dark; --card: #ffffff14; --line: #8884; --accent: #4f8cff; }
     * { box-sizing: border-box; }
     body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0e1420; color: #e8edf5; }
-    header { padding: 18px 16px 10px; font-size: 20px; font-weight: 700; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 780px; margin: 0 auto; padding: 18px 12px 10px; font-size: 20px; font-weight: 700; }
+    header button { font-size: 14px; font-weight: 400; }
     main { max-width: 780px; margin: 0 auto; padding: 0 12px 40px; }
     nav { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 12px; }
     button, input, select { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
@@ -30,11 +31,30 @@
     img.poster { width: 96px; border-radius: 8px; }
     .qr { width: 180px; height: 180px; image-rendering: pixelated; }
     .muted { color: #9fb0c8; font-size: 13px; }
+    #login { min-height: calc(100vh - 62px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .login-card { width: min(100%, 360px); background: #ffffff0a; border: 1px solid var(--line); border-radius: 14px; padding: 24px; box-shadow: 0 18px 50px #0004; }
+    .login-card h1 { margin: 0; font-size: 21px; }
+    .login-card input { margin: 14px 0 12px; }
+    .login-card button { width: 100%; }
+    .login-error { margin: 10px 0 0; color: #ff8a8a; font-size: 13px; }
+    #login[hidden], #app[hidden], #logout[hidden], #login-error[hidden] { display: none; }
   </style>
 </head>
 <body>
-<header>CloudSaver-Bot 控制台</header>
-<main>
+<header>
+  <span>CloudSaver-Bot 控制台</span>
+  <button id="logout" type="button" hidden>退出</button>
+</header>
+<div id="login">
+  <form id="login-form" class="login-card">
+    <h1>输入访问令牌</h1>
+    <p class="muted">令牌只保存在当前浏览器。</p>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="访问令牌" aria-label="访问令牌">
+    <button class="primary" type="submit">登录</button>
+    <p id="login-error" class="login-error" role="alert" hidden>令牌无效</p>
+  </form>
+</div>
+<main id="app" hidden>
   <nav>
     <button data-tab="llm" class="active">模型配置</button>
     <button data-tab="account">微信绑定</button>
