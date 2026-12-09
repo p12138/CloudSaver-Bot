@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let currentResults = [];
+let quarkLoginTimer = null;
+let quarkLoginGeneration = 0;
 // 仅用于 ?token= 兼容（脚本/自动化），只存内存，不落 localStorage。
 let currentToken = "";
 // false = 还没初始化账号（首次使用）；true = 已有账号，显示登录态。
@@ -100,10 +102,12 @@ async function startApp() {
 
 document.querySelectorAll("nav button").forEach((button) => {
   button.onclick = () => {
+    stopQuarkLogin(true);
     document.querySelectorAll("nav button").forEach((item) => item.classList.remove("active"));
     document.querySelectorAll("section").forEach((item) => item.classList.remove("active"));
     button.classList.add("active");
     $("tab-" + button.dataset.tab).classList.add("active");
+    if (button.dataset.tab === "drive") loadQuarkCookie();
   };
 });
 
@@ -132,13 +136,16 @@ async function saveLlm() {
   }});
 }
 $("llm-save").onclick = async () => {
-  try { out("llm-out", await saveLlm()); }
-  catch (error) { showError("llm-out", error); }
+  try {
+    const data = await saveLlm();
+    out("llm-out", "已保存：模型 " + $("llm-model").value + "，API Key " + (data.api_key || "未设置"));
+  } catch (error) { showError("llm-out", error); }
 };
 $("llm-test").onclick = async () => {
   try {
     await saveLlm();
-    out("llm-out", await api("/api/llm/test", { method: "POST" }));
+    const data = await api("/api/llm/test", { method: "POST" });
+    out("llm-out", "HTTP 200，连接成功；模型回复：" + (data.content || "(空)").slice(0, 100));
   } catch (error) { showError("llm-out", error); }
 };
 
@@ -161,6 +168,51 @@ async function loadQuarkCookie() {
     $("quark-cookie").value = "";
     $("quark-cookie").placeholder = data.quark.cookie || "未设置";
   } catch (error) { showError("quark-out", error); }
+}
+
+function stopQuarkLogin(clear = false) {
+  quarkLoginGeneration += 1;
+  if (quarkLoginTimer !== null) {
+    clearInterval(quarkLoginTimer);
+    quarkLoginTimer = null;
+  }
+  if (clear) $("quark-qr").innerHTML = "";
+}
+
+function showQuarkQrMessage(text) {
+  const box = $("quark-qr");
+  box.innerHTML = "";
+  const line = document.createElement("p");
+  line.className = "muted";
+  line.textContent = text;
+  box.appendChild(line);
+}
+
+async function pollQuarkLogin(generation) {
+  if (generation !== quarkLoginGeneration) return;
+  try {
+    const data = await api("/api/quark/login/status");
+    if (generation !== quarkLoginGeneration) return;
+    if (data.ok && data.status === "waiting") return;
+    if (data.ok && data.status === "confirmed") {
+      stopQuarkLogin(false);
+      showQuarkQrMessage("登录成功，Cookie 已保存");
+      out("quark-out", "登录成功，Cookie 已保存");
+      await loadQuarkCookie();
+      return;
+    }
+    stopQuarkLogin(false);
+    let message = data.message || "扫码登录失败，请重试";
+    if (data.status === "expired") message = "二维码已过期，请重新扫码登录";
+    else if (data.status === "no_cookie") message = "登录成功但未获取到有效 Cookie，请重试";
+    else if (data.status === "idle") message = "登录状态已失效，请重新扫码登录";
+    showQuarkQrMessage(message);
+    out("quark-out", message);
+  } catch (error) {
+    if (generation !== quarkLoginGeneration) return;
+    stopQuarkLogin(true);
+    showError("quark-out", error);
+  }
 }
 
 $("settings-save").onclick = async () => {
@@ -191,6 +243,23 @@ $("quark-save").onclick = async () => {
 $("quark-test").onclick = async () => {
   try { out("quark-out", await api("/api/settings/quark/test", { method: "POST" })); }
   catch (error) { showError("quark-out", error); }
+};
+$("quark-qr-login").onclick = async () => {
+  stopQuarkLogin(true);
+  const generation = quarkLoginGeneration;
+  out("quark-out", "");
+  try {
+    const data = await api("/api/quark/login/start", { method: "POST" });
+    if (generation !== quarkLoginGeneration) return;
+    const qr = qrSrc(data.qr_png);
+    if (!qr) throw new Error("二维码生成失败");
+    $("quark-qr").innerHTML = `<img class="qr" src="${qr}"><p class="muted">用夸克 App 扫码，5 分钟内有效</p>`;
+    quarkLoginTimer = setInterval(() => pollQuarkLogin(generation), 3000);
+  } catch (error) {
+    if (generation !== quarkLoginGeneration) return;
+    stopQuarkLogin(true);
+    showError("quark-out", error);
+  }
 };
 
 async function loadAccounts() {

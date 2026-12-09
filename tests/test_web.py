@@ -258,6 +258,32 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("keep", current["api_key"])
         self.assertIn("3456", current["api_key"])
 
+    def test_llm_test_returns_status(self):
+        saved = self._post("/api/llm", {
+            "enabled": True,
+            "base_url": "https://api.example.com",
+            "api_key": "sk-test",
+            "model": "m",
+            "max_tool_rounds": 2,
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        with patch("csw.llm.LLMClient._request", return_value={"content": "pong"}):
+            tested = self._post("/api/llm/test")
+        self.assertEqual(tested.status_code, 200, tested.text)
+        self.assertEqual(
+            tested.json(),
+            {"ok": True, "status": 200, "content": "pong"},
+        )
+
+    def test_quark_login_start_invalid(self):
+        with patch("csw.web.app.httpx.get", side_effect=RuntimeError("offline")):
+            started = self._post("/api/quark/login/start")
+        self.assertEqual(started.status_code, 400, started.text)
+        self.assertIn("获取二维码失败", started.json()["detail"])
+        idle = self._get("/api/quark/login/status")
+        self.assertEqual(idle.status_code, 200)
+        self.assertEqual(idle.json(), {"ok": False, "status": "idle"})
+
     def test_watch_crud_persists_to_config(self):
         created = self._post("/api/watch", {
             "keyword": "流浪地球", "save_path": "/movies", "source": "auto",

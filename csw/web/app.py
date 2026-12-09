@@ -11,6 +11,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -239,6 +240,7 @@ class WebState:
     def __init__(self, runtime):
         self.runtime = runtime
         self.pending: dict[str, dict] = {}
+        self.quark_login: dict = {}
         self.bind: dict = {
             "status": "idle", "bot_id": "", "qrcode_url": "", "qr_png": "",
             "error": "", "task": None, "future": None,
@@ -484,7 +486,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             message = await asyncio.to_thread(
                 client._request, [{"role": "user", "content": "ping"}]
             )
-            return {"ok": True, "content": str(message.get("content") or "")[:200]}
+            return {
+                "ok": True,
+                "status": 200,
+                "content": str(message.get("content") or "")[:200],
+            }
         except Exception as exc:
             raise ApiError(f"连接失败：{exc}") from exc
 
@@ -548,6 +554,133 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         )
         state.save_config()
         return search_settings_dict()
+
+    @app.post("/api/quark/login/start")
+    async def start_quark_qr_login():
+        state.quark_login = {}
+        request_id = str(uuid4())
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Referer": "https://pan.quark.cn/",
+            "Origin": "https://pan.quark.cn",
+        }
+        try:
+            response = await asyncio.to_thread(
+                httpx.get,
+                "https://uop.quark.cn/cas/ajax/getTokenForQrcodeLogin",
+                params={"client_id": 532, "v": "1.2", "request_id": request_id},
+                headers=headers,
+                timeout=15,
+            )
+            if not (200 <= response.status_code < 300):
+                raise RuntimeError(f"HTTP {response.status_code}")
+            data = response.json()
+            if data.get("status") != 2000000:
+                message = (
+                    data.get("message")
+                    or data.get("msg")
+                    or f"status {data.get('status')}"
+                )
+                raise RuntimeError(str(message))
+            members = (data.get("data") or {}).get("members") or {}
+            token = str(members.get("token") or "").strip()
+            if not token:
+                raise RuntimeError("响应缺少 token")
+            qr_url = f"https://su.quark.cn/4_eMHBJ?token={token}"
+            png = await asyncio.to_thread(qr_png_bytes, qr_url)
+            if not png:
+                raise RuntimeError("二维码生成失败")
+        except Exception as exc:
+            raise HTTPException(400, f"获取二维码失败：{exc}") from exc
+
+        state.quark_login = {
+            "token": token,
+            "request_id": request_id,
+            "created_at": time.time(),
+        }
+        return {
+            "ok": True,
+            "qr_png": base64.b64encode(png).decode("ascii"),
+            "token": token,
+            "request_id": request_id,
+        }
+
+    @app.get("/api/quark/login/status")
+    async def get_quark_qr_login_status():
+        login = state.quark_login
+        if not login:
+            return {"ok": False, "status": "idle"}
+        if time.time() - float(login.get("created_at", 0)) > 300:
+            state.quark_login = {}
+            return {"ok": False, "status": "expired"}
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Referer": "https://pan.quark.cn/",
+            "Origin": "https://pan.quark.cn",
+        }
+        try:
+            response = await asyncio.to_thread(
+                httpx.get,
+                "https://uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken",
+                params={
+                    "client_id": 532,
+                    "v": "1.2",
+                    "token": login["token"],
+                    "request_id": login["request_id"],
+                },
+                headers=headers,
+                timeout=15,
+            )
+            data = response.json()
+            if data.get("status") != 2000000:
+                return {"ok": True, "status": "waiting"}
+
+            members = (data.get("data") or {}).get("members") or {}
+            service_ticket = str(members.get("service_ticket") or "").strip()
+            if not service_ticket:
+                state.quark_login = {}
+                return {"ok": False, "status": "no_cookie"}
+
+            info = await asyncio.to_thread(
+                httpx.get,
+                (
+                    "https://pan.quark.cn/account/info"
+                    f"?st={quote(service_ticket, safe='')}&lw=scan"
+                ),
+                headers=headers,
+                timeout=15,
+            )
+            cookies = {}
+            for item in info.cookies.jar:
+                domain = str(getattr(item, "domain", "")).lstrip(".").lower()
+                if domain == "quark.cn" or domain.endswith(".quark.cn"):
+                    cookies[item.name] = item.value
+            cookie = "; ".join(f"{name}={value}" for name, value in cookies.items())
+        except Exception as exc:
+            state.quark_login = {}
+            return {"ok": False, "status": "error", "message": str(exc)}
+
+        if "__pus" not in cookies or "__uid" not in cookies:
+            state.quark_login = {}
+            return {"ok": False, "status": "no_cookie"}
+
+        state.config.search.quark_cookie = cookie
+        state.save_config()
+        state.quark_login = {}
+        return {
+            "ok": True,
+            "status": "confirmed",
+            "cookie_masked": _mask(cookie),
+        }
 
     @app.post("/api/settings/quark/test")
     async def test_quark_settings():
