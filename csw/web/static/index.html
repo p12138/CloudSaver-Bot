@@ -10,6 +10,7 @@
     body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0e1420; color: #e8edf5; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 780px; margin: 0 auto; padding: 18px 12px 10px; font-size: 20px; font-weight: 700; }
     header button { font-size: 14px; font-weight: 400; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
     main { max-width: 780px; margin: 0 auto; padding: 0 12px 40px; }
     nav { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 12px; }
     button, input, select { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: #ffffff10; color: inherit; }
@@ -43,15 +44,20 @@
 <body>
 <header>
   <span>CloudSaver-Bot 控制台</span>
-  <button id="logout" type="button" hidden>退出</button>
+  <div class="header-actions"><span id="who" class="muted"></span><button id="logout" type="button" hidden>退出</button></div>
 </header>
 <div id="login">
   <form id="login-form" class="login-card">
-    <h1>输入访问令牌</h1>
-    <p class="muted">令牌只保存在当前浏览器。</p>
-    <input id="login-token" type="password" autocomplete="current-password" placeholder="访问令牌" aria-label="访问令牌">
+    <h1 id="login-title">账号登录</h1>
+    <p class="muted">首次使用请初始化管理员账号；之后使用账号密码登录。</p>
+    <label for="login-user">用户名</label>
+    <input id="login-user" type="text" autocomplete="username" placeholder="用户名" aria-label="用户名">
+    <label for="login-token">密码</label>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
+    <label id="login-confirm-label" for="login-confirm" hidden>确认密码</label>
+    <input id="login-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" aria-label="确认密码" hidden>
     <button class="primary" type="submit">登录</button>
-    <p id="login-error" class="login-error" role="alert" hidden>令牌无效</p>
+    <p id="login-error" class="login-error" role="alert" hidden></p>
   </form>
 </div>
 <main id="app" hidden>

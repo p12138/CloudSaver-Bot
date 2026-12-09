@@ -832,8 +832,7 @@ def build_runtime(config: AppConfig, store: AccountStore):
 async def _run_web(config: AppConfig, store: AccountStore, *, host: str, port: int, token: str,
                    only_bots: list[str] | None = None) -> int:
     token = (token or os.environ.get("WEB_TOKEN") or "").strip()
-    if not token:
-        raise ValueError("Web UI 需要访问令牌：使用 --token 或 WEB_TOKEN 环境变量")
+
     try:
         from csw.web.app import create_app
         import uvicorn

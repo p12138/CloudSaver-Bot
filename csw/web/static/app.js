@@ -1,33 +1,16 @@
-const TOKEN_KEY = "csw_token";
 const $ = (id) => document.getElementById(id);
 let currentResults = [];
+// 仅用于 ?token= 兼容（脚本/自动化），只存内存，不落 localStorage。
 let currentToken = "";
+// false = 还没初始化账号（首次使用）；true = 已有账号，显示登录态。
+let initialized = false;
 
 function queryToken() {
   return new URLSearchParams(location.search).get("token") || "";
 }
 
-function storedToken() {
-  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
-}
-
-function saveToken(value) {
-  try { localStorage.setItem(TOKEN_KEY, value); } catch { /* localStorage may be unavailable */ }
-}
-
-function clearToken() {
-  try { localStorage.removeItem(TOKEN_KEY); } catch { /* localStorage may be unavailable */ }
-}
-
 function setCurrentToken(value) {
   currentToken = value || "";
-}
-
-function removeTokenFromUrl() {
-  const url = new URL(location.href);
-  if (!url.searchParams.has("token")) return;
-  url.searchParams.delete("token");
-  history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
 
 async function api(path, options = {}) {
@@ -37,71 +20,80 @@ async function api(path, options = {}) {
     headers["Content-Type"] = "application/json";
     options = { ...options, body: JSON.stringify(options.body) };
   }
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
   const text = await response.text();
   let data;
   try { data = JSON.parse(text); } catch { data = text; }
-  if (!response.ok) throw new Error((data && data.detail) || text || response.status);
+  if (!response.ok) {
+    const error = new Error((data && data.detail) || text || response.status);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
 function out(id, text) { $(id).textContent = typeof text === "string" ? text : JSON.stringify(text, null, 2); }
 function showError(id, error) { out(id, "错误：" + error.message); }
 
+function setLoginMode(isInit) {
+  initialized = !isInit;
+  $("login-title").textContent = isInit ? "初始化管理员账号" : "账号登录";
+  $("login-confirm").hidden = !isInit;
+  $("login-confirm-label").hidden = !isInit;
+  $("login-confirm").value = "";
+  $("login-token").value = "";
+  $("login-form").querySelector("button").textContent = isInit ? "创建账号并登录" : "登录";
+  $("login-error").hidden = true;
+}
+
 function showLogin(message = "") {
   $("login").hidden = false;
   $("app").hidden = true;
   $("logout").hidden = true;
-  $("login-error").textContent = message || "令牌无效";
-  $("login-error").hidden = !message;
-  requestAnimationFrame(() => $("login-token").focus());
+  $("who").textContent = "";
+  if (message) {
+    $("login-error").textContent = message;
+    $("login-error").hidden = false;
+  } else {
+    $("login-error").hidden = true;
+  }
+  requestAnimationFrame(() => $("login-user").focus());
 }
 
-function showApp() {
+function showApp(username) {
   $("login").hidden = true;
   $("app").hidden = false;
   $("logout").hidden = false;
-  $("login-error").hidden = true;
+  $("who").textContent = username || "";
   $("login-token").value = "";
+  $("login-confirm").value = "";
+  $("login-error").hidden = true;
 }
 
-async function verifyToken(candidate) {
-  setCurrentToken(candidate);
-  try {
-    return await api("/api/llm");
-  } catch {
-    setCurrentToken("");
-    return null;
-  }
+function enterApp(username) {
+  showApp(username);
+  loadLlm();
+  loadAccounts();
+  loadWatch();
 }
 
 async function startApp() {
-  const urlToken = queryToken();
-  const savedToken = storedToken();
-  const candidate = urlToken || savedToken;
+  const token = queryToken();
+  if (token) setCurrentToken(token);
 
-  if (urlToken) {
-    saveToken(urlToken);
-    removeTokenFromUrl();
+  let state = null;
+  try {
+    state = await api("/api/auth/state");
+  } catch (error) {
+    state = { initialized: true, username: "" };
   }
 
-  if (!candidate) {
-    setCurrentToken("");
-    showLogin();
+  if (state && state.username) {
+    enterApp(state.username);
     return;
   }
-
-  const llm = await verifyToken(candidate);
-  if (!llm) {
-    clearToken();
-    showLogin("令牌无效");
-    return;
-  }
-
-  showApp();
-  loadLlm(llm);
-  loadAccounts();
-  loadWatch();
+  setLoginMode(!(state && state.initialized));
+  showLogin("");
 }
 
 document.querySelectorAll("nav button").forEach((button) => {
@@ -261,32 +253,31 @@ $("drive-rename").onclick = async () => {
 
 $("login-form").onsubmit = async (event) => {
   event.preventDefault();
-  const candidate = $("login-token").value.trim();
-  if (!candidate) {
-    showLogin("令牌无效");
-    return;
-  }
+  const username = $("login-user").value.trim();
+  const password = $("login-token").value;
+  const confirm = $("login-confirm").value;
+  const isInit = !initialized;
+
+  if (!username) { showLogin("请填写用户名"); return; }
+  if (password.length < 6) { showLogin("密码至少 6 位"); return; }
+  if (isInit && password !== confirm) { showLogin("两次输入的密码不一致"); return; }
+
   const button = event.currentTarget.querySelector("button");
   button.disabled = true;
   $("login-error").hidden = true;
   try {
-    const llm = await verifyToken(candidate);
-    if (!llm) {
-      showLogin("令牌无效");
-      return;
-    }
-    saveToken(candidate);
-    showApp();
-    loadLlm(llm);
-    loadAccounts();
-    loadWatch();
+    const path = isInit ? "/api/auth/setup" : "/api/auth/login";
+    const data = await api(path, { method: "POST", body: { username, password } });
+    enterApp(data.username || username);
+  } catch (error) {
+    showLogin(error.message || (isInit ? "创建账号失败" : "登录失败"));
   } finally {
     button.disabled = false;
   }
 };
 
-$("logout").onclick = () => {
-  clearToken();
+$("logout").onclick = async () => {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch (error) { /* 已失效也继续退出 */ }
   setCurrentToken("");
   location.reload();
 };

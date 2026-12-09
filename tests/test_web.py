@@ -18,7 +18,7 @@ if HAS_FASTAPI:
 
     from csw.config import AppConfig
     from csw.im.accounts import AccountStore
-    from csw.web.app import create_app
+    from csw.web.app import _reset_login_failures, create_app
 
 
 @unittest.skipUnless(HAS_FASTAPI, "fastapi is an optional dependency")
@@ -74,39 +74,123 @@ class WebApiTests(unittest.TestCase):
             config=self.config, store=self.store, mods=self.mods,
             on_message=None, make_drive_client=lambda: self._drive_client(),
         )
+        # 账号系统：每个用例独立的 web_auth.json；先初始化管理员并登录（cookie 由 TestClient 保存）。
+        self.auth_path = self.root / "web_auth.json"
+        _reset_login_failures()
         # with 上下文让 TestClient 保持常驻 portal（同一事件循环）：
         # 绑定后台任务是 asyncio task，每次请求各起一个临时循环会把它取消掉。
-        self._client_cm = TestClient(create_app(self.runtime, "secret-token"))
+        self._client_cm = TestClient(create_app(self.runtime, "", auth_path=str(self.auth_path)))
         self.client = self._client_cm.__enter__()
         self.addCleanup(self._client_cm.__exit__, None, None, None)
+        setup = self.client.post("/api/auth/setup", json={"username": "admin", "password": "secret1"})
+        self.assertEqual(setup.status_code, 200)
 
     def _drive_client(self):
         async def make():
             return self.drive
         return make()
 
+    def _anon_client(self):
+        """未登录的独立客户端（共享同一个 web_auth.json）。"""
+        cm = TestClient(create_app(self.runtime, "", auth_path=str(self.auth_path)))
+        client = cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+        return client
+
     def _get(self, path, **kwargs):
-        return self.client.get(path, headers={"Authorization": "Bearer secret-token"}, **kwargs)
+        return self.client.get(path, **kwargs)
 
     def _post(self, path, body=None):
-        return self.client.post(path, json=body or {}, headers={"Authorization": "Bearer secret-token"})
+        return self.client.post(path, json=body or {})
 
-    def test_static_pages_are_public_and_api_requires_token(self):
-        index = self.client.get("/")
+    def test_static_pages_are_public_but_api_requires_login(self):
+        anon = self._anon_client()
+        index = anon.get("/")
         self.assertEqual(index.status_code, 200)
         self.assertIn('id="login"', index.text)
+        self.assertIn('id="login-user"', index.text)
+        self.assertIn('id="login-confirm"', index.text)
 
-        self.assertEqual(self.client.get("/?token=xxx").status_code, 200)
-        self.assertEqual(self.client.get("/api/llm?token=secret-token").status_code, 200)
-        self.assertEqual(self.client.get("/api/llm").status_code, 401)
-        self.assertEqual(self.client.post("/api/search", json={"keyword": "x"}).status_code, 401)
-        self.assertEqual(self.client.get("/api/health").status_code, 200)
-        self.assertNotEqual(self.client.get("/favicon.ico").status_code, 401)
+        self.assertEqual(anon.get("/?token=xxx").status_code, 200)
+        self.assertEqual(anon.get("/api/health").status_code, 200)
+        self.assertEqual(anon.get("/api/auth/state").status_code, 200)
+        self.assertEqual(anon.get("/api/llm").status_code, 401)
+        self.assertEqual(anon.post("/api/search", json={"keyword": "x"}).status_code, 401)
+        self.assertNotEqual(anon.get("/favicon.ico").status_code, 401)
 
-        app_js = self.client.get("/app.js")
+        app_js = anon.get("/app.js")
         self.assertEqual(app_js.status_code, 200)
-        self.assertIn("localStorage", app_js.text)
-        self.assertIn("login", app_js.text.lower())
+        self.assertIn("/api/auth/login", app_js.text)
+        self.assertIn("/api/auth/setup", app_js.text)
+        self.assertIn("credentials", app_js.text)
+        # 会话不落 localStorage：token/密码都不许持久化到浏览器
+        self.assertNotIn("localStorage.setItem", app_js.text)
+        self.assertNotIn("localStorage.getItem", app_js.text)
+
+        # 已登录的会话可正常访问
+        self.assertEqual(self._get("/api/llm").status_code, 200)
+
+    def test_auth_state_setup_login_logout(self):
+        anon = self._anon_client()
+        state = anon.get("/api/auth/state").json()
+        self.assertTrue(state["initialized"])
+        self.assertEqual(state["username"], "")
+
+        # 已初始化后再次 setup 必须拒绝
+        self.assertEqual(
+            anon.post("/api/auth/setup", json={"username": "other", "password": "secret1"}).status_code,
+            400,
+        )
+        # 密码错误
+        self.assertEqual(
+            anon.post("/api/auth/login", json={"username": "admin", "password": "wrong1"}).status_code,
+            401,
+        )
+        # 密码正确 → 下发 cookie，接口可用
+        ok = anon.post("/api/auth/login", json={"username": "admin", "password": "secret1"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(anon.get("/api/llm").status_code, 200)
+        self.assertIn("csw_session", anon.cookies)
+
+        # 登出后原 cookie 失效
+        self.assertEqual(anon.post("/api/auth/logout").status_code, 200)
+        self.assertEqual(anon.get("/api/llm").status_code, 401)
+
+    def test_password_change_invalidates_other_sessions(self):
+        other = self._anon_client()
+        self.assertEqual(
+            other.post("/api/auth/login", json={"username": "admin", "password": "secret1"}).status_code,
+            200,
+        )
+        self.assertEqual(other.get("/api/llm").status_code, 200)
+
+        bad = self._post("/api/auth/password", {"old_password": "nope", "new_password": "secret2"})
+        self.assertEqual(bad.status_code, 400)
+
+        changed = self._post("/api/auth/password", {"old_password": "secret1", "new_password": "secret2"})
+        self.assertEqual(changed.status_code, 200)
+        # 当前会话保留
+        self.assertEqual(self._get("/api/llm").status_code, 200)
+        # 其它会话被清掉
+        self.assertEqual(other.get("/api/llm").status_code, 401)
+
+    def test_login_failures_are_throttled(self):
+        anon = self._anon_client()
+        for _ in range(4):
+            self.assertEqual(
+                anon.post("/api/auth/login", json={"username": "admin", "password": "bad-bad"}).status_code,
+                401,
+            )
+        # 第 5 次触发锁定
+        self.assertEqual(
+            anon.post("/api/auth/login", json={"username": "admin", "password": "bad-bad"}).status_code,
+            429,
+        )
+        # 锁定期内即使密码正确也拒绝
+        self.assertEqual(
+            anon.post("/api/auth/login", json={"username": "admin", "password": "secret1"}).status_code,
+            429,
+        )
 
     def test_llm_read_write_masks_api_key_and_appends_v1(self):
         response = self._get("/api/llm")
@@ -139,12 +223,10 @@ class WebApiTests(unittest.TestCase):
             "/api/watch/" + "流浪地球", json={
                 "keyword": "流浪地球2", "save_path": "/movies", "source": "pansou",
                 "max_new_per_run": 0, "enabled": False,
-            }, headers={"Authorization": "Bearer secret-token"},
+            },
         )
         self.assertEqual(updated.status_code, 200)
-        deleted = self.client.delete(
-            "/api/watch/" + "流浪地球2", headers={"Authorization": "Bearer secret-token"},
-        )
+        deleted = self.client.delete("/api/watch/" + "流浪地球2")
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(AppConfig.load(self.config_path).watch.items, [])
         invalid = self._post("/api/watch", {
@@ -166,7 +248,8 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["results"][0]["title"], "Demo 1080p")
-        self.assertIn("token=secret-token", data["poster_url"])
+        self.assertTrue(data["poster_url"].startswith("/api/poster?url="))
+        self.assertNotIn("token=", data["poster_url"])
 
     def test_drive_delete_requires_two_step_confirmation(self):
         self.assertEqual(self._post("/api/drive/delete", {"path": "/movies/demo.mkv"}).status_code, 200)

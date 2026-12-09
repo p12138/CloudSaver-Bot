@@ -19,6 +19,7 @@ from csw.commands.search import search_items
 from csw.config import AppConfig, LlmConfig, WatchItem
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
+from csw.web.auth import AuthError, AuthStore
 
 STATIC_DIR = Path(__file__).with_name("static")
 LLM_PRESETS = [
@@ -47,6 +48,16 @@ class LlmPayload(BaseModel):
     api_key: str = ""
     model: str = ""
     max_tool_rounds: int = 4
+
+
+class AuthPayload(BaseModel):
+    username: str
+    password: str
+
+
+class PasswordPayload(BaseModel):
+    old_password: str
+    new_password: str
 
 
 class WatchPayload(BaseModel):
@@ -97,20 +108,57 @@ def _mask(value: str, keep: int = 4) -> str:
     return f"{value[:keep]}...{value[-keep:]}"
 
 
+COOKIE_NAME = "csw_session"
+LOGIN_WINDOW = 5 * 60
+LOGIN_LIMIT = 5
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+
+
+def _reset_login_failures() -> None:
+    _LOGIN_FAILURES.clear()
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _recent_login_failures(ip: str) -> list[float]:
+    cutoff = time.time() - LOGIN_WINDOW
+    values = [stamp for stamp in _LOGIN_FAILURES.get(ip, []) if stamp >= cutoff]
+    if values:
+        _LOGIN_FAILURES[ip] = values
+    else:
+        _LOGIN_FAILURES.pop(ip, None)
+    return values
+
+
+def _resolve_auth(request: Request, auth: AuthStore, token: str):
+    cookie_sid = request.cookies.get(COOKIE_NAME, "")
+    sid = cookie_sid
+    username = auth.user_of(sid) if sid else ""
+
+    if not username:
+        header = request.headers.get("authorization", "")
+        if header.lower().startswith("bearer "):
+            bearer = header[7:].strip()
+            username = auth.user_of(bearer)
+            if username:
+                sid = bearer
+            elif token and secrets.compare_digest(bearer, token):
+                return "master", "", True
+
+    if not username:
+        sid = ""
+    return username, sid, False
+
+
 def _origin(request: Request) -> str:
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer "):
-        return "web:" + header[7:].strip()
-    query = request.query_params.get("token", "")
-    return "web:" + query if query else "web:" + request.client.host if request.client else "web:unknown"
-
-
-def _authorized(request: Request, token: str) -> bool:
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer "):
-        return secrets.compare_digest(header[7:].strip(), token)
-    query = request.query_params.get("token", "")
-    return bool(query) and secrets.compare_digest(query, token)
+    if getattr(request.state, "is_master", False):
+        return "web:master"
+    username = getattr(request.state, "username", "")
+    if username:
+        return "web:" + username
+    return "web:unknown"
 
 
 def _validate_watch(payload: WatchPayload) -> None:
@@ -183,22 +231,31 @@ class WebState:
                 self.pending.pop(key, None)
 
 
-def create_app(runtime, token: str) -> FastAPI:
+def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     app = FastAPI(title="CloudSaver-Bot Web UI", docs_url=None, redoc_url=None)
     state = WebState(runtime)
+    auth = AuthStore(
+        Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
+    )
 
     @app.middleware("http")
-    async def auth(request: Request, call_next):
+    async def auth_middleware(request: Request, call_next):
         path = request.url.path
-        if (
+        public = (
             path == "/"
             or path == "/app.js"
             or path == "/api/health"
+            or path == "/api/auth/state"
+            or path == "/api/auth/setup"
+            or path == "/api/auth/login"
             or path.startswith("/qr/")
             or not path.startswith("/api/")
-        ):
-            return await call_next(request)
-        if not _authorized(request, token):
+        )
+        username, sid, is_master = _resolve_auth(request, auth, token)
+        request.state.username = username
+        request.state.session_sid = sid
+        request.state.is_master = is_master
+        if not public and not (username or is_master):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
         return await call_next(request)
 
@@ -206,8 +263,72 @@ def create_app(runtime, token: str) -> FastAPI:
     async def api_error(_request: Request, exc: ApiError):
         return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
+    @app.exception_handler(AuthError)
+    async def auth_error(_request: Request, exc: AuthError):
+        return JSONResponse({"detail": exc.message}, status_code=exc.status)
+
     @app.get("/api/health")
     async def health():
+        return {"ok": True}
+
+    @app.get("/api/auth/state")
+    async def auth_state(request: Request):
+        return {
+            "initialized": auth.initialized(),
+            "username": getattr(request.state, "username", "") or "",
+        }
+
+    def session_response(body: dict, sid: str) -> JSONResponse:
+        response = JSONResponse(body)
+        response.set_cookie(
+            COOKIE_NAME, sid, max_age=604800,
+            httponly=True, samesite="lax", path="/",
+        )
+        return response
+
+    @app.post("/api/auth/setup")
+    async def auth_setup(payload: AuthPayload):
+        sid = auth.setup(payload.username, payload.password)
+        return session_response(
+            {"ok": True, "username": str(payload.username).strip()}, sid
+        )
+
+    @app.post("/api/auth/login")
+    async def auth_login(request: Request, payload: AuthPayload):
+        ip = _client_ip(request)
+        if len(_recent_login_failures(ip)) >= LOGIN_LIMIT:
+            raise ApiError("尝试过于频繁，请 5 分钟后再试", status=429)
+        try:
+            sid = auth.login(payload.username, payload.password)
+        except AuthError as exc:
+            if exc.status == 401:
+                failures = _recent_login_failures(ip)
+                failures.append(time.time())
+                _LOGIN_FAILURES[ip] = failures
+                if len(failures) >= LOGIN_LIMIT:
+                    raise ApiError("尝试过于频繁，请 5 分钟后再试", status=429)
+            raise
+        _LOGIN_FAILURES.pop(ip, None)
+        return session_response(
+            {"ok": True, "username": str(payload.username).strip()}, sid
+        )
+
+    @app.post("/api/auth/logout")
+    async def auth_logout(request: Request):
+        auth.logout(getattr(request.state, "session_sid", ""))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(COOKIE_NAME, path="/")
+        return response
+
+    @app.post("/api/auth/password")
+    async def auth_password(request: Request, payload: PasswordPayload):
+        username = getattr(request.state, "username", "")
+        if not username or getattr(request.state, "is_master", False):
+            raise AuthError("仅账号密码会话可修改密码")
+        auth.change_password(
+            username, payload.old_password, payload.new_password,
+            getattr(request.state, "session_sid", ""),
+        )
         return {"ok": True}
 
     @app.get("/api/version")
@@ -313,7 +434,7 @@ def create_app(runtime, token: str) -> FastAPI:
             "status": state.bind["status"],
             "qrcode_url": state.bind["qrcode_url"],
             "qrcode_img_content": state.bind["qrcode_url"],
-            "qr_png": "/qr/current.png?token=" + token,
+            "qr_png": "/qr/current.png",
         }
 
     @app.get("/api/bind/status")
@@ -377,7 +498,7 @@ def create_app(runtime, token: str) -> FastAPI:
             raise ApiError("keyword 不能为空")
         try:
             data = await search_items(state.active_mods(), state.config, keyword)
-            data["poster_url"] = _proxy_url(data.get("poster_url", ""), token)
+            data["poster_url"] = _proxy_url(data.get("poster_url", ""))
             return data
         except Exception as exc:
             raise ApiError(f"搜索失败：{exc}") from exc
@@ -593,10 +714,10 @@ def create_app(runtime, token: str) -> FastAPI:
     return app
 
 
-def _proxy_url(url: str, token: str) -> str:
+def _proxy_url(url: str) -> str:
     if not url:
         return ""
-    return f"/api/poster?url={quote(url, safe='')}&token={token}"
+    return f"/api/poster?url={quote(url, safe='')}"
 
 
-__all__ = ["create_app"]
+__all__ = ["create_app", "_reset_login_failures"]

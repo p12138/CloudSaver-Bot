@@ -57,13 +57,25 @@ CloudSaver 能搜到资源，但没有定时/订阅能力。
 
 ```bash
 python -m pip install "fastapi>=0.110" "uvicorn>=0.27"
-python serve.py web --config config.json --host 127.0.0.1 --port 8765 --token 你的访问令牌
+python serve.py web --config config.json --host 127.0.0.1 --port 8765
 ```
 
-也可以设置环境变量 `WEB_TOKEN`，此时命令行可省略 `--token`。未设置令牌时 `web` 命令拒绝启动。
-浏览器打开 `http://127.0.0.1:8765/`，在登录页输入访问令牌即可。令牌保存在浏览器
-`localStorage` 中；也可以直接访问 `http://127.0.0.1:8765/?token=你的访问令牌`，页面会
-自动保存并从地址栏移除。所有 API 仍要求 `Authorization: Bearer <token>` 或 `?token=`。
+浏览器打开 `http://127.0.0.1:8765/`：
+
+- **首次打开**是「初始化管理员账号」页，填一个用户名和密码（密码至少 6 位，需二次确认），
+  提交即创建账号并直接登录。
+- **之后**打开是「账号登录」页，用账号密码登录即可。会话写在 HttpOnly cookie `csw_session` 里
+  （7 天有效，`SameSite=Lax`），浏览器不保存密码，也不用再往地址栏塞令牌。
+- 右上角有「退出」按钮，退出会作废当前会话；在页面里改密码会作废该账号的其他会话。
+- 同一 IP 5 分钟内连续 5 次密码错误会被临时拒绝（429），防暴力破解。
+
+账号数据默认存在 `config.json` 同级的 `data/web_auth.json`，密码用 PBKDF2-HMAC-SHA256
+（200000 轮 + 随机盐）存哈希，文件权限 0600，**不含明文**。删掉这个文件就回到「首次初始化」状态。
+
+`WEB_TOKEN` / `--token` 仍然可用，但降级为**脚本和自动化的直连方式**：带上
+`Authorization: Bearer <token>` 的请求会被当作内部主会话（origin 记为 `web:master`），
+适合 curl、定时任务；日常用浏览器不需要它。不设置令牌也能启动 Web UI。
+
 FastAPI/uvicorn 是**可选依赖**：安装前 `serve.py` 的 `bind/list/run` 等命令不受影响；
 Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他功能。
 
@@ -74,7 +86,7 @@ Web UI 只在本机测试环境中按可选依赖跳过测试，不影响其他�
 - 追更：增删改关键词、保存路径、来源与每轮上限，并展示 StateStore 快照统计。
 - 网盘管理：白名单目录浏览、分享、移动、重命名和删除。
 
-**删除安全设计**：`/api/drive/delete` 只按 token/session 把待删项写入内存 pending 状态（10 分钟过期），
+**删除安全设计**：`/api/drive/delete` 只按登录会话（或 token 主会话）把待删项写入内存 pending 状态（10 分钟过期），
 绝不直接调用删除；前端必须再次确认，`/api/drive/delete/confirm` 才会执行 `delete_sync` 把文件移入夸克回收站，
 `/api/drive/delete/cancel` 只清除 pending。所有路径都先经过 `config.manage.roots` 白名单校验，
 白名单根目录本身禁止删除。
