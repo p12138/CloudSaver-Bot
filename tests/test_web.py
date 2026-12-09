@@ -232,6 +232,32 @@ class WebApiTests(unittest.TestCase):
             "https://open.bigmodel.cn/api/paas/v4",
         )
 
+    def test_llm_api_key_keep_on_empty(self):
+        first = self._post("/api/llm", {
+            "enabled": True,
+            "base_url": "https://api.example.com",
+            "api_key": "keep-me-123456",
+            "model": "m",
+            "max_tool_rounds": 2,
+        })
+        self.assertEqual(first.status_code, 200, first.text)
+
+        kept = self._post("/api/llm", {
+            "enabled": True,
+            "base_url": "https://api.example.com",
+            "api_key": "",
+            "model": "m",
+            "max_tool_rounds": 2,
+        })
+        self.assertEqual(kept.status_code, 200, kept.text)
+        self.assertEqual(
+            AppConfig.load(self.config_path).llm.api_key,
+            "keep-me-123456",
+        )
+        current = self._get("/api/llm").json()
+        self.assertIn("keep", current["api_key"])
+        self.assertIn("3456", current["api_key"])
+
     def test_watch_crud_persists_to_config(self):
         created = self._post("/api/watch", {
             "keyword": "流浪地球", "save_path": "/movies", "source": "auto",
@@ -340,6 +366,24 @@ class WebApiTests(unittest.TestCase):
         self.assertNotIn(cookie, posted.text)
         self.assertTrue(data["quark"]["cookie"].startswith(cookie[:8]))
         self.assertTrue(data["quark"]["cookie"].endswith(cookie[-8:]))
+
+    def test_settings_minimal_body_keeps_cookie(self):
+        saved = self._post("/api/settings/search", {"quark_cookie": "abc"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(
+            AppConfig.load(self.config_path).search.quark_cookie,
+            "abc",
+        )
+
+        kept = self._post("/api/settings/search", {"quark_cookie": ""})
+        self.assertEqual(kept.status_code, 200, kept.text)
+        self.assertEqual(
+            AppConfig.load(self.config_path).search.quark_cookie,
+            "abc",
+        )
+        data = self._get("/api/settings/search").json()["quark"]
+        self.assertEqual(data["length"], 3)
+        self.assertEqual(data["source"], "config")
 
     def test_settings_search_validation(self):
         self.assertEqual(self._post("/api/settings/search", {"sources": []}).status_code, 400)

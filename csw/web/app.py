@@ -464,9 +464,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     @app.post("/api/llm")
     async def post_llm(payload: LlmPayload):
         base_url = _normalize_base_url(payload.base_url)
+        key = payload.api_key.strip() or state.config.llm.api_key
         state.config.llm = LlmConfig(
             enabled=payload.enabled, base_url=base_url,
-            api_key=payload.api_key.strip(), model=payload.model.strip(),
+            api_key=key, model=payload.model.strip(),
             max_tool_rounds=max(1, payload.max_tool_rounds),
         )
         state.save_config()
@@ -493,31 +494,55 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.post("/api/settings/search")
     async def post_search_settings(payload: SearchSettingsPayload):
-        sources = []
-        for source in payload.sources:
-            if source not in sources:
-                sources.append(source)
-        if not sources:
-            raise ApiError("至少启用一个搜索源")
-        available = set(SEARCH_SOURCE_OPTIONS)
-        for source in sources:
-            if source == "cloudsaver":
-                raise ApiError("CloudSaver 已从设置页下线，目前只支持 pansou 搜索源")
-            if source not in available:
-                raise ApiError(f"未知搜索源：{source}")
-
-        pansou_base_url = payload.pansou_base_url.strip().rstrip("/")
-        if "pansou" in sources and not pansou_base_url:
-            raise ApiError("启用 pansou 必须填写地址")
-        pansou_timeout = max(1, min(120, payload.pansou_timeout))
-
         old_search = state.config.search
+        provided = getattr(payload, "model_fields_set", None)
+        if provided is None:
+            provided = getattr(payload, "__fields_set__", set())
+
+        sources = []
+        if "sources" in provided:
+            for source in payload.sources:
+                if source not in sources:
+                    sources.append(source)
+            if not sources:
+                raise ApiError("至少启用一个搜索源")
+            available = set(SEARCH_SOURCE_OPTIONS)
+            for source in sources:
+                if source == "cloudsaver":
+                    raise ApiError("CloudSaver 已从设置页下线，目前只支持 pansou 搜索源")
+                if source not in available:
+                    raise ApiError(f"未知搜索源：{source}")
+        else:
+            sources = list(old_search.sources)
+
+        pansou_base_url = (
+            payload.pansou_base_url.strip().rstrip("/")
+            if "pansou_base_url" in provided
+            else old_search.pansou_base_url
+        )
+        if (
+            ("sources" in provided or "pansou_base_url" in provided)
+            and "pansou" in sources
+            and not pansou_base_url
+        ):
+            raise ApiError("启用 pansou 必须填写地址")
+        pansou_timeout = (
+            max(1, min(120, payload.pansou_timeout))
+            if "pansou_timeout" in provided
+            else old_search.pansou_timeout
+        )
+        pansou_refresh = (
+            payload.pansou_refresh
+            if "pansou_refresh" in provided
+            else old_search.pansou_refresh
+        )
+
         quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
         state.config.search = SearchConfig(
             sources=sources,
             pansou_base_url=pansou_base_url,
             pansou_timeout=pansou_timeout,
-            pansou_refresh=payload.pansou_refresh,
+            pansou_refresh=pansou_refresh,
             quark_cookie=quark_cookie,
             reply_style=old_search.reply_style,
         )

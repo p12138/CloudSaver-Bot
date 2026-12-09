@@ -76,6 +76,7 @@ function enterApp(username) {
   loadAccounts();
   loadWatch();
   loadSettings();
+  loadQuarkCookie();
 }
 
 async function startApp() {
@@ -124,18 +125,21 @@ $("llm-preset").onchange = () => {
   $("llm-base").value = base;
   $("llm-model").value = model;
 };
+async function saveLlm() {
+  return api("/api/llm", { method: "POST", body: {
+    enabled: $("llm-enabled").checked, base_url: $("llm-base").value, api_key: $("llm-key").value,
+    model: $("llm-model").value, max_tool_rounds: Number($("llm-rounds").value),
+  }});
+}
 $("llm-save").onclick = async () => {
-  try {
-    const data = await api("/api/llm", { method: "POST", body: {
-      enabled: $("llm-enabled").checked, base_url: $("llm-base").value, api_key: $("llm-key").value,
-      model: $("llm-model").value, max_tool_rounds: Number($("llm-rounds").value),
-    }});
-    out("llm-out", data);
-  } catch (error) { showError("llm-out", error); }
+  try { out("llm-out", await saveLlm()); }
+  catch (error) { showError("llm-out", error); }
 };
 $("llm-test").onclick = async () => {
-  try { out("llm-out", await api("/api/llm/test", { method: "POST" })); }
-  catch (error) { showError("llm-out", error); }
+  try {
+    await saveLlm();
+    out("llm-out", await api("/api/llm/test", { method: "POST" }));
+  } catch (error) { showError("llm-out", error); }
 };
 
 async function loadSettings() {
@@ -148,9 +152,15 @@ async function loadSettings() {
     $("pansou-base").value = data.pansou.base_url;
     $("pansou-timeout").value = data.pansou.timeout;
     $("pansou-refresh").checked = data.pansou.refresh;
+  } catch (error) { showError("settings-out", error); }
+}
+
+async function loadQuarkCookie() {
+  try {
+    const data = await api("/api/settings/search");
     $("quark-cookie").value = "";
     $("quark-cookie").placeholder = data.quark.cookie || "未设置";
-  } catch (error) { showError("settings-out", error); }
+  } catch (error) { showError("quark-out", error); }
 }
 
 $("settings-save").onclick = async () => {
@@ -162,17 +172,25 @@ $("settings-save").onclick = async () => {
       pansou_base_url: $("pansou-base").value,
       pansou_timeout: Number($("pansou-timeout").value),
       pansou_refresh: $("pansou-refresh").checked,
-      quark_cookie: $("quark-cookie").value,
     }});
     out("settings-out", data);
-    $("quark-cookie").value = "";
     await loadSettings();
   } catch (error) { showError("settings-out", error); }
 };
 
+$("quark-save").onclick = async () => {
+  try {
+    const data = await api("/api/settings/search", { method: "POST", body: {
+      quark_cookie: $("quark-cookie").value,
+    }});
+    $("quark-cookie").value = "";
+    $("quark-cookie").placeholder = data.quark.cookie || "未设置";
+    out("quark-out", data);
+  } catch (error) { showError("quark-out", error); }
+};
 $("quark-test").onclick = async () => {
-  try { out("settings-out", await api("/api/settings/quark/test", { method: "POST" })); }
-  catch (error) { showError("settings-out", error); }
+  try { out("quark-out", await api("/api/settings/quark/test", { method: "POST" })); }
+  catch (error) { showError("quark-out", error); }
 };
 
 async function loadAccounts() {
