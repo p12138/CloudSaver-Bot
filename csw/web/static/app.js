@@ -327,3 +327,152 @@ $("logout").onclick = async () => {
 };
 
 startApp();
+
+/* p15a share-mode additions */
+(function () {
+  function byId(id) {
+    return document.getElementById(id);
+  }
+  function normalizeItems(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.items)) return data.items;
+    if (data && Array.isArray(data.watch)) return data.watch;
+    if (data && data.watch && Array.isArray(data.watch.items)) return data.watch.items;
+    if (data && data.data && Array.isArray(data.data.items)) return data.data.items;
+    return [];
+  }
+  function notifyWatch(message) {
+    var candidates = [window.showToast, window.showMsg, window.showMessage, window.flash, window.notify];
+    for (var i = 0; i < candidates.length; i++) {
+      if (typeof candidates[i] === 'function') {
+        candidates[i](message);
+        return;
+      }
+    }
+    console.log(message);
+  }
+  window.syncWatchMode = function () {
+    var mode = byId('watch-mode');
+    var row = byId('watch-share-row');
+    if (!mode || !row) return;
+    row.style.display = mode.value === 'share' ? '' : 'none';
+  };
+  var modeSelect = byId('watch-mode');
+  if (modeSelect) {
+    modeSelect.addEventListener('change', function () { window.syncWatchMode(); });
+  }
+  window.syncWatchMode();
+
+  window.runWatch = async function (kw) {
+    try {
+      var res = await fetch('/api/watch/' + encodeURIComponent(kw) + '/run', { method: 'POST' });
+      var data = await res.json().catch(function () { return {}; });
+      if (res.ok && (data.ok === undefined || data.ok)) {
+        notifyWatch(data.note || data.message || '追更已触发');
+      } else {
+        notifyWatch(data.note || data.message || ('追更失败 ' + res.status));
+      }
+    } catch (err) {
+      notifyWatch('追更失败: ' + err);
+    }
+  };
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-run-watch]');
+    if (btn) {
+      ev.preventDefault();
+      window.runWatch(btn.getAttribute('data-run-watch'));
+    }
+    var row = ev.target.closest('[data-mode]');
+    if (row) {
+      var mode = row.getAttribute('data-mode') || 'keyword';
+      var sel = byId('watch-mode');
+      var url = byId('watch-share-url');
+      if (sel) sel.value = mode;
+      if (url) url.value = row.getAttribute('data-share-url') || '';
+      window.syncWatchMode();
+    }
+  });
+
+  function decorateWatchRows(items) {
+    var container = document.querySelector('#watch-list, #watch-items, #watchRows');
+    if (!container) return;
+    var rows = Array.prototype.slice.call(container.children).filter(function (el) {
+      return el.tagName !== 'TEMPLATE';
+    });
+    items.forEach(function (item, idx) {
+      var row = rows[idx];
+      if (!row) return;
+      row.setAttribute('data-mode', item.mode || 'keyword');
+      row.setAttribute('data-share-url', item.share_url || '');
+      row.title = item.mode === 'share' ? '分享 ' + (item.share_url || '') : '关键词';
+      var host = row;
+      if (row.tagName === 'TR') {
+        var td = row.querySelector('td');
+        if (td) host = td;
+      }
+      if (!host.querySelector('.watch-mode-tag')) {
+        var tag = document.createElement('span');
+        tag.className = 'watch-mode-tag';
+        tag.textContent = item.mode === 'share' ? '分享' : '关键词';
+        host.appendChild(tag);
+      }
+    });
+  }
+
+  async function fetchAndDecorate() {
+    try {
+      var res = await fetch('/api/watch');
+      if (!res.ok) return;
+      var data = await res.json().catch(function () { return null; });
+      decorateWatchRows(normalizeItems(data));
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  if (typeof loadWatch === 'function') {
+    var originalLoadWatch = loadWatch;
+    window.loadWatch = async function () {
+      var result = await originalLoadWatch.apply(this, arguments);
+      await fetchAndDecorate();
+      return result;
+    };
+  } else if (typeof window.loadWatch === 'function') {
+    var originalWindowLoadWatch = window.loadWatch;
+    window.loadWatch = async function () {
+      var result = await originalWindowLoadWatch.apply(this, arguments);
+      await fetchAndDecorate();
+      return result;
+    };
+  }
+
+  document.addEventListener('submit', function (ev) {
+    var form = ev.target;
+    if (!form || form.id !== 'watch-add') return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    var payload = {
+      keyword: (byId('watch-keyword') || {}).value || '',
+      save_path: (byId('watch-save-path') || {}).value || '',
+      enabled: true,
+      mode: (byId('watch-mode') || {}).value || 'keyword',
+      share_url: (byId('watch-share-url') || {}).value || ''
+    };
+    fetch('/api/watch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(async function (res) {
+      var data = await res.json().catch(function () { return {}; });
+      if (res.ok && (data.ok === undefined || data.ok)) {
+        notifyWatch(data.note || data.message || '已添加追更');
+      } else {
+        notifyWatch(data.note || data.message || ('添加失败 ' + res.status));
+      }
+      if (typeof loadWatch === 'function') await loadWatch();
+    }).catch(function (err) {
+      notifyWatch('添加失败: ' + err);
+    });
+  }, true);
+})();

@@ -62,9 +62,37 @@ class NotifyConfig:
 class WatchItem:
     keyword: str = ""
     save_path: str = ""
-    source: str = "auto"  # auto | pansou | cloudsaver | qas（auto 跟随 search.sources）
+    source: str = "auto"  # auto | pansou（auto 跟随 search.sources）
     max_new_per_run: int = 3
     enabled: bool = True
+    mode: str = "keyword"  # keyword：按关键词搜片；share：盯一个分享链接
+    share_url: str = ""
+
+
+WATCH_MODES = ("keyword", "share")
+
+
+def parse_watch_item(raw: dict) -> WatchItem:
+    """把 config.json 里的一条追更项归一成 WatchItem。
+
+    mode 只认 keyword/share，其余降级为 keyword；share 模式缺分享链接时
+    也降级为 keyword，避免定时任务每轮都报错。source 缺省为 auto。
+    """
+    mode = str(raw.get("mode") or "keyword").strip().lower()
+    if mode not in WATCH_MODES:
+        mode = "keyword"
+    share_url = str(raw.get("share_url") or "").strip()
+    if mode == "share" and not share_url:
+        mode = "keyword"
+    return WatchItem(
+        keyword=str(raw.get("keyword") or "").strip(),
+        save_path=str(raw.get("save_path") or "").rstrip("/"),
+        source=str(raw.get("source") or "auto").strip().lower() or "auto",
+        max_new_per_run=max(0, int(raw.get("max_new_per_run") or 3)),
+        enabled=bool(raw.get("enabled", True)),
+        mode=mode,
+        share_url=share_url,
+    )
 
 
 @dataclass
@@ -201,13 +229,7 @@ class AppConfig:
                 task_enddate_days=int(watch_raw.get("task_enddate_days") or 30),
                 state_file=watch_raw.get("state_file") or "data/state.json",
                 items=[
-                    WatchItem(
-                        keyword=(it.get("keyword") or "").strip(),
-                        save_path=(it.get("save_path") or "").rstrip("/"),
-                        source=(it.get("source") or "qas").lower() or "qas",
-                        max_new_per_run=max(0, int(it.get("max_new_per_run") or 3)),
-                        enabled=bool(it.get("enabled", True)),
-                    )
+                    parse_watch_item(it)
                     for it in (watch_raw.get("items") or [])
                     if (it.get("keyword") or "").strip()
                 ],

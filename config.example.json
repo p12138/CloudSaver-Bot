@@ -1,6 +1,8 @@
 {
   "search": {
-    "sources": ["pansou"],
+    "sources": [
+      "pansou"
+    ],
     "pansou_base_url": "http://pansou:8888",
     "pansou_timeout": 20,
     "pansou_refresh": false,
@@ -38,12 +40,21 @@
         "source": "auto",
         "max_new_per_run": 3,
         "enabled": true
+      },
+      {
+        "keyword": "示例分享追更",
+        "mode": "share",
+        "share_url": "https://pan.quark.cn/s/xxxx",
+        "save_path": "/追更",
+        "enabled": false
       }
     ]
   },
   "manage": {
     "enabled": true,
-    "roots": ["/来自：分享/影视"],
+    "roots": [
+      "/来自：分享/影视"
+    ],
     "max_files_per_run": 3000,
     "scan_workers": 8,
     "delete_workers": 4,

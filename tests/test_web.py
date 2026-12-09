@@ -359,5 +359,54 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(data["sample"], ["root.mkv"])
         self.assertEqual(data["cookie_source"], "config")
 
+
+
+    def _watch_items_for_share_mode(self, data):
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            for key in ('items', 'watch', 'data'):
+                value = data.get(key)
+                if isinstance(value, list):
+                    return value
+                if isinstance(value, dict) and isinstance(value.get('items'), list):
+                    return value['items']
+        return []
+
+    def test_watch_share_mode_roundtrip(self):
+        payload = {
+            'keyword': '分享追更测试',
+            'mode': 'share',
+            'share_url': 'https://pan.quark.cn/s/abc',
+            'save_path': '/tmp',
+            'enabled': True,
+        }
+        resp = self.client.post('/api/watch', json=payload)
+        self.assertIn(resp.status_code, (200, 201))
+        resp = self.client.get('/api/watch')
+        self.assertEqual(resp.status_code, 200)
+        items = self._watch_items_for_share_mode(resp.json())
+        item = next(
+            (x for x in items if isinstance(x, dict) and x.get('keyword') == payload['keyword']),
+            None,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item.get('mode'), 'share')
+        self.assertEqual(item.get('share_url'), payload['share_url'])
+
+    def test_watch_share_mode_validation(self):
+        base = {
+            'keyword': '分享校验失败',
+            'mode': 'share',
+            'share_url': '',
+            'save_path': '/tmp',
+            'enabled': True,
+        }
+        resp = self.client.post('/api/watch', json=base)
+        self.assertEqual(resp.status_code, 400)
+        bad = dict(base)
+        bad['share_url'] = 'https://example.com/s/abc'
+        resp = self.client.post('/api/watch', json=bad)
+        self.assertEqual(resp.status_code, 400)
 if __name__ == "__main__":
     unittest.main()

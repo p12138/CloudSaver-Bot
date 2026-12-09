@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from csw.config import AppConfig, FilterConfig, WatchItem
+from csw.follow import follow_share
 from csw.models import ResourceItem
 from csw.notify import AstrBotNotifier, NotifyError
 from csw.runtime import build_mods
@@ -241,6 +242,27 @@ def run(args: argparse.Namespace) -> int:
     baselines = 0
 
     for watch in targets:
+        if getattr(watch, "mode", "keyword") == "share":
+            logger.info("=== 分享追更：%s ===", watch.keyword)
+            status, note = follow_share(cfg, mods, watch)
+            if status == "failed":
+                logger.error("分享追更失败（%s）：%s", watch.keyword, note)
+                failures += 1
+            elif status == "created":
+                logger.info("已转存：%s -> %s", watch.keyword, note)
+                created.append(ResourceItem(
+                    uid=f"share:{watch.keyword}",
+                    url=watch.share_url,
+                    title=watch.keyword,
+                    source="share",
+                ))
+            else:
+                logger.info("跳过：%s（%s）", watch.keyword, note)
+            if not args.dry_run:
+                store.touch(watch.keyword)
+                persist()
+            continue
+
         logger.info("=== 扫描关键词：%s (源=%s) ===", watch.keyword, watch.source)
 
         try:

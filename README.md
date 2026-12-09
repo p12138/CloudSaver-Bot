@@ -2,6 +2,8 @@
 
 把「搜索资源」和「quark-auto-save 追更」缝在一起的最小胶水层。
 
+追更支持两种模式：keyword 按关键词搜片；share 盯一个夸克分享链接（pan.quark.cn/s/...），定时增量转存新增文件。
+
 一句话：**定时搜关键词 → 发现没见过的资源 → 在 quark-auto-save 建一条追更任务 → 推微信通知。**
 
 <p align="center">

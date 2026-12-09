@@ -30,7 +30,11 @@ LLM_PRESETS = [
     {"name": "通义千问", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus", "key_prefix": "sk-"},
     {"name": "自定义 OpenAI 兼容", "base_url": "", "model": "", "key_prefix": ""},
 ]
+from types import SimpleNamespace
+from csw.follow import follow_share
+
 WATCH_SOURCES = ("auto", "pansou", "qas")
+WATCH_MODES = ("keyword", "share")
 SEARCH_SOURCE_OPTIONS = ("pansou",)
 PENDING_TTL = 600
 BIND_TTL = 300
@@ -67,6 +71,8 @@ class WatchPayload(BaseModel):
     source: str = "auto"
     max_new_per_run: int = 3
     enabled: bool = True
+    mode: str = "keyword"
+    share_url: str = ""
 
 
 class SearchPayload(BaseModel):
@@ -181,8 +187,35 @@ def _validate_watch(payload: WatchPayload) -> None:
         raise ApiError("keyword 不能为空")
     if payload.max_new_per_run < 0:
         raise ApiError("max_new_per_run 不能小于 0")
+    mode = (payload.mode or "keyword").strip().lower()
+    if mode not in WATCH_MODES:
+        raise ApiError("mode 必须是 keyword 或 share")
+    if mode == "share":
+        url = (payload.share_url or "").strip()
+        if not url:
+            raise ApiError("分享追更必须填写分享链接")
+        if "pan.quark.cn/s/" not in url:
+            raise ApiError("只支持夸克网盘分享链接（pan.quark.cn/s/...）")
+        return
     if payload.source not in WATCH_SOURCES:
         raise ApiError(f"source 必须是 {'/'.join(WATCH_SOURCES)} 之一")
+
+
+def _watch_item_from(payload: WatchPayload) -> WatchItem:
+    data = payload.model_dump()
+    data["keyword"] = data["keyword"].strip()
+    data["mode"] = (data.get("mode") or "keyword").strip().lower()
+    data["share_url"] = (data.get("share_url") or "").strip()
+    if data["mode"] != "share":
+        data["share_url"] = ""
+    return WatchItem(**data)
+
+
+class _RunCtx:
+    """follow_once 只需要 mods，这里给个最小实现。"""
+
+    def __init__(self, mods):
+        self.mods = mods
 
 
 def _watch_dict(item: WatchItem) -> dict:
@@ -680,9 +713,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         _validate_watch(payload)
         if any(item.keyword == payload.keyword.strip() for item in state.config.watch.items):
             raise ApiError("关键词已存在")
-        state.config.watch.items.append(WatchItem(**payload.model_dump()))
+        item = _watch_item_from(payload)
+        state.config.watch.items.append(item)
         state.save_config()
-        return {"ok": True, "item": _watch_dict(state.config.watch.items[-1])}
+        return {"ok": True, "item": _watch_dict(item)}
 
     @app.put("/api/watch/{keyword}")
     async def update_watch(keyword: str, payload: WatchPayload):
@@ -690,10 +724,29 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         target = next((item for item in state.config.watch.items if item.keyword == keyword), None)
         if target is None:
             raise ApiError("未找到关键词", status=404)
-        updated = WatchItem(**payload.model_dump())
+        updated = _watch_item_from(payload)
         state.config.watch.items[state.config.watch.items.index(target)] = updated
         state.save_config()
         return {"ok": True, "item": _watch_dict(updated)}
+
+    @app.post("/api/watch/{keyword}/run")
+    async def run_watch(keyword: str):
+        item = next((i for i in state.config.watch.items if i.keyword == keyword), None)
+        if item is None:
+            raise ApiError("未找到追更项", status=404)
+        mods = state.active_mods()
+        try:
+            if getattr(item, "mode", "keyword") == "share":
+                status, note = await asyncio.to_thread(
+                    follow_share, state.config, mods, item
+                )
+            else:
+                from csw.commands.write import follow_once
+                note = await follow_once(_RunCtx(mods), state.config, keyword)
+                status = "created"
+        except Exception as exc:
+            raise ApiError(f"追更执行失败：{exc}") from exc
+        return {"ok": status != "failed", "status": status, "note": note}
 
     @app.delete("/api/watch/{keyword}")
     async def delete_watch(keyword: str):
