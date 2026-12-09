@@ -321,8 +321,7 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(data["available_sources"], ["pansou"])
         self.assertNotIn("qas", data["available_sources"])
         self.assertNotIn("cloudsaver", data["available_sources"])
-        self.assertIn("base_url", data["qas"])
-        self.assertIn("token", data["qas"])
+        self.assertIn("pansou", data)
 
     def test_settings_save_leaves_cloudsaver_untouched(self):
         before = self._get("/api/settings/search").json()["cloudsaver"]

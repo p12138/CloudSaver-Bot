@@ -114,10 +114,23 @@ def _command_arg(text: str, name: str) -> str:
     return value[len(name):].strip() if value.startswith(name) else ""
 
 
+def _remove_watch_task(rt, cfg, taskname):
+    watch = getattr(cfg, "watch", None)
+    items = list(getattr(watch, "items", None) or [])
+    kept = [item for item in items if getattr(item, "keyword", "") != taskname]
+    if len(kept) == len(items):
+        return False
+    cfg.watch.items = kept
+    cfg.atomic_save()
+    return True
+
+
 async def _list_tasks(rt):
     cfg = rt.config_provider()
-    qas = rt.mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
-    tasks = await asyncio.to_thread(qas.list_tasks)
+    tasks = [
+        {"taskname": item.keyword, "savepath": item.save_path or "/"}
+        for item in (getattr(cfg, "watch", None).items or [])
+    ]
     return cfg, tasks
 
 
@@ -212,9 +225,8 @@ def _pending(rt, ctx):
 async def _delete_task_only(rt, ctx, pending, *, clear_pending=True):
     try:
         cfg = rt.config_provider()
-        qas = rt.mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
         taskname = pending["taskname"]
-        await asyncio.to_thread(qas.delete_task, taskname)
+        await asyncio.to_thread(_remove_watch_task, rt, cfg, taskname)
         store = rt.mods["ManifestStore"](rt.mods["manifest_root"])
         await asyncio.to_thread(store.remove, taskname)
         if clear_pending:
@@ -228,8 +240,10 @@ async def _delete_drama(rt, ctx, pending):
     taskname = pending["taskname"]
     files = list(pending.get("files") or [])
     cfg = rt.config_provider()
-    qas = rt.mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
-    client = rt.mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+    try:
+        client = rt.mods["DriveWalker"](rt.mods["quark_cookie"](cfg, rt.mods))
+    except Exception as exc:
+        return Reply.text(f"删除追剧失败：{exc}")
     ok = fail = skipped = 0
     for offset in range(0, len(files), 10):
         batch = files[offset:offset + 10]
@@ -240,12 +254,12 @@ async def _delete_drama(rt, ctx, pending):
         for result in results:
             if result is None:
                 ok += 1
-            elif isinstance(result, rt.mods["NetdiskError"]) and result.not_found:
+            elif isinstance(result, rt.mods["DriveError"]) and result.not_found:
                 skipped += 1
             else:
                 fail += 1
     try:
-        await asyncio.to_thread(qas.delete_task, taskname)
+        await asyncio.to_thread(_remove_watch_task, rt, cfg, taskname)
         store = rt.mods["ManifestStore"](rt.mods["manifest_root"])
         await asyncio.to_thread(store.remove, taskname)
     except Exception as exc:

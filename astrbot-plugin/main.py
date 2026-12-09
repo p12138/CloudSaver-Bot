@@ -169,17 +169,16 @@ class CloudSaverWatchPlugin(Star):
             logger.warning("网盘管理消息推送失败: %s", exc)
 
     async def _drive_client(self, cfg):
-        qas = self._mods["QasClient"](cfg.qas.base_url, cfg.qas.token)
-        cookie = await asyncio.to_thread(qas.quark_cookie)
+        cookie = await asyncio.to_thread(self._mods["quark_cookie"], cfg, self._mods)
         if not cookie:
-            raise self._mods["DriveError"]("qas 里没有夸克 cookie，请先在 qas 重新登录。")
+            raise self._mods["DriveError"]("没有可用的夸克 cookie，请先在配置里填写。")
         return self._mods["QuarkDrive"](cookie)
 
     def _drive_error_text(self, exc):
-        if "qas 里没有夸克 cookie" in str(exc):
-            return "qas 里没有夸克 cookie，请先在 qas 重新登录。"
+        if "没有可用的夸克 cookie" in str(exc):
+            return "没有可用的夸克 cookie，请先在配置里填写夸克 Cookie。"
         if getattr(exc, "code", 0) == 31001 or "登录" in str(exc):
-            return "夸克登录已失效，请在 qas 重新登录后再试。"
+            return "夸克登录已失效，请更新配置里的夸克 Cookie。"
         return str(exc)
 
     def _allowed_drive_path(self, path: str, roots: list[str]) -> bool:

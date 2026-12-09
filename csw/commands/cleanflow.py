@@ -51,7 +51,7 @@ def register_cleanflow(router):
             "- 清理 nfo（只清指定后缀）\n"
             "- 清理 nfo 只清这一层（不进子目录）\n"
             "- 清理 nfo 前2层（限定递归深度）\n"
-            "- 删任务 <剧名> / 删剧 <剧名>（删除 qas 追更任务）"
+            "- 删任务 <剧名> / 删剧 <剧名>（删除追更任务）"
         )
 
     async def clean_confirm(text, match, ctx, rt):

@@ -58,7 +58,7 @@ class CleanFlow:
     async def _scan(self, ctx, key, root, exts, depth):
         try:
             cfg = await asyncio.to_thread(self.rt.config_provider)
-            client = self.rt.mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+            client = self.rt.mods["DriveWalker"](self.rt.mods["quark_cookie"](cfg, self.rt.mods))
             files, dirs = await asyncio.to_thread(client.walk, root, workers=cfg.manage.scan_workers)
             if exts is None:
                 junk = self.rt.mods["filter_junk"](files)
@@ -164,14 +164,14 @@ class CleanFlow:
             try:
                 client.delete(entry.path)
                 return "ok", entry, ""
-            except self.rt.mods["NetdiskError"] as exc:
+            except self.rt.mods["DriveError"] as exc:
                 return ("missing" if exc.not_found else "error"), entry, str(exc)
             except Exception as exc:
                 return "error", entry, str(exc)
 
         try:
             cfg = await asyncio.to_thread(self.rt.config_provider)
-            client = self.rt.mods["NetdiskClient"](cfg.qas.base_url, cfg.qas.token)
+            client = self.rt.mods["DriveWalker"](self.rt.mods["quark_cookie"](cfg, self.rt.mods))
             for offset in range(0, len(files), DELETE_BATCH):
                 batch = files[offset:offset + DELETE_BATCH]
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """CloudSaver-Bot / watcher
 
-职责只有一个：定时搜索关键词，发现「没见过的新分享链接」，就把它变成一条
-quark-auto-save 追更任务，并推一条微信通知。
+职责只有一个：定时搜索关键词，发现「没见过的新分享链接」，就直连夸克把它
+转存下来，并推一条通知。
 
 为什么不用 CloudSaver 的「自定义推送」：
 实测它在本环境下从未触发（日志为空），而且它只会机械地为每次转存建任务，
@@ -35,12 +35,6 @@ from csw.store import StateStore, is_new_resource, state_lock
 from csw.utils import sanitize_name, today_str
 
 logger = logging.getLogger("watcher")
-
-
-def _qas_classes():
-    """engine=qas 时才导入，避免 quark 模式下被 qas 依赖拖住。"""
-    from csw.qas import QasClient, QasError
-    return QasClient, QasError
 
 
 # ---------------------------------------------------------------- 日志
@@ -102,7 +96,7 @@ def dedupe_by_title(items: list[ResourceItem]) -> list[ResourceItem]:
     """同一个标题只保留发布时间最新的一条。
 
     实测同一部剧会被几十个频道重复收录成上百个不同链接（pwd_id 各不相同），
-    只按链接去重等于没去重，建任务时会瞬间灌满 qas。
+    只按链接去重等于没去重，会瞬间把配额耗光。
     """
     best: dict[str, ResourceItem] = {}
     for item in items:
@@ -133,50 +127,28 @@ def compute_enddate(days: int) -> str | None:
     return (date.today() + timedelta(days=days)).strftime("%Y-%m-%d")
 
 
-def save_one(cfg, mods, watch, item, qas=None, saver=None) -> tuple[str, str]:
+def save_one(cfg, mods, watch, item, saver=None) -> tuple[str, str]:
     """把一条分享变成转存。返回 (status, note)，status 为 created/failed/skipped。"""
-    engine = (getattr(cfg, "save", None) and cfg.save.engine) or "quark"
     taskname = sanitize_name(item.title or f"{watch.keyword}-{item.uid[-8:]}")
-    if engine == "quark":
-        if saver is None:
-            cookie = mods["quark_cookie"](cfg, mods)
-            if not cookie:
-                return "failed", "没有夸克 cookie"
-            saver = mods["QuarkSaver"](cookie)
-        try:
-            result = saver.save(
-                item.url,
-                watch.save_path,
-                taskname,
-                max_wait=cfg.save.max_wait,
-                batch_size=cfg.save.batch_size,
-                max_depth=cfg.save.max_depth,
-            )
-            if result.added or result.pending:
-                return "created", result.summary()
-            return "skipped", "已存在，无新增"
-        except Exception as exc:
-            logger.exception("夸克转存失败：%s", exc)
-            return "failed", str(exc)[:200]
-
-    if qas is None:
-        QasClient, _ = _qas_classes()
-        qas = QasClient(cfg.qas.base_url, cfg.qas.token)
-    _, QasError = _qas_classes()
+    if saver is None:
+        cookie = mods["quark_cookie"](cfg, mods)
+        if not cookie:
+            return "failed", "没有夸克 cookie"
+        saver = mods["QuarkSaver"](cookie)
     try:
-        existing = {t.get("taskname") or "" for t in qas.list_tasks()}
-        if taskname in existing:
-            return "skipped", "已存在同名任务"
-        savepath = build_savepath(watch.save_path, taskname)
-        qas.add_task(
-            taskname=taskname,
-            shareurl=item.url,
-            savepath=savepath,
-            enddate=compute_enddate(cfg.watch.task_enddate_days),
+        result = saver.save(
+            item.url,
+            watch.save_path,
+            taskname,
+            max_wait=cfg.save.max_wait,
+            batch_size=cfg.save.batch_size,
+            max_depth=cfg.save.max_depth,
         )
-        return "created", savepath
-    except QasError as exc:
-        logger.exception("qas 转存失败：%s", exc)
+        if result.added or result.pending:
+            return "created", result.summary()
+        return "skipped", "已存在，无新增"
+    except Exception as exc:
+        logger.exception("夸克转存失败：%s", exc)
         return "failed", str(exc)[:200]
 
 
@@ -184,15 +156,6 @@ def run(args: argparse.Namespace) -> int:
     cfg = AppConfig.load(args.config)
     for key, value in cfg.masked().items():
         logger.debug("%s: %s", key, value)
-
-    engine = (getattr(cfg, "save", None) and cfg.save.engine) or "quark"
-    qas = None
-    if engine == "qas":
-        if not cfg.qas.base_url or not cfg.qas.token:
-            logger.error("qas 未配置 base_url 或 token，无法继续")
-            return 2
-        QasClient, _ = _qas_classes()
-        qas = QasClient(cfg.qas.base_url, cfg.qas.token)
 
     mods = build_mods(Path(__file__).resolve().parent)
     service = mods["SearchService"](cfg, mods)
@@ -345,7 +308,7 @@ def run(args: argparse.Namespace) -> int:
                 logger.info("[dry-run] 将转存：%s | %s | %s", taskname, item.url, savepath)
                 created.append(item)
                 continue
-            status, note = save_one(cfg, mods, watch, item, qas=qas)
+            status, note = save_one(cfg, mods, watch, item)
             if status == "failed":
                 logger.error("转存失败（%s）：%s", taskname, note)
                 store.mark(watch.keyword, item.uid, title=item.title, url=item.url,

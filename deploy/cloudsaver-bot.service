@@ -1,5 +1,5 @@
 [Unit]
-Description=CloudSaver-Bot watcher (search and create qas tasks)
+Description=CloudSaver-Bot watcher (search and direct-save to Quark drive)
 After=network-online.target
 Wants=network-online.target
 

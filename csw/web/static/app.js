@@ -148,9 +148,6 @@ async function loadSettings() {
     $("pansou-base").value = data.pansou.base_url;
     $("pansou-timeout").value = data.pansou.timeout;
     $("pansou-refresh").checked = data.pansou.refresh;
-    $("qas-base").value = data.qas.base_url;
-    $("qas-token").value = "";
-    $("qas-token").placeholder = data.qas.token || "未设置";
     $("quark-cookie").value = "";
     $("quark-cookie").placeholder = data.quark.cookie || "未设置";
   } catch (error) { showError("settings-out", error); }
@@ -166,11 +163,8 @@ $("settings-save").onclick = async () => {
       pansou_timeout: Number($("pansou-timeout").value),
       pansou_refresh: $("pansou-refresh").checked,
       quark_cookie: $("quark-cookie").value,
-      qas_base_url: $("qas-base").value,
-      qas_token: $("qas-token").value,
     }});
     out("settings-out", data);
-    $("qas-token").value = "";
     $("quark-cookie").value = "";
     await loadSettings();
   } catch (error) { showError("settings-out", error); }

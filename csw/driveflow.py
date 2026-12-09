@@ -434,3 +434,104 @@ class DriveFlow:
             task.cancel()
         self.tasks.clear()
         self.organize_tasks.clear()
+
+
+
+# --- DriveWalker: direct Quark-drive walk/delete without qas ---
+import posixpath
+from dataclasses import dataclass
+
+from csw.quark_drive import DriveError as _QuarkDriveError
+from csw.quark_drive import QuarkDrive
+
+DriveError = _QuarkDriveError
+
+
+@dataclass(frozen=True)
+class DriveEntry:
+    fid: str
+    name: str
+    path: str
+    is_dir: bool
+    size: int = 0
+    created_at: int = 0
+
+
+class DriveWalker:
+    """Walk and delete files directly via the Quark drive API."""
+
+    def __init__(self, cookie, timeout=25):
+        if not cookie:
+            raise DriveError("没有可用的夸克 cookie")
+        self.drive = QuarkDrive(cookie, timeout)
+
+    def _ls(self, path):
+        fid = self.drive.resolve_path(path)
+        children = self.drive.list_dir(fid)
+        entries = []
+        for item in children:
+            child_path = posixpath.join(path.rstrip("/"), item.name)
+            if not child_path.startswith("/"):
+                child_path = "/" + child_path
+            entries.append(
+                DriveEntry(
+                    fid=item.fid,
+                    name=item.name,
+                    path=child_path,
+                    is_dir=bool(item.is_dir),
+                    size=int(item.size or 0),
+                )
+            )
+        return entries
+
+    def walk(self, root, max_depth=8, workers=8):
+        """BFS traversal, sequential per level (avoid Quark rate limits).
+
+        Returns (files, directories) as lists of DriveEntry.
+        """
+        files = []
+        directories = []
+        try:
+            root_fid = self.drive.resolve_path(root)
+        except DriveError:
+            raise
+        root_entry = DriveEntry(
+            fid=root_fid,
+            name=posixpath.basename(root) or root,
+            path=root,
+            is_dir=True,
+        )
+        directories.append(root_entry)
+        level = [(root, 0)]
+        visited = set()
+        while level:
+            next_level = []
+            for path, depth in level:
+                key = path.rstrip("/") or "/"
+                if key in visited:
+                    continue
+                visited.add(key)
+                try:
+                    entries = self._ls(path)
+                except DriveError as exc:
+                    log.warning("列出目录 %s 失败: %s", path, exc)
+                    continue
+                for entry in entries:
+                    if entry.is_dir:
+                        if depth + 1 <= max_depth:
+                            directories.append(entry)
+                            next_level.append((entry.path, depth + 1))
+                        else:
+                            continue
+                    else:
+                        files.append(entry)
+            level = next_level
+        return files, directories
+
+    def delete(self, path):
+        try:
+            fid = self.drive.resolve_path(path)
+        except DriveError as exc:
+            raise DriveError(str(exc), not_found=True) from exc
+        self.drive.delete_sync([fid], timeout=30)
+        return None

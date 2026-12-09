@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
 _NO_SOURCES = "没有可用的搜索源，请在 config.json 的 search.sources 配置 pansou 或 cloudsaver"
-_VALID_SOURCES = ("pansou", "cloudsaver", "qas")
+_VALID_SOURCES = ("pansou", "cloudsaver")
 
 
 class SearchError(RuntimeError):
@@ -27,21 +27,13 @@ def build_sources(config, mods) -> dict[str, object]:
             cloudsaver_config.base_url, cloudsaver_config.username,
             cloudsaver_config.password,
         )
-    qas_config = getattr(config, "qas", None)
-    if qas_config and qas_config.base_url and qas_config.token:
-        sources["qas"] = mods["QasClient"](qas_config.base_url, qas_config.token)
     return sources
 
 
 def quark_cookie(config, mods) -> str:
     search = getattr(config, "search", None)
     cookie = getattr(search, "quark_cookie", "") if search else ""
-    if cookie:
-        return cookie
-    qas_config = getattr(config, "qas", None)
-    if qas_config and qas_config.base_url and qas_config.token:
-        return mods["QasClient"](qas_config.base_url, qas_config.token).quark_cookie()
-    return ""
+    return cookie or ""
 
 
 class SearchService:
@@ -66,8 +58,6 @@ class SearchService:
             if name == "pansou":
                 search_config = getattr(self.config, "search", None)
                 return client.search(keyword, refresh=getattr(search_config, "pansou_refresh", False))
-            if name == "qas":
-                return client.suggestions(keyword)
             return client.search(keyword)
 
         results = []

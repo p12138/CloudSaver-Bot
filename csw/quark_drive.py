@@ -14,9 +14,10 @@ _PAGE_SIZE = 50
 
 
 class DriveError(RuntimeError):
-    def __init__(self, message: str, code: int = 0):
+    def __init__(self, message: str, code: int = 0, not_found: bool = False):
         super().__init__(message)
         self.code = code
+        self.not_found = not_found
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,7 @@ class QuarkDrive:
         for part in parts:
             child = next((item for item in self.list_dir(fid) if item.name == part), None)
             if child is None:
-                raise DriveError(f"找不到夸克网盘路径：{path}")
+                raise DriveError(f"找不到夸克网盘路径：{path}", not_found=True)
             fid = child.fid
             if part != parts[-1] and not child.is_dir:
                 raise DriveError(f"路径中间项不是目录：{part}")

@@ -20,25 +20,9 @@ class FakeSaver:
         return self.result
 
 
-class FakeQas:
-    def __init__(self, tasks=(), error=None):
-        self.tasks = list(tasks)
-        self.error = error
-        self.add_calls = []
-
-    def list_tasks(self):
-        return self.tasks
-
-    def add_task(self, **kwargs):
-        self.add_calls.append(kwargs)
-        if self.error is not None:
-            raise self.error
-
-
-def make_cfg(engine="quark"):
+def make_cfg():
     return SimpleNamespace(
-        save=SimpleNamespace(engine=engine, max_wait=90, batch_size=50, max_depth=3),
-        qas=SimpleNamespace(base_url="", token=""),
+        save=SimpleNamespace(max_wait=90, batch_size=50, max_depth=3),
         watch=SimpleNamespace(items=[], task_enddate_days=0),
     )
 
@@ -97,32 +81,6 @@ class SaveOneQuarkTest(unittest.TestCase):
         status, note = save_one(make_cfg(), mods, WATCH, ITEM)
         self.assertEqual(status, "failed")
         self.assertIn("boom", note)
-
-
-class SaveOneQasTest(unittest.TestCase):
-    def test_qas_created_and_skipped(self):
-        cfg = make_cfg("qas")
-        taskname = ITEM.title
-        expected_path = build_savepath(WATCH.save_path, taskname)
-        qas = FakeQas()
-        status, note = save_one(cfg, {}, WATCH, ITEM, qas=qas)
-        self.assertEqual(status, "created")
-        self.assertEqual(note, expected_path)
-        self.assertEqual(len(qas.add_calls), 1)
-
-        existing = FakeQas([{"taskname": taskname}])
-        status, note = save_one(cfg, {}, WATCH, ITEM, qas=existing)
-        self.assertEqual(status, "skipped")
-        self.assertEqual(existing.add_calls, [])
-
-    def test_qas_add_task_error(self):
-        from csw.qas import QasError
-
-        cfg = make_cfg("qas")
-        qas = FakeQas(error=QasError("bad task"))
-        status, note = save_one(cfg, {}, WATCH, ITEM, qas=qas)
-        self.assertEqual(status, "failed")
-        self.assertIn("bad task", note)
 
 
 if __name__ == "__main__":

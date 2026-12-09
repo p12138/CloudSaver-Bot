@@ -7,7 +7,6 @@ from pathlib import Path
 
 
 def build_mods(root: Path, extras: dict | None = None) -> dict:
-    qas = importlib.import_module("csw.qas")
     pansou = importlib.import_module("csw.pansou")
     search_service = importlib.import_module("csw.search_service")
     cloudsaver = importlib.import_module("csw.cloudsaver")
@@ -19,7 +18,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     quark_save = importlib.import_module("csw.quark_save")
     paging = importlib.import_module("csw.paging")
     dedupe = importlib.import_module("csw.dedupe")
-    netdisk = importlib.import_module("csw.netdisk")
+    driveflow = importlib.import_module("csw.driveflow")
     clean = importlib.import_module("csw.clean")
     drive = importlib.import_module("csw.quark_drive")
     ops = importlib.import_module("csw.ops")
@@ -29,7 +28,6 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     managelog = importlib.import_module("csw.managelog")
     mods = {
         "AppConfig": importlib.import_module("csw.config").AppConfig,
-        "QasClient": qas.QasClient, "QasError": qas.QasError,
         "PanSouClient": pansou.PanSouClient, "PanSouError": pansou.PanSouError,
         "SearchService": search_service.SearchService, "SearchError": search_service.SearchError,
         "quark_cookie": search_service.quark_cookie,
@@ -42,8 +40,8 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
         "resolve_tags": labels.resolve_tags, "card_meta": labels.card_meta, "card_note": labels.card_note,
         "format_size": labels.format_size, "episode_count": labels.episode_count,
         "PAGE_SIZE": paging.PAGE_SIZE, "note_for": paging.note_for, "page_entries": paging.page_entries,
-        "merge_pairs": dedupe.merge_pairs, "NetdiskClient": netdisk.NetdiskClient,
-        "NetdiskError": netdisk.NetdiskError, "Entry": netdisk.Entry, "is_junk": clean.is_junk,
+        "merge_pairs": dedupe.merge_pairs, "DriveWalker": driveflow.DriveWalker,
+        "DriveEntry": driveflow.DriveEntry, "is_junk": clean.is_junk,
         "filter_junk": clean.filter_junk, "parse_clean_ext": clean.parse_clean_ext,
         "parse_clean_depth": clean.parse_clean_depth, "filter_by_depth": clean.filter_by_depth,
         "estimate_delete_seconds": clean.estimate_delete_seconds, "eta_text": clean.eta_text,

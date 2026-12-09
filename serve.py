@@ -145,8 +145,8 @@ async def make_drive_client(config: AppConfig, mods):
     """按统一顺序取夸克 cookie 再建 Drive。
 
     取值顺序由 ``mods["quark_cookie"]`` 实现：config.json 的
-    ``search.quark_cookie`` → 环境变量 ``QUARK_COOKIE`` → qas 兜底。
-    这里不再单独依赖 qas，否则「不装 AstrBot」的个人微信模式根本跑不起来。
+    ``search.quark_cookie`` → 环境变量 ``QUARK_COOKIE``。
+    不依赖 AstrBot，个人微信模式也能直接跑。
     """
 
     def build():
@@ -155,8 +155,8 @@ async def make_drive_client(config: AppConfig, mods):
     cookie = await asyncio.to_thread(build)
     if not cookie:
         raise mods["DriveError"](
-            "没有可用的夸克 cookie：请在 config.json 的 search.quark_cookie 里填，"
-            "或配置 qas 让它提供。"
+            "没有可用的夸克 cookie：请在设置页填写夸克 Cookie，或在 "
+            "config.json 的 search.quark_cookie / 环境变量 QUARK_COOKIE 配置。"
         )
     return mods["QuarkDrive"](cookie)
 
@@ -701,11 +701,11 @@ def build_runtime(config: AppConfig, store: AccountStore):
         return await make_drive_client(cfg, mods)
 
     def drive_error_text(exc):
-        if "没有可用的夸克 cookie" in str(exc) or "qas 里没有夸克 cookie" in str(exc):
-            return ("没有可用的夸克 cookie：请在 config.json 的 search.quark_cookie 里填，"
-                    "或配置 qas 让它提供。")
+        if "没有可用的夸克 cookie" in str(exc):
+            return ("没有可用的夸克 cookie：请在设置页填写夸克 Cookie，或在 "
+                    "config.json 的 search.quark_cookie / 环境变量 QUARK_COOKIE 配置。")
         if getattr(exc, "code", 0) == 31001 or "登录" in str(exc):
-            return "夸克登录已失效：请更新 config.json 的 search.quark_cookie，或在 qas 重新登录。"
+            return "夸克登录已失效：请更新 config.json 的 search.quark_cookie，或在设置页粘贴新的 Cookie。"
         return str(exc)
 
     def allowed_drive_path(path, roots):

@@ -11,13 +11,8 @@ from csw.clean import (
 )
 from csw.cleanflow import CleanFlow
 from csw.commands.cleanflow import register_cleanflow
+from csw.quark_drive import DriveError
 from csw.router import Context, Router
-
-
-class FakeNetdiskError(Exception):
-    def __init__(self, message="error", not_found=False):
-        super().__init__(message)
-        self.not_found = not_found
 
 
 class FakeClient:
@@ -25,7 +20,7 @@ class FakeClient:
         self.files = list(files)
         self.deleted = deleted if deleted is not None else []
 
-    def walk(self, root, workers=1):
+    def walk(self, root, max_depth=8, workers=8):
         return self.files, []
 
     def delete(self, path):
@@ -45,7 +40,6 @@ class CleanFlowTests(unittest.IsolatedAsyncioTestCase):
                 roots=[str(self.root)], enabled=True, scan_workers=2,
                 max_files_per_run=100, state_ttl_seconds=600, delete_workers=4,
             ),
-            qas=SimpleNamespace(base_url="", token=""),
         )
 
         async def push(ctx, text):
@@ -54,8 +48,9 @@ class CleanFlowTests(unittest.IsolatedAsyncioTestCase):
         self.mods = {
             "push_text": push,
             "repo_root": self.temp.name,
-            "NetdiskClient": lambda *_: FakeClient(self.files, self.deleted),
-            "NetdiskError": FakeNetdiskError,
+            "DriveWalker": lambda cookie: FakeClient(self.files, self.deleted),
+            "DriveError": DriveError,
+            "quark_cookie": lambda cfg, mods: "fake-cookie",
             "norm_path": norm_path,
             "is_within": is_within,
             "filter_junk": filter_junk,

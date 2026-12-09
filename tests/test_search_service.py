@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from csw.config import AppConfig, SearchConfig, QasConfig, CloudSaverConfig
+from csw.config import AppConfig, SearchConfig, CloudSaverConfig
 from csw.models import ResourceItem
 from csw.search_service import SearchError, SearchService, build_sources, quark_cookie
 
@@ -35,10 +35,9 @@ class ClientFactory:
         return self.instance
 
 
-def make_config(sources=("pansou",), pansou_url="http://pansou", qas_url="", qas_token="", cs_enabled=False, cs_url=""):
+def make_config(sources=("pansou",), pansou_url="http://pansou", cs_enabled=False, cs_url=""):
     return AppConfig(
         search=SearchConfig(sources=list(sources), pansou_base_url=pansou_url),
-        qas=QasConfig(base_url=qas_url, token=qas_token),
         cloudsaver=CloudSaverConfig(enabled=cs_enabled, base_url=cs_url),
     )
 
@@ -93,9 +92,9 @@ class SearchServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(SearchError, "没有可用的搜索源"):
             service.search("x")
 
-    def test_unconfigured_qas_not_built(self):
+    def test_no_qas_in_sources(self):
         config = make_config(pansou_url="")
-        mods = {"QasClient": ClientFactory(StubClient())}
+        mods = {"DriveWalker": ClientFactory(StubClient())}
         self.assertEqual(build_sources(config, mods), {})
 
     def test_disabled_cloudsaver_not_built(self):
@@ -107,21 +106,11 @@ class SearchServiceTests(unittest.TestCase):
     def test_cookie_config_has_priority(self):
         config = make_config()
         config.search.quark_cookie = "manual-cookie"
-        factory = ClientFactory(StubClient())
-        self.assertEqual(quark_cookie(config, {"QasClient": factory}), "manual-cookie")
-        self.assertEqual(factory.calls, [])
+        self.assertEqual(quark_cookie(config, {}), "manual-cookie")
 
-    def test_cookie_falls_back_to_qas(self):
-        config = make_config(qas_url="http://qas", qas_token="token")
-
-        class QasStub:
-            def __init__(self, *args):
-                pass
-
-            def quark_cookie(self):
-                return "qas-cookie"
-
-        self.assertEqual(quark_cookie(config, {"QasClient": QasStub}), "qas-cookie")
+    def test_cookie_empty_when_not_set(self):
+        config = make_config()
+        self.assertEqual(quark_cookie(config, {}), "")
 
     def test_unconfigured_explicit_source_has_no_sources_error(self):
         service = SearchService(make_config(pansou_url=""), {})
