@@ -324,6 +324,15 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(self._post("/api/settings/search", {
             "sources": ["pansou"], "pansou_base_url": "",
         }).status_code, 400)
+        self.assertEqual(self._post("/api/settings/search", {"sources": ["qas"]}).status_code, 400)
+
+    def test_settings_available_sources_exclude_qas(self):
+        data = self._get("/api/settings/search").json()
+        self.assertEqual(data["available_sources"], ["pansou", "cloudsaver"])
+        self.assertNotIn("qas", data["available_sources"])
+        self.assertIn("base_url", data["qas"])
+        self.assertIn("token", data["qas"])
+        self.assertEqual(data["deprecated_sources"], [])
 
     def test_settings_quark_test_requires_cookie(self):
         original = self.mods["quark_cookie"]

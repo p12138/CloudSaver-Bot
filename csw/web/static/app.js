@@ -143,7 +143,6 @@ async function loadSettings() {
     const data = await api("/api/settings/search");
     $("src-pansou").checked = data.sources.includes("pansou");
     $("src-cloudsaver").checked = data.sources.includes("cloudsaver");
-    $("src-qas").checked = data.sources.includes("qas");
     $("pansou-base").value = data.pansou.base_url;
     $("pansou-timeout").value = data.pansou.timeout;
     $("pansou-refresh").checked = data.pansou.refresh;
@@ -166,7 +165,6 @@ $("settings-save").onclick = async () => {
       sources: [
         $("src-pansou").checked ? "pansou" : null,
         $("src-cloudsaver").checked ? "cloudsaver" : null,
-        $("src-qas").checked ? "qas" : null,
       ].filter(Boolean),
       pansou_base_url: $("pansou-base").value,
       pansou_timeout: Number($("pansou-timeout").value),

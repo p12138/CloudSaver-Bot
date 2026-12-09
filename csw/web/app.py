@@ -31,6 +31,7 @@ LLM_PRESETS = [
     {"name": "自定义 OpenAI 兼容", "base_url": "", "model": "", "key_prefix": ""},
 ]
 WATCH_SOURCES = ("auto", "pansou", "cloudsaver", "qas")
+SEARCH_SOURCE_OPTIONS = ("pansou", "cloudsaver")
 PENDING_TTL = 600
 BIND_TTL = 300
 
@@ -257,8 +258,9 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         cookie = cfg.search.quark_cookie
         qas_ready = bool(cfg.qas.base_url and cfg.qas.token)
         return {
-            "sources": list(cfg.search.sources),
-            "available_sources": ["pansou", "cloudsaver", "qas"],
+            "sources": [s for s in cfg.search.sources if s in SEARCH_SOURCE_OPTIONS],
+            "available_sources": list(SEARCH_SOURCE_OPTIONS),
+            "deprecated_sources": [s for s in cfg.search.sources if s not in SEARCH_SOURCE_OPTIONS],
             "pansou": {
                 "base_url": cfg.search.pansou_base_url,
                 "timeout": cfg.search.pansou_timeout,
@@ -428,8 +430,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
                 sources.append(source)
         if not sources:
             raise ApiError("至少启用一个搜索源")
-        available = {"pansou", "cloudsaver", "qas"}
+        available = set(SEARCH_SOURCE_OPTIONS)
         for source in sources:
+            if source == "qas":
+                raise ApiError("qas 只用于追更和提供夸克 cookie，不再作为搜索源")
             if source not in available:
                 raise ApiError(f"未知搜索源：{source}")
 
