@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from csw.commands.search import search_items
-from csw.config import AppConfig, CloudSaverConfig, LlmConfig, QasConfig, SearchConfig, WatchItem
+from csw.config import AppConfig, LlmConfig, QasConfig, SearchConfig, WatchItem
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
@@ -30,8 +30,8 @@ LLM_PRESETS = [
     {"name": "通义千问", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus", "key_prefix": "sk-"},
     {"name": "自定义 OpenAI 兼容", "base_url": "", "model": "", "key_prefix": ""},
 ]
-WATCH_SOURCES = ("auto", "pansou", "cloudsaver", "qas")
-SEARCH_SOURCE_OPTIONS = ("pansou", "cloudsaver")
+WATCH_SOURCES = ("auto", "pansou", "qas")
+SEARCH_SOURCE_OPTIONS = ("pansou",)
 PENDING_TTL = 600
 BIND_TTL = 300
 
@@ -434,23 +434,20 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         for source in sources:
             if source == "qas":
                 raise ApiError("qas 只用于追更和提供夸克 cookie，不再作为搜索源")
+            if source == "cloudsaver":
+                raise ApiError("CloudSaver 已从设置页下线，目前只支持 pansou 搜索源")
             if source not in available:
                 raise ApiError(f"未知搜索源：{source}")
 
         pansou_base_url = payload.pansou_base_url.strip().rstrip("/")
         if "pansou" in sources and not pansou_base_url:
             raise ApiError("启用 pansou 必须填写地址")
-        cloudsaver_base_url = payload.cloudsaver_base_url.strip().rstrip("/")
-        if payload.cloudsaver_enabled and not cloudsaver_base_url:
-            raise ApiError("启用 CloudSaver 必须填写地址")
         qas_base_url = payload.qas_base_url.strip().rstrip("/")
         pansou_timeout = max(1, min(120, payload.pansou_timeout))
 
         old_search = state.config.search
-        old_cloudsaver = state.config.cloudsaver
         old_qas = state.config.qas
         quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
-        cloudsaver_password = payload.cloudsaver_password.strip() or old_cloudsaver.password
         qas_token = payload.qas_token.strip() or old_qas.token
         state.config.search = SearchConfig(
             sources=sources,
@@ -459,12 +456,6 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             pansou_refresh=payload.pansou_refresh,
             quark_cookie=quark_cookie,
             reply_style=old_search.reply_style,
-        )
-        state.config.cloudsaver = CloudSaverConfig(
-            enabled=payload.cloudsaver_enabled,
-            base_url=cloudsaver_base_url,
-            username=payload.cloudsaver_username.strip(),
-            password=cloudsaver_password,
         )
         state.config.qas = QasConfig(
             base_url=qas_base_url,

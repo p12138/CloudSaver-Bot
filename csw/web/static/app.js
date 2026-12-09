@@ -141,16 +141,13 @@ $("llm-test").onclick = async () => {
 async function loadSettings() {
   try {
     const data = await api("/api/settings/search");
+    if (data.deprecated_sources && data.deprecated_sources.length) {
+      out("settings-out", "已忽略不再支持的搜索源：" + data.deprecated_sources.join("、"));
+    }
     $("src-pansou").checked = data.sources.includes("pansou");
-    $("src-cloudsaver").checked = data.sources.includes("cloudsaver");
     $("pansou-base").value = data.pansou.base_url;
     $("pansou-timeout").value = data.pansou.timeout;
     $("pansou-refresh").checked = data.pansou.refresh;
-    $("cs-enabled").checked = data.cloudsaver.enabled;
-    $("cs-base").value = data.cloudsaver.base_url;
-    $("cs-user").value = data.cloudsaver.username;
-    $("cs-pass").value = "";
-    $("cs-pass").placeholder = data.cloudsaver.password || "未设置";
     $("qas-base").value = data.qas.base_url;
     $("qas-token").value = "";
     $("qas-token").placeholder = data.qas.token || "未设置";
@@ -164,21 +161,15 @@ $("settings-save").onclick = async () => {
     const data = await api("/api/settings/search", { method: "POST", body: {
       sources: [
         $("src-pansou").checked ? "pansou" : null,
-        $("src-cloudsaver").checked ? "cloudsaver" : null,
       ].filter(Boolean),
       pansou_base_url: $("pansou-base").value,
       pansou_timeout: Number($("pansou-timeout").value),
       pansou_refresh: $("pansou-refresh").checked,
       quark_cookie: $("quark-cookie").value,
-      cloudsaver_enabled: $("cs-enabled").checked,
-      cloudsaver_base_url: $("cs-base").value,
-      cloudsaver_username: $("cs-user").value,
-      cloudsaver_password: $("cs-pass").value,
       qas_base_url: $("qas-base").value,
       qas_token: $("qas-token").value,
     }});
     out("settings-out", data);
-    $("cs-pass").value = "";
     $("qas-token").value = "";
     $("quark-cookie").value = "";
     await loadSettings();

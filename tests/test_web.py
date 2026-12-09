@@ -291,29 +291,18 @@ class WebApiTests(unittest.TestCase):
 
     def test_settings_search_masks_secrets(self):
         cookie = "quark-cookie-0123456789abcdefghijklmnopqrstuvwxyz"
-        password = "cloud-password-0123456789abcdef"
         posted = self._post("/api/settings/search", {
             "sources": ["pansou", "pansou"],
             "pansou_base_url": " https://pansou.example/ ",
             "pansou_timeout": 30,
-            "cloudsaver_enabled": True,
-            "cloudsaver_base_url": " https://cloudsaver.example/ ",
-            "cloudsaver_username": "demo-user",
-            "cloudsaver_password": password,
             "quark_cookie": cookie,
         })
         self.assertEqual(posted.status_code, 200, posted.text)
         data = self._get("/api/settings/search").json()
         self.assertEqual(data["sources"], ["pansou"])
         self.assertEqual(data["pansou"]["base_url"], "https://pansou.example")
-        self.assertEqual(data["cloudsaver"]["base_url"], "https://cloudsaver.example")
-        self.assertEqual(data["cloudsaver"]["username"], "demo-user")
         self.assertEqual(data["quark"]["length"], len(cookie))
         self.assertEqual(data["quark"]["source"], "config")
-        self.assertNotEqual(data["cloudsaver"]["password"], password)
-        self.assertTrue(data["cloudsaver"]["password"].startswith(password[:4]))
-        self.assertTrue(data["cloudsaver"]["password"].endswith(password[-4:]))
-        self.assertNotIn(password, posted.text)
         self.assertNotIn(cookie, posted.text)
         self.assertTrue(data["quark"]["cookie"].startswith(cookie[:8]))
         self.assertTrue(data["quark"]["cookie"].endswith(cookie[-8:]))
@@ -325,14 +314,27 @@ class WebApiTests(unittest.TestCase):
             "sources": ["pansou"], "pansou_base_url": "",
         }).status_code, 400)
         self.assertEqual(self._post("/api/settings/search", {"sources": ["qas"]}).status_code, 400)
+        self.assertEqual(self._post("/api/settings/search", {"sources": ["cloudsaver"]}).status_code, 400)
 
-    def test_settings_available_sources_exclude_qas(self):
+    def test_settings_available_sources_only_pansou(self):
         data = self._get("/api/settings/search").json()
-        self.assertEqual(data["available_sources"], ["pansou", "cloudsaver"])
+        self.assertEqual(data["available_sources"], ["pansou"])
         self.assertNotIn("qas", data["available_sources"])
+        self.assertNotIn("cloudsaver", data["available_sources"])
         self.assertIn("base_url", data["qas"])
         self.assertIn("token", data["qas"])
-        self.assertEqual(data["deprecated_sources"], [])
+
+    def test_settings_save_leaves_cloudsaver_untouched(self):
+        before = self._get("/api/settings/search").json()["cloudsaver"]
+        self._post("/api/settings/search", {
+            "sources": ["pansou"],
+            "pansou_base_url": "https://pansou.example",
+            "cloudsaver_enabled": True,
+            "cloudsaver_base_url": "https://x.example",
+            "cloudsaver_password": "secret",
+        })
+        after = self._get("/api/settings/search").json()["cloudsaver"]
+        self.assertEqual(after, before)
 
     def test_settings_quark_test_requires_cookie(self):
         original = self.mods["quark_cookie"]
