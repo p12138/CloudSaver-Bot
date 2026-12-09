@@ -64,6 +64,10 @@ def _parser() -> argparse.ArgumentParser:
             child.add_argument("--host", default="127.0.0.1")
             child.add_argument("--port", type=int, default=8765)
             child.add_argument("--token", default="", help="Web access token; defaults to WEB_TOKEN")
+            child.add_argument(
+                "--bot", action="append", default=[], metavar="BOT_ID",
+                help="只运行指定 bot_id（可重复；默认运行全部账号）",
+            )
 
     return parser
 
@@ -576,7 +580,8 @@ def build_runtime(config: AppConfig, store: AccountStore):
     )
 
 
-async def _run_web(config: AppConfig, store: AccountStore, *, host: str, port: int, token: str) -> int:
+async def _run_web(config: AppConfig, store: AccountStore, *, host: str, port: int, token: str,
+                   only_bots: list[str] | None = None) -> int:
     token = (token or os.environ.get("WEB_TOKEN") or "").strip()
     if not token:
         raise ValueError("Web UI 需要访问令牌：使用 --token 或 WEB_TOKEN 环境变量")
@@ -601,7 +606,7 @@ async def _run_web(config: AppConfig, store: AccountStore, *, host: str, port: i
     runtime.logger.info("Web UI 已启动：http://%s:%s", host, port)
 
     async def run_im():
-        await runtime.service.run(stop)
+        await runtime.service.run(stop, only_bots=only_bots)
         server.should_exit = True
 
     await asyncio.gather(server.serve(), run_im())
@@ -676,7 +681,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             return asyncio.run(_run_service(config, store, args.bot))
         if args.command == "web":
-            return asyncio.run(_run_web(config, store, host=args.host, port=args.port, token=args.token))
+            return asyncio.run(_run_web(config, store, host=args.host, port=args.port,
+                                        token=args.token, only_bots=args.bot))
     except (OSError, ValueError, ILinkError) as exc:
         logging.getLogger("csw.im").error("%s", exc)
         return 1
