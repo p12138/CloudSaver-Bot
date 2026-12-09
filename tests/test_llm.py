@@ -5,12 +5,13 @@ import json
 import logging
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import serve
-from csw.config import AppConfig
+from csw.config import AppConfig, WatchItem
 from csw.llm import ChatSessionStore, LLMClient, LLMError, ToolResponse, create_llm_client
 _create_llm_client = create_llm_client
 
@@ -325,11 +326,21 @@ class DeleteConfirmationTest(unittest.TestCase):
             "list_drive": {"path"},
             "request_delete": {"path"},
             "share_file": {"path"},
+            "list_watch": set(),
+            "add_watch": {"keyword", "save_path"},
+            "remove_watch": {"keyword"},
+            "run_follow": {"keyword"},
+            "move_file": {"path", "target"},
+            "copy_file": {"path", "target"},
+            "rename_file": {"path", "new_name"},
+            "scan_junk": {"path"},
         }
         self.assertEqual(set(tools), set(expected))
+        self.assertEqual(len(tools), 13)
         for name, params in expected.items():
             self.assertEqual(set(tools[name].parameters.get("properties") or {}), params,
                              f"{name} 的 schema 参数必须精确匹配")
+            self.assertIn(name, captured["client"].system_prompt)
 
     def test_request_delete_stores_pending_and_never_deletes_directly(self):
         events = []
@@ -420,6 +431,208 @@ class DeleteConfirmationTest(unittest.TestCase):
         ))
         self.assertTrue(any("没有待确认" in line for line in after))
         self.assertEqual(events, [])
+
+
+
+class LLMToolsTest(unittest.TestCase):
+    class FakeDrive:
+        def __init__(self, items):
+            self.items = dict(items or {})
+            self.calls = []
+
+        def stat(self, path):
+            self.calls.append(("stat", path))
+            if path not in self.items:
+                raise RuntimeError("missing " + path)
+            return self.items[path]
+
+        def resolve_path(self, path):
+            self.calls.append(("resolve_path", path))
+            return "fid:" + path
+
+        def move(self, fids, target):
+            self.calls.append(("move", list(fids), target))
+            return "task-move"
+
+        def copy(self, fids, target):
+            self.calls.append(("copy", list(fids), target))
+            return "task-copy"
+
+        def rename(self, fid, name):
+            self.calls.append(("rename", fid, name))
+
+        def delete(self, fids):
+            self.calls.append(("delete", list(fids)))
+
+        def delete_sync(self, fids):
+            self.calls.append(("delete_sync", list(fids)))
+
+    @staticmethod
+    def _item(path, fid, is_dir=False, size=0):
+        return SimpleNamespace(fid=fid, name=path.rsplit("/", 1)[-1], is_dir=is_dir, size=size, path=path)
+
+    def _config(self, items=None, roots=None):
+        config = _base_config()
+        config.llm.enabled = True
+        config.llm.base_url = "https://api.example.test/v1"
+        config.llm.api_key = "k"
+        config.llm.model = "m"
+        config.manage.roots = list(roots or ["/allowed"])
+        config.watch.items = list(items or [])
+        config.saves = []
+        config.atomic_save = lambda: config.saves.append(True)
+        return config
+
+    def _build(self, config, drive=None, list_drive_dir=None, stats=None):
+        stats = stats or {}
+
+        class RouterStub:
+            def config_provider(self):
+                return config
+
+        class StoreStub:
+            def __init__(self, _path):
+                pass
+
+            def stats(self, keyword):
+                return dict(stats.get(keyword, {}))
+
+        mods = {
+            "norm_path": lambda value: value or "/",
+            "allowed_drive_path": lambda path, roots: any(
+                path == root or path.startswith(root.rstrip("/") + "/") for root in roots
+            ),
+            "fmt_size": lambda size: f"{int(size)} B",
+            "sanitize_name": lambda name: name,
+            "SearchService": object,
+            "extract_uid": lambda url: "quark:x",
+            "display_title": lambda title: title,
+            "quark_cookie": lambda cfg, m: "",
+            "QuarkSaver": object,
+            "ManifestStore": lambda root: SimpleNamespace(save=lambda *args: None),
+            "manifest_root": "data/manifests",
+            "list_drive_dir": list_drive_dir or (lambda drive, path: ("root", [])),
+            "drive_client": lambda cfg: drive,
+            "store_path_provider": lambda cfg: "data/state.json",
+            "state_lock": lambda *args, **kwargs: nullcontext(),
+            "StateStore": StoreStub,
+        }
+        return serve._build_llm_client(
+            config, mods, config, RouterStub(),
+            {"search_cache": {}, "pending_deletes": {}},
+        )
+
+    def test_add_watch_deduplicates_and_saves(self):
+        config = self._config()
+        client = self._build(config)
+        first = asyncio.run(client.tools["add_watch"].handler(keyword="庆余年", origin="ilink:u"))
+        self.assertIn("已添加追更", first.content)
+        self.assertEqual(len(config.watch.items), 1)
+        self.assertEqual(config.watch.items[0].keyword, "庆余年")
+        self.assertEqual(config.watch.items[0].save_path, "/allowed")
+        self.assertTrue(config.watch.items[0].enabled)
+        self.assertEqual(len(config.saves), 1)
+
+        second = asyncio.run(client.tools["add_watch"].handler(keyword="庆余年", origin="ilink:u"))
+        self.assertIn("已在追更列表", second.content)
+        self.assertEqual(len(config.watch.items), 1)
+        self.assertEqual(len(config.saves), 1)
+
+    def test_remove_watch_reports_missing_and_saves_existing(self):
+        config = self._config([WatchItem(keyword="庆余年", save_path="/allowed")])
+        client = self._build(config)
+        missing = asyncio.run(client.tools["remove_watch"].handler(keyword="不存在", origin="ilink:u"))
+        self.assertIn("没有关键词", missing.content)
+        self.assertEqual(config.saves, [])
+        removed = asyncio.run(client.tools["remove_watch"].handler(keyword="庆余年", origin="ilink:u"))
+        self.assertIn("已移除追更", removed.content)
+        self.assertEqual(config.watch.items, [])
+        self.assertEqual(len(config.saves), 1)
+
+    def test_list_watch_reports_config_and_snapshot_stats(self):
+        config = self._config([
+            WatchItem(keyword="庆余年", save_path="/allowed", source="auto", enabled=True),
+            WatchItem(keyword="赘婿", save_path="/allowed", source="pansou", enabled=False),
+        ])
+        stats = {
+            "庆余年": {"baseline": 2, "created": 3, "pending": 1, "failed": 0},
+            "赘婿": {"baseline": 1, "created": 0, "pending": 0, "failed": 2},
+        }
+        client = self._build(config, stats=stats)
+        content = asyncio.run(client.tools["list_watch"].handler(origin="ilink:u")).content
+        self.assertIn("已配置的追更项", content)
+        self.assertIn("庆余年 | 启用 | 保存到 /allowed | 来源 auto | 基线 2 已建 3 待转存 1 失败 0", content)
+        self.assertIn("赘婿 | 停用 | 保存到 /allowed | 来源 pansou | 基线 1 已建 0 待转存 0 失败 2", content)
+
+    def test_move_file_rejects_outside_whitelist_without_drive_call(self):
+        drive = self.FakeDrive({})
+        client = self._build(self._config(), drive=drive)
+        result = asyncio.run(client.tools["move_file"].handler(
+            path="/other/a.mkv", target="/allowed", origin="ilink:u",
+        ))
+        self.assertIn("允许根目录", result.content)
+        self.assertEqual(drive.calls, [])
+
+    def test_move_file_moves_inside_whitelist(self):
+        source = self._item("/allowed/a.mkv", "f1")
+        target = self._item("/allowed/dest", "d1", is_dir=True)
+        drive = self.FakeDrive({source.path: source, target.path: target})
+        client = self._build(self._config(), drive=drive)
+        result = asyncio.run(client.tools["move_file"].handler(
+            path=source.path, target=target.path, origin="ilink:u",
+        ))
+        self.assertIn("已将文件", result.content)
+        self.assertIn("移动到 /allowed/dest", result.content)
+        self.assertIn(("move", ["f1"], "fid:/allowed/dest"), drive.calls)
+
+    def test_rename_file_rejects_outside_whitelist_without_drive_call(self):
+        drive = self.FakeDrive({})
+        client = self._build(self._config(), drive=drive)
+        result = asyncio.run(client.tools["rename_file"].handler(
+            path="/other/a.mkv", new_name="b.mkv", origin="ilink:u",
+        ))
+        self.assertIn("允许根目录", result.content)
+        self.assertEqual(drive.calls, [])
+
+    def test_rename_file_renames_inside_whitelist(self):
+        source = self._item("/allowed/a.mkv", "f1")
+        drive = self.FakeDrive({source.path: source})
+        client = self._build(self._config(), drive=drive)
+        result = asyncio.run(client.tools["rename_file"].handler(
+            path=source.path, new_name="b.mkv", origin="ilink:u",
+        ))
+        self.assertIn("重命名为 b.mkv", result.content)
+        self.assertIn(("rename", "f1", "b.mkv"), drive.calls)
+
+    def test_scan_junk_is_read_only(self):
+        items = [
+            self._item("/allowed/a.nfo", "j1", size=10),
+            self._item("/allowed/b.mp4", "j2", size=20),
+        ]
+        root = self._item("/allowed", "root", is_dir=True)
+        drive = self.FakeDrive({root.path: root})
+        client = self._build(
+            self._config(), drive=drive,
+            list_drive_dir=lambda _drive, _path: ("root", items),
+        )
+        result = asyncio.run(client.tools["scan_junk"].handler(path="/allowed", origin="ilink:u"))
+        self.assertIn("1 个垃圾文件", result.content)
+        self.assertIn("10 B", result.content)
+        self.assertIn("只读扫描", result.content)
+        self.assertFalse(any(call[0] in ("delete", "delete_sync") for call in drive.calls))
+
+    def test_system_prompt_documents_all_tools_and_safety_rules(self):
+        client = self._build(self._config())
+        for name in (
+            "search_resource", "save_resource", "list_drive", "request_delete", "share_file",
+            "list_watch", "add_watch", "remove_watch", "run_follow", "move_file", "copy_file",
+            "rename_file", "scan_junk",
+        ):
+            self.assertIn(name, client.system_prompt)
+        self.assertIn("13 个工具", client.system_prompt)
+        self.assertIn("二次确认", client.system_prompt)
+        self.assertIn("scan_junk 只读", client.system_prompt)
+        self.assertIn("origin", client.system_prompt)
 
 
 if __name__ == "__main__":

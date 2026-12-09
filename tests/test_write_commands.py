@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-from csw.commands.write import register_write
+from csw.commands.write import follow_once, register_write
 from csw.router import Context, Router
 from csw.runtime import build_mods
 
@@ -157,6 +157,13 @@ class WriteCommandsTests(unittest.TestCase):
         self.assertIn("搜索到 2 条，新增资源 2 条", text)
         self.assertIn("已建任务 1 个", text)
         self.assertIn("超配额待下轮 1 个", text)
+
+    def test_follow_once_is_shared_entrypoint(self):
+        FakeQas.suggestions_data = [
+            SimpleNamespace(uid="a", title="剧名 第一集", url="https://pan.quark.cn/s/aaaa1111", published="2026-01-01"),
+        ]
+        result = asyncio.run(follow_once(SimpleNamespace(mods=self.router.mods), self.config, "剧名"))
+        self.assertIn("已建任务 1 个", result)
 
     def test_follow_require_title_match_filters_candidates(self):
         self.config.filter.require_title_match = True

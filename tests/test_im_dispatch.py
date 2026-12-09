@@ -58,6 +58,21 @@ class ImDispatchTests(unittest.TestCase):
             self.assertEqual(captured["only_bots"], ["bot-a"])
 
 
+
+class HelpTextTests(unittest.TestCase):
+    def test_help_text_is_natural_language_first(self):
+        self.assertIn("直接说话就行", serve.HELP_TEXT)
+        for example in (
+            "我想看流浪地球2", "保存第2个", "删掉网盘里的 xxx 会跟你确认",
+            "分享 xxx", "看看网盘目录", "把 xx 移到 xx", "追更 庆余年",
+            "马上追更一遍", "看看有什么垃圾文件",
+        ):
+            self.assertIn(example, serve.HELP_TEXT)
+        self.assertIn("中文快捷词", serve.HELP_TEXT)
+        self.assertIn("目录、追更列表、追更状态、清理、取消", serve.HELP_TEXT)
+        self.assertNotIn("/搜索", serve.HELP_TEXT)
+
+
 class RunFilterTests(unittest.IsolatedAsyncioTestCase):
     """同一个 bot 只能有一个进程拉消息，所以 run 必须支持收窄范围。"""
 

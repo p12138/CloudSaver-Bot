@@ -183,18 +183,7 @@ def register_write(router) -> None:
             return Reply.text("用法：/追更 <关键词>")
         try:
             config = await asyncio.to_thread(rt.config_provider)
-            watch = next((item for item in config.watch.items if item.keyword == keyword), None)
-            if watch is None:
-                return Reply.text(f"配置中没有关键词“{keyword}”，请先在 config.json 的 watch.items 添加该监听项。")
-            if _engine(config) != "quark" and (not config.qas.base_url or not config.qas.token):
-                return Reply.text("config.json 中未配置 qas.base_url 或 qas.token。")
-            source = None if getattr(watch, "source", "auto") in ("", "auto") else watch.source
-            suggestions = await asyncio.to_thread(rt.mods["SearchService"](config, rt.mods).search, keyword, source)
-            if _engine(config) == "quark":
-                lines = await _follow_via_quark(rt, config, keyword, watch, suggestions)
-            else:
-                lines = await _follow_via_qas(rt, config, keyword, suggestions)
-            return Reply.text("\n".join(lines))
+            return Reply.text(await follow_once(rt, config, keyword))
         except (OSError, ValueError) as exc:
             log.warning("追更指令执行失败：%s", exc); return Reply.text(f"追更失败：{exc}")
         except Exception as exc:
@@ -203,6 +192,25 @@ def register_write(router) -> None:
     router.register("save_share", cmd("保存"), save_share)
     router.register("follow", cmd("追更"), follow)
     router.register("number", regex(r"^\s*(\d{1,2})\s*$"), save_number)
+
+
+async def follow_once(rt, config, keyword: str) -> str:
+    """Execute one follow round; shared by the command and LLM tool."""
+    keyword = (keyword or "").strip()
+    if not keyword:
+        return "用法：/追更 <关键词>"
+    watch = next((item for item in config.watch.items if item.keyword == keyword), None)
+    if watch is None:
+        return f"配置中没有关键词“{keyword}”，请先说“追更 {keyword}”添加监听项。"
+    if _engine(config) != "quark" and (not config.qas.base_url or not config.qas.token):
+        return "config.json 中未配置 qas.base_url 或 qas.token。"
+    source = None if getattr(watch, "source", "auto") in ("", "auto") else watch.source
+    suggestions = await asyncio.to_thread(rt.mods["SearchService"](config, rt.mods).search, keyword, source)
+    if _engine(config) == "quark":
+        lines = await _follow_via_quark(rt, config, keyword, watch, suggestions)
+    else:
+        lines = await _follow_via_qas(rt, config, keyword, suggestions)
+    return "\n".join(lines)
 
 
 def _with_lock(rt, store_path, callback):

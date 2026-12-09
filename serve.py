@@ -12,7 +12,9 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from csw.config import AppConfig
+from csw.clean import filter_junk, summarize as summarize_junk
+from csw.commands.write import follow_once
+from csw.config import AppConfig, WatchItem
 from csw.im import Account, AccountStore, ImService, ascii_qr, save_png
 from csw.im.ilink import ILinkError
 from csw.llm import LLMClient, ToolResponse, create_llm_client
@@ -21,6 +23,20 @@ from csw.commands import install_all
 from csw.runtime import build_mods
 
 logger = logging.getLogger("csw.im")
+
+HELP_TEXT = (
+    "直接说话就行，不用记指令。比如：\n"
+    "我想看流浪地球2\n"
+    "保存第2个\n"
+    "删掉网盘里的 xxx 会跟你确认\n"
+    "分享 xxx\n"
+    "看看网盘目录\n"
+    "把 xx 移到 xx\n"
+    "追更 庆余年\n"
+    "马上追更一遍\n"
+    "看看有什么垃圾文件\n\n"
+    "中文快捷词（不用斜杠，直接发）：目录、追更列表、追更状态、清理、取消"
+)
 
 
 def _store_for(config: AppConfig) -> AccountStore:
@@ -370,6 +386,175 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
             logger.warning("LLM share_file 失败：%s", exc)
             return f"分享失败：{exc}"
 
+    async def list_watch(origin: str = "") -> str:
+        try:
+            cfg = await config_provider()
+            items = cfg.watch.items
+            if not items:
+                return "当前没有追更关键词，可以说“追更 名称”添加。"
+            store_path = mods["store_path_provider"](cfg)
+            try:
+                def load_stats():
+                    with mods["state_lock"](store_path, timeout=3):
+                        store = mods["StateStore"](store_path)
+                        return {keyword: store.stats(keyword) for keyword in [item.keyword for item in items]}
+
+                stats = await asyncio.to_thread(load_stats)
+            except TimeoutError:
+                return "快照正忙，请稍后再试。"
+            lines = ["已配置的追更项："]
+            for item in items:
+                state = "启用" if item.enabled else "停用"
+                info = stats.get(item.keyword, {})
+                lines.append(
+                    f"- {item.keyword} | {state} | 保存到 {item.save_path or '/'} | 来源 {getattr(item, 'source', 'auto') or 'auto'}"
+                    f" | 基线 {info.get('baseline', 0)} 已建 {info.get('created', 0)} 待转存 {info.get('pending', 0)} 失败 {info.get('failed', 0)}"
+                )
+            return "\n".join(lines)
+        except Exception as exc:
+            logger.warning("LLM list_watch 失败：%s", exc)
+            return f"读取追更列表失败：{exc}"
+
+    async def add_watch(keyword: str, save_path: str = "", origin: str = "") -> str:
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return "请先告诉我要追更的关键词。"
+        try:
+            cfg = await config_provider()
+            if any(item.keyword == keyword for item in cfg.watch.items):
+                return f"关键词“{keyword}”已在追更列表中，无需重复添加。"
+            roots = [str(root) for root in (getattr(cfg.manage, "roots", None) or []) if root]
+            target = mods["norm_path"](save_path or (roots[0] if roots else "/"))
+            cfg.watch.items.append(WatchItem(keyword=keyword, save_path=target, source="auto", enabled=True))
+            await asyncio.to_thread(cfg.atomic_save)
+            return (
+                f"已添加追更“{keyword}”，保存到 {target}。追更 cron 每天 09:00/21:00 自动运行，"
+                f"也可以对我说“马上追更 {keyword}”。"
+            )
+        except Exception as exc:
+            logger.warning("LLM add_watch 失败：%s", exc)
+            return f"添加追更失败：{exc}"
+
+    async def remove_watch(keyword: str, origin: str = "") -> str:
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return "请告诉我要移除的关键词。"
+        try:
+            cfg = await config_provider()
+            match = next((item for item in cfg.watch.items if item.keyword == keyword), None)
+            if match is None:
+                return f"追更列表中没有关键词“{keyword}”。"
+            cfg.watch.items.remove(match)
+            await asyncio.to_thread(cfg.atomic_save)
+            return f"已移除追更“{keyword}”。"
+        except Exception as exc:
+            logger.warning("LLM remove_watch 失败：%s", exc)
+            return f"移除追更失败：{exc}"
+
+    async def run_follow(keyword: str, origin: str = "") -> str:
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return "请告诉我要马上追更哪个关键词。"
+        try:
+            cfg = await config_provider()
+            watch = next((item for item in cfg.watch.items if item.keyword == keyword), None)
+            if watch is None:
+                return f"配置中没有关键词“{keyword}”，请先说“追更 {keyword}”添加。"
+            return await follow_once(rt=SimpleNamespace(mods=mods), config=cfg, keyword=keyword)
+        except Exception as exc:
+            logger.warning("LLM run_follow 失败：%s", exc)
+            return f"追更失败：{exc}"
+
+    def roots_text(cfg, action: str) -> str:
+        roots = "、".join(str(root) for root in (getattr(cfg.manage, "roots", None) or [])) or "尚未配置"
+        return f"只能{action}允许根目录下的文件，允许根目录：{roots}。请从这些目录开始操作。"
+
+    async def move_file(path: str, target: str, origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        target = mods["norm_path"](target or "")
+        try:
+            cfg = await config_provider()
+            if not mods["allowed_drive_path"](path, cfg.manage.roots):
+                return roots_text(cfg, "移动")
+            if not mods["allowed_drive_path"](target, cfg.manage.roots):
+                return roots_text(cfg, "移动到")
+            drive = await drive_client()
+            item = await asyncio.to_thread(drive.stat, path)
+            target_fid = await asyncio.to_thread(drive.resolve_path, target)
+            target_info = await asyncio.to_thread(drive.stat, target)
+            if not target_info.is_dir:
+                return f"目标 {target} 不是目录，无法移动。"
+            task_id = await asyncio.to_thread(drive.move, [item.fid], target_fid)
+            kind = "目录" if item.is_dir else "文件"
+            return f"已将{kind} {item.path or path} 移动到 {target}，任务：{task_id}"
+        except Exception as exc:
+            logger.warning("LLM move_file 失败：%s", exc)
+            return f"移动失败：{exc}"
+
+    async def copy_file(path: str, target: str, origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        target = mods["norm_path"](target or "")
+        try:
+            cfg = await config_provider()
+            if not mods["allowed_drive_path"](path, cfg.manage.roots):
+                return roots_text(cfg, "复制")
+            if not mods["allowed_drive_path"](target, cfg.manage.roots):
+                return roots_text(cfg, "复制到")
+            drive = await drive_client()
+            item = await asyncio.to_thread(drive.stat, path)
+            target_fid = await asyncio.to_thread(drive.resolve_path, target)
+            target_info = await asyncio.to_thread(drive.stat, target)
+            if not target_info.is_dir:
+                return f"目标 {target} 不是目录，无法复制。"
+            task_id = await asyncio.to_thread(drive.copy, [item.fid], target_fid)
+            kind = "目录" if item.is_dir else "文件"
+            return f"已将{kind} {item.path or path} 复制到 {target}，任务：{task_id}"
+        except Exception as exc:
+            logger.warning("LLM copy_file 失败：%s", exc)
+            return f"复制失败：{exc}"
+
+    async def rename_file(path: str, new_name: str, origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        new_name = (new_name or "").strip()
+        if not new_name:
+            return "请告诉我新的名称。"
+        try:
+            cfg = await config_provider()
+            if not mods["allowed_drive_path"](path, cfg.manage.roots):
+                return roots_text(cfg, "重命名")
+            drive = await drive_client()
+            item = await asyncio.to_thread(drive.stat, path)
+            await asyncio.to_thread(drive.rename, item.fid, new_name)
+            kind = "目录" if item.is_dir else "文件"
+            return f"已将{kind} {item.path or path} 重命名为 {new_name}。"
+        except Exception as exc:
+            logger.warning("LLM rename_file 失败：%s", exc)
+            return f"重命名失败：{exc}"
+
+    async def scan_junk(path: str = "", origin: str = "") -> str:
+        path = mods["norm_path"](path or "")
+        try:
+            cfg = await config_provider()
+            roots = [str(root) for root in (getattr(cfg.manage, "roots", None) or []) if root]
+            target = mods["norm_path"](path or (roots[0] if roots else "/"))
+            if not mods["allowed_drive_path"](target, cfg.manage.roots):
+                return roots_text(cfg, "扫描")
+            drive = await drive_client()
+            await asyncio.to_thread(drive.resolve_path, target)
+            _fid, items = await asyncio.to_thread(mods["list_drive_dir"], drive, target)
+            junk = filter_junk(items)
+            summary = summarize_junk(junk)
+            lines = [f"{target} 扫描到 {summary['count']} 个垃圾文件，共 {mods['fmt_size'](summary['bytes'])}。"]
+            for entry in junk[:10]:
+                lines.append(f"- {entry.path or entry.name} | {mods['fmt_size'](int(entry.size or 0))}")
+            if summary["count"] > 10:
+                lines.append(f"……另有 {summary['count'] - 10} 个未列出")
+            lines.append("我只做只读扫描，不会删文件。要清理就说「清理网盘垃圾」，扫描完再回「确认清理」。")
+            return "\n".join(lines)
+        except Exception as exc:
+            logger.warning("LLM scan_junk 失败：%s", exc)
+            return f"扫描失败：{exc}"
+
     async def sync_tool(name: str, handler, arguments: dict):
         # origin 的剥除与强制注入已由 csw/llm.py 的 _run_tool 统一负责，
         # 这里原样透传（request_delete 等工具的签名都带 origin 形参）。
@@ -395,6 +580,14 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
         "list_drive": list_drive,
         "request_delete": request_delete,
         "share_file": share_file,
+        "list_watch": list_watch,
+        "add_watch": add_watch,
+        "remove_watch": remove_watch,
+        "run_follow": run_follow,
+        "move_file": move_file,
+        "copy_file": copy_file,
+        "rename_file": rename_file,
+        "scan_junk": scan_junk,
     }
     # 每个工具只能声明它真实接受的参数，否则模型按 schema 传 keyword/index
     # 给只收 path 的 request_delete，直接 TypeError（真机实测踩过）。
@@ -427,13 +620,69 @@ def _build_llm_client(config: AppConfig, mods, llm_config, router, llm_tools: di
             "properties": {"path": {"type": "string", "description": "要分享的网盘文件/目录的准确路径"}},
             "required": ["path"],
         },
+        "list_watch": {"type": "object", "properties": {}, "required": []},
+        "add_watch": {
+            "type": "object",
+            "properties": {
+                "keyword": {"type": "string", "description": "要追更的关键词"},
+                "save_path": {"type": "string", "description": "可选保存目录，默认使用允许根目录中的第一个"},
+            },
+            "required": ["keyword"],
+        },
+        "remove_watch": {
+            "type": "object",
+            "properties": {"keyword": {"type": "string", "description": "要移除的追更关键词"}},
+            "required": ["keyword"],
+        },
+        "run_follow": {
+            "type": "object",
+            "properties": {"keyword": {"type": "string", "description": "要立即追更的关键词"}},
+            "required": ["keyword"],
+        },
+        "move_file": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "要移动的准确路径"},
+                "target": {"type": "string", "description": "目标目录的准确路径"},
+            },
+            "required": ["path", "target"],
+        },
+        "copy_file": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "要复制的准确路径"},
+                "target": {"type": "string", "description": "目标目录的准确路径"},
+            },
+            "required": ["path", "target"],
+        },
+        "rename_file": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "要重命名的准确路径"},
+                "new_name": {"type": "string", "description": "新名称"},
+            },
+            "required": ["path", "new_name"],
+        },
+        "scan_junk": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "可选扫描目录，默认第一个允许根目录"}},
+            "required": [],
+        },
     }
     tool_descriptions = {
-        "search_resource": "搜索夸克网盘可转存资源，返回带序号的结果列表",
-        "save_resource": "按之前搜索的关键词和结果序号，把资源转存到自己的网盘",
-        "list_drive": "列出网盘目录里的文件和子目录（删除/分享前先用它确认准确路径）",
-        "request_delete": "发起删除确认（不会直接删除；返回提示让用户回复确认删除）",
-        "share_file": "为网盘里的文件创建分享链接",
+        "search_resource": "搜索网盘转存资源，返回带标题的候选列表",
+        "save_resource": "把之前搜索的关键字和结果编号转存到自己的网盘",
+        "list_drive": "列出当前网盘目录中的文件和子目录，删除/移动前用于确认准确路径",
+        "request_delete": "请求删除确认，不直接删除文件；调用后提示用户回复确认删除",
+        "share_file": "为指定网盘文件生成分享链接",
+        "list_watch": "列出已配置的追更关键词、启用状态、保存路径、来源和快照统计",
+        "add_watch": "添加追更关键词，默认保存到允许根目录，已存在时必须拒绝重复添加",
+        "remove_watch": "按关键词移除追更配置",
+        "run_follow": "立即为指定关键词执行一轮追更转存",
+        "move_file": "在允许的网盘根目录内移动文件或目录到目标目录",
+        "copy_file": "在允许的网盘根目录内复制文件或目录到目标目录",
+        "rename_file": "在允许的网盘根目录内重命名文件或目录",
+        "scan_junk": "只读扫描垃圾文件并返回数量、大小和示例，不执行删除",
     }
     for name, handler in object_tools.items():
         client.register_tool(name, tool_descriptions[name], tool_schemas[name], tool_handler(name, handler))
@@ -522,8 +771,8 @@ def build_runtime(config: AppConfig, store: AccountStore):
             return ["pong"]
         if text == "/id":
             return [f"user_id: {inbound.user_id}\nbot_id: {account.bot_id}\n备注: {account.note or '（无）'}"]
-        if text == "/help":
-            return ["可用指令：/ping /id /help /搜索 片名 /保存 链接 /追更 链接 /追更列表 /追更状态 /目录 路径 /移动 1,3 到 目录 /复制 /重命名 /确认操作 /取消操作 /归位 /确认归位 /取消归位 /新建 /清理 /确认清理 /清理进度 /取消清理"]
+        if normalized in ("/help", "帮助", "help"):
+            return [HELP_TEXT]
         ctx = Context(user_id=inbound.user_id, channel="ilink", origin=origin,
                       raw=SimpleNamespace(account=account, inbound=inbound))
         reply = await router.handle(text, ctx)
