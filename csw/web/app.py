@@ -336,6 +336,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         public = (
             path == "/"
             or path == "/app.js"
+            or path == "/styles.css"
             or path == "/api/health"
             or path == "/api/auth/state"
             or path == "/api/auth/setup"
@@ -1084,6 +1085,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     @app.get("/app.js")
     async def app_js():
         return Response((STATIC_DIR / "app.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+    @app.get("/styles.css")
+    async def styles_css():
+        return Response((STATIC_DIR / "styles.css").read_text(encoding="utf-8"), media_type="text/css")
 
     return app
 
