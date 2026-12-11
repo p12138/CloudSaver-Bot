@@ -731,3 +731,49 @@ function qrSrc(qr_png) {
   }
   setupP17Models();
 })();
+
+// Theme switcher
+(() => {
+  const root = document.documentElement;
+  const picker = document.getElementById('theme-picker');
+  const toggle = document.getElementById('theme-toggle');
+  const menu = document.getElementById('theme-menu');
+
+  const storage = (() => {
+    try { return window.localStorage; } catch (e) { return null; }
+  })();
+
+  function applyTheme(name) {
+    root.setAttribute('data-theme', name);
+    try {
+      if (storage) storage.setItem('csw-theme', name);
+    } catch (e) {}
+    document.querySelectorAll('#theme-menu button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.themeOpt === name);
+    });
+  }
+
+  let saved = null;
+  try {
+    saved = storage ? storage.getItem('csw-theme') : null;
+  } catch (e) {}
+  applyTheme(saved || 'space');
+
+  if (!picker || !toggle || !menu) return;
+
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!picker.contains(e.target)) menu.hidden = true;
+  });
+
+  menu.querySelectorAll('button[data-theme-opt]').forEach((button) => {
+    button.addEventListener('click', () => {
+      applyTheme(button.dataset.themeOpt);
+      menu.hidden = true;
+    });
+  });
+})();
