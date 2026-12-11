@@ -309,6 +309,27 @@ class WebApiTests(unittest.TestCase):
         })
         self.assertEqual(invalid.status_code, 400)
 
+    def test_watch_reorder(self):
+        for keyword in ("a", "b", "c"):
+            created = self._post("/api/watch", {
+                "keyword": keyword,
+                "save_path": "/movies",
+                "source": "auto",
+                "max_new_per_run": 1,
+                "enabled": True,
+            })
+            self.assertEqual(created.status_code, 200, created.text)
+        reordered = self._post(
+            "/api/watch/reorder",
+            {"keywords": ["c", "a", "b"]},
+        )
+        self.assertEqual(reordered.status_code, 200, reordered.text)
+        listed = self._get("/api/watch")
+        self.assertEqual(
+            [item["keyword"] for item in listed.json()["items"]],
+            ["c", "a", "b"],
+        )
+
     def test_search_api_returns_structured_items(self):
         async def fake_search_items(_mods, _config, keyword):
             return {

@@ -83,6 +83,10 @@ class WatchPayload(BaseModel):
     share_url: str = ""
 
 
+class WatchReorderPayload(BaseModel):
+    keywords: list[str]
+
+
 class SearchPayload(BaseModel):
     keyword: str
 
@@ -901,6 +905,24 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         state.config.watch.items.append(item)
         state.save_config()
         return {"ok": True, "item": _watch_dict(item)}
+
+    @app.post("/api/watch/reorder")
+    async def reorder_watch(payload: WatchReorderPayload):
+        by_keyword = {item.keyword: item for item in state.config.watch.items}
+        ordered = []
+        seen = set()
+        for keyword in payload.keywords:
+            item = by_keyword.get(keyword)
+            if item is not None and keyword not in seen:
+                ordered.append(item)
+                seen.add(keyword)
+        ordered.extend(
+            item for item in state.config.watch.items
+            if item.keyword not in seen
+        )
+        state.config.watch.items = ordered
+        state.save_config()
+        return {"ok": True, "keywords": [item.keyword for item in ordered]}
 
     @app.put("/api/watch/{keyword}")
     async def update_watch(keyword: str, payload: WatchPayload):

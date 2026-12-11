@@ -37,6 +37,45 @@ async function api(path, options = {}) {
 function out(id, text) { $(id).textContent = typeof text === "string" ? text : JSON.stringify(text, null, 2); }
 function showError(id, error) { out(id, "错误：" + error.message); }
 
+function showSkeleton(containerId, n = 3) {
+  const container = $(containerId);
+  if (!container) return;
+  container.classList.remove("fade-in");
+  container.innerHTML = Array.from({ length: n }, () => '<div class="skeleton"></div>').join("");
+}
+
+function moveTabIndicator() {
+  const nav = document.querySelector("nav");
+  const active = nav && nav.querySelector("button.active");
+  const indicator = $("tab-indicator");
+  if (!nav || !active || !indicator) return;
+  indicator.style.left = active.offsetLeft + "px";
+  indicator.style.width = active.offsetWidth + "px";
+}
+
+document.addEventListener("pointermove", (event) => {
+  const button = event.target.closest && event.target.closest("button");
+  if (!button) return;
+  const rect = button.getBoundingClientRect();
+  button.style.setProperty("--mx", ((event.clientX - rect.left) / rect.width * 100) + "%");
+  button.style.setProperty("--my", ((event.clientY - rect.top) / rect.height * 100) + "%");
+});
+window.addEventListener("resize", moveTabIndicator);
+
+$("search-toggle").onclick = () => {
+  const scrollY = window.scrollY;
+  const box = $("search-box");
+  const collapsed = box.classList.toggle("collapsed");
+  if (!collapsed) {
+    requestAnimationFrame(() => {
+      $("search-keyword").focus();
+      window.scrollTo(0, scrollY);
+    });
+  } else {
+    window.scrollTo(0, scrollY);
+  }
+};
+
 function setLoginMode(isInit) {
   initialized = !isInit;
   $("login-title").textContent = isInit ? "初始化管理员账号" : "账号登录";
@@ -79,6 +118,7 @@ function enterApp(username) {
   loadWatch();
   loadSettings();
   loadQuarkCookie();
+  requestAnimationFrame(moveTabIndicator);
 }
 
 async function startApp() {
@@ -107,6 +147,7 @@ document.querySelectorAll("nav button").forEach((button) => {
     document.querySelectorAll("section").forEach((item) => item.classList.remove("active"));
     button.classList.add("active");
     $("tab-" + button.dataset.tab).classList.add("active");
+    moveTabIndicator();
     if (button.dataset.tab === "drive") loadQuarkCookie();
   };
 });
@@ -301,30 +342,107 @@ $("bind-cancel").onclick = async () => {
 };
 
 $("search-go").onclick = async () => {
+  const container = $("search-result");
+  showSkeleton("search-result", 4);
   try {
     const data = await api("/api/search", { method: "POST", body: { keyword: $("search-keyword").value } });
     currentResults = data.results;
-    $("search-result").innerHTML = (data.poster_url ? `<img class="poster" src="${data.poster_url}">` : "") +
+    container.innerHTML = (data.poster_url ? `<img class="poster" src="${data.poster_url}">` : "") +
       `<p>${data.info || ""} · 共 ${data.total_found} 条，有效 ${data.total_alive} 条</p>` +
-      data.results.map((item, index) => `<div class="item"><b>${index + 1}. ${item.title}</b><br><small>${item.tags.join("/")} · ${item.size} · ${item.meta}</small><br><button onclick="saveResult(${index + 1})">保存</button> <a href="${item.url}" target="_blank">打开链接</a></div>`).join("");
+      data.results.map((item, index) => `<div class="item"><b>${index + 1}. ${item.title}</b><br><small>${item.tags.join("/")} · ${item.size} · ${item.meta}</small><br><button onclick="saveResult(${index + 1}, this)">保存</button> <a href="${item.url}" target="_blank">打开链接</a></div>`).join("");
+    container.classList.add("fade-in");
     out("search-out", data);
-  } catch (error) { showError("search-out", error); }
+  } catch (error) {
+    container.innerHTML = "";
+    showError("search-out", error);
+  }
 };
-window.saveResult = async (index) => {
-  try { out("search-out", await api("/api/save", { method: "POST", body: { keyword: $("search-keyword").value, index } })); }
-  catch (error) { showError("search-out", error); }
+$("search-result").addEventListener("click", (event) => {
+  const item = event.target.closest && event.target.closest(".item");
+  if (!item || !event.currentTarget.contains(item)) return;
+  event.currentTarget.querySelectorAll(".item.selected").forEach((node) => node.classList.remove("selected"));
+  item.classList.add("selected");
+});
+window.saveResult = async (index, btn) => {
+  if (btn) btn.classList.remove("ok", "danger", "shake");
+  try {
+    out("search-out", await api("/api/save", { method: "POST", body: { keyword: $("search-keyword").value, index } }));
+    if (btn) {
+      btn.classList.add("ok");
+      setTimeout(() => btn.classList.remove("ok"), 1400);
+    }
+  } catch (error) {
+    if (btn) {
+      btn.classList.add("danger", "shake");
+      setTimeout(() => btn.classList.remove("shake"), 500);
+    }
+    showError("search-out", error);
+  }
 };
 
 async function loadWatch() {
+  const container = $("watch-list");
+  showSkeleton("watch-list", 3);
   try {
     const data = await api("/api/watch");
-    $("watch-list").innerHTML = data.items.map((item) => {
+    container.innerHTML = data.items.map((item) => {
       const stats = data.stats[item.keyword] || {};
-      return `<div class="item"><b>${item.keyword}</b> ${item.enabled ? "启用" : "停用"}<br><small>${item.save_path || "/"} · ${item.source} · 每轮 ${item.max_new_per_run}<br>基线 ${stats.baseline || 0} · 已建 ${stats.created || 0} · 待建 ${stats.pending || 0} · 失败 ${stats.failed || 0} · 上次 ${stats.last_run || "-"}</small><br><button onclick="deleteWatch('${encodeURIComponent(item.keyword)}')">删除</button></div>`;
+      return `<div class="item" draggable="true" data-kw="${encodeURIComponent(item.keyword)}"><b>${item.keyword}</b> ${item.enabled ? "启用" : "停用"}<br><small>${item.save_path || "/"} · ${item.source} · 每轮 ${item.max_new_per_run}<br>基线 ${stats.baseline || 0} · 已建 ${stats.created || 0} · 待建 ${stats.pending || 0} · 失败 ${stats.failed || 0} · 上次 ${stats.last_run || "-"}</small><br><button onclick="deleteWatch('${encodeURIComponent(item.keyword)}')">删除</button></div>`;
     }).join("") || "暂无追更关键词";
+    container.classList.add("fade-in");
     out("watch-out", data);
-  } catch (error) { showError("watch-out", error); }
+  } catch (error) {
+    container.innerHTML = "";
+    showError("watch-out", error);
+  }
 }
+
+function watchRowKeyword(row) {
+  const raw = row && row.dataset ? row.dataset.kw : "";
+  try { return decodeURIComponent(raw || ""); } catch (error) { return raw || ""; }
+}
+
+$("watch-list").addEventListener("dragstart", (event) => {
+  const row = event.target.closest && event.target.closest(".item");
+  if (!row || !event.currentTarget.contains(row)) return;
+  row.classList.add("dragging");
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", watchRowKeyword(row));
+  }
+});
+$("watch-list").addEventListener("dragover", (event) => {
+  const target = event.target.closest && event.target.closest(".item");
+  if (!target || !event.currentTarget.contains(target)) return;
+  event.preventDefault();
+  event.currentTarget.querySelectorAll(".item.drop-target").forEach((node) => {
+    if (node !== target) node.classList.remove("drop-target");
+  });
+  if (!target.classList.contains("dragging")) target.classList.add("drop-target");
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+});
+$("watch-list").addEventListener("drop", async (event) => {
+  const target = event.target.closest && event.target.closest(".item");
+  const dragging = event.currentTarget.querySelector(".item.dragging");
+  if (!target || !dragging || target === dragging) return;
+  event.preventDefault();
+  const rect = target.getBoundingClientRect();
+  if (event.clientY > rect.top + rect.height / 2) target.after(dragging);
+  else target.before(dragging);
+  event.currentTarget.querySelectorAll(".item").forEach((node) => node.classList.remove("drop-target"));
+  const keywords = Array.from(event.currentTarget.querySelectorAll(".item")).map(watchRowKeyword).filter(Boolean);
+  try {
+    const data = await api("/api/watch/reorder", { method: "POST", body: { keywords } });
+    out("watch-out", data);
+    await window.loadWatch();
+  } catch (error) {
+    showError("watch-out", error);
+    await window.loadWatch();
+  }
+});
+$("watch-list").addEventListener("dragend", (event) => {
+  event.currentTarget.querySelectorAll(".item").forEach((node) => node.classList.remove("dragging", "drop-target"));
+});
 window.deleteWatch = async (keyword) => {
   if (!confirm("确定删除这个追更关键词？")) return;
   try { out("watch-out", await api("/api/watch/" + keyword, { method: "DELETE" })); await loadWatch(); }
@@ -342,11 +460,17 @@ $("watch-add").onclick = async () => {
 };
 
 $("drive-list").onclick = async () => {
+  const container = $("drive-items");
+  showSkeleton("drive-items", 3);
   try {
     const data = await api("/api/drive?path=" + encodeURIComponent($("drive-path").value));
-    $("drive-items").innerHTML = data.items.map((item) => `<div class="item"><a href="javascript:void(0)" onclick="enterDir('${encodeURIComponent(item.path)}')">${item.type === "dir" ? "📁" : "📄"} ${item.name}</a> <small>${item.size}</small></div>`).join("") || "空目录";
+    container.innerHTML = data.items.map((item) => `<div class="item"><a href="javascript:void(0)" onclick="enterDir('${encodeURIComponent(item.path)}')">${item.type === "dir" ? "📁" : "📄"} ${item.name}</a> <small>${item.size}</small></div>`).join("") || "空目录";
+    container.classList.add("fade-in");
     out("drive-out", data);
-  } catch (error) { showError("drive-out", error); }
+  } catch (error) {
+    container.innerHTML = "";
+    showError("drive-out", error);
+  }
 };
 window.enterDir = (path) => {
   $("drive-path").value = decodeURIComponent(path);
@@ -378,6 +502,15 @@ $("drive-rename").onclick = async () => {
   try { out("drive-out", await api("/api/drive/rename", { method: "POST", body: { path: $("drive-target-path").value, new_name: $("drive-new-name").value } })); }
   catch (error) { showError("drive-out", error); }
 };
+
+$("drive-fab-toggle").onclick = (event) => {
+  event.stopPropagation();
+  $("drive-fab").classList.toggle("open");
+};
+document.addEventListener("click", (event) => {
+  const fab = $("drive-fab");
+  if (fab && !fab.contains(event.target)) fab.classList.remove("open");
+});
 
 $("login-form").onsubmit = async (event) => {
   event.preventDefault();
@@ -586,7 +719,11 @@ function qrSrc(qr_png) {
           const b = document.createElement("button");
           b.type = "button";
           b.textContent = m;
-          b.addEventListener("click", () => { $("llm-model").value = m; box.textContent = ""; });
+          b.addEventListener("click", () => {
+            $("llm-model").value = m;
+            box.querySelectorAll("button.selected").forEach((node) => node.classList.remove("selected"));
+            b.classList.add("selected");
+          });
           box.appendChild(b);
         });
       } catch (error) { showError("llm-out", error); }
