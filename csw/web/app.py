@@ -1084,11 +1084,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/app.js")
     async def app_js():
-        return Response((STATIC_DIR / "app.js").read_text(encoding="utf-8"), media_type="text/javascript")
+        return Response((STATIC_DIR / "app.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
     @app.get("/styles.css")
     async def styles_css():
-        return Response((STATIC_DIR / "styles.css").read_text(encoding="utf-8"), media_type="text/css")
+        return Response((STATIC_DIR / "styles.css").read_text(encoding="utf-8"), media_type="text/css", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
     return app
 
