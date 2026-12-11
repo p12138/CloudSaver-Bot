@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CloudSaver-Bot 控制台</title>
+  <script>try{var t=localStorage.getItem('csw-theme');if(t&&t!=='night')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header>
   <span>CloudSaver-Bot 控制台</span>
-  <div class="header-actions"><span id="who" class="muted"></span><button id="logout" type="button" hidden>退出</button></div>
+  <div class="header-actions"><div id="theme-picker"><button id="theme-toggle" type="button" aria-label="切换主题" title="切换主题">🎨</button><div id="theme-menu" hidden><button data-theme-opt="night"><i style="background:linear-gradient(135deg,#0F1613,#C8452C)"></i>夜场排片</button><button data-theme-opt="day"><i style="background:linear-gradient(135deg,#F6F1E5,#C8452C)"></i>晨间纸页</button><button data-theme-opt="celadon"><i style="background:linear-gradient(135deg,#EDF1EC,#2F7D6D)"></i>青瓷</button><button data-theme-opt="indigo"><i style="background:linear-gradient(135deg,#111624,#6FA8DC)"></i>靛蓝夜航</button><button data-theme-opt="persimmon"><i style="background:linear-gradient(135deg,#FBF2E4,#D9622B)"></i>柿子暖阳</button></div></div><span id="who" class="muted"></span><button id="logout" type="button" hidden>退出</button></div>
 </header>
 <div id="login">
   <form id="login-form" class="login-card">
