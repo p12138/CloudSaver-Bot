@@ -331,6 +331,44 @@ journalctl -u cloudsaver-im -f
 > 将来主号从 AstrBot 迁出后，删掉 unit 里的 `--bot ...` 参数即可让服务跑全部账号；
 > 换绑新号时也要同步改这里。
 
+## 用 Docker Compose 跑（一条命令）
+
+机器上有 Docker 和 Compose 的话，这个法子最省事，不用管 venv、Python 版本和 cron。
+
+```bash
+git clone https://github.com/p12138/CloudSaver-Bot.git
+cd CloudSaver-Bot
+docker compose up -d --build
+```
+
+容器第一次启动，发现没有 `config.json` 会自己拷一份 `config.example.json` 出来。服务能起，但里面全是占位符，得打开浏览器把夸克 cookie、PanSou 地址和通知填好，改完重启容器：
+
+```bash
+docker compose restart
+```
+
+浏览器开 `http://机器IP:8790/`。第一次进去是初始化管理员账号，填用户名密码（密码至少 6 位），之后就用账号密码登录，不用再往地址栏塞 token。
+
+几个能调的地方，写在同目录的 `.env` 里，或者起容器时临时给：
+
+| 变量 | 作用 | 默认 |
+| --- | --- | --- |
+| `WEB_PORT` | 宿主机对外端口 | `8790` |
+| `WEB_TOKEN` | 脚本/定时任务直连用的令牌，浏览器登录不用它 | 空 |
+| `CS_BOT_ID` | 只跑指定微信账号，多个用逗号隔开；留空跑全部 | 空 |
+
+`CS_BOT_ID` 这个要留意：要是 AstrBot 那边还挂着同一个 bot，两个进程抢一个号会打架。不想抢就在这指定另一批账号，或者留空让它按已绑定的来。
+
+配置文件和数据都在宿主机当前目录，容器删了不丢东西：
+
+- `config.json` —— 只读挂进容器，改完重启生效
+- `data/` —— 快照、账号、登录会话都在这
+- `logs/` —— 运行日志
+
+镜像里带了海报渲染要用的中文字体和 Pillow，搜片的图、微信绑定二维码能正常出。健康检查打 `/api/health`，挂了 `docker compose` 会按 `unless-stopped` 自动拉起来。
+
+看日志：`docker compose logs -f cloudsaver`。停掉：`docker compose down`。
+
 ## 部署到 NAS（推荐用一键脚本）
 
 适用飞牛 / 群晖 / Debian 系 NAS，不需要容器。

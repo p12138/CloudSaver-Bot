@@ -1,0 +1,16 @@
+.git
+.gitignore
+.gitattributes
+.workbuddy/
+.tmp/
+_probe/
+tmp*/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+data/
+logs/
+config.json
+tests/
+*.md

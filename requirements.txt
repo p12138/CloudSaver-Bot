@@ -4,3 +4,4 @@ qrcode>=7.4
 pycryptodome>=3.19.0
 fastapi>=0.110
 uvicorn>=0.27
+Pillow>=10.0.0

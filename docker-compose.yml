@@ -1,0 +1,24 @@
+services:
+  cloudsaver:
+    build: .
+    image: cloudsaver-bot:local
+    container_name: cloudsaver-bot
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8790}:8790"
+    environment:
+      TZ: Asia/Shanghai
+      # 浏览器登录用账号密码；这个 token 只给脚本/定时任务直连用，可留空
+      WEB_TOKEN: ${WEB_TOKEN:-}
+      # 只跑指定微信账号，多个用逗号隔开；留空则跑全部已绑定账号
+      CS_BOT_ID: ${CS_BOT_ID:-}
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ./data:/app/data
+      - ./logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
