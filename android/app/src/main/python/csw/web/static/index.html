@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudSaver-Bot 控制台</title>
+  <script>try{var t=localStorage.getItem('csw-theme');if(t&&t!=='night')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+  <link rel="stylesheet" href="/styles.css?v=20261212b">
+</head>
+<body>
+<header>
+  <span>CloudSaver-Bot 控制台</span>
+  <div class="header-actions"><div id="theme-picker"><button id="theme-toggle" type="button" aria-label="切换主题" title="切换主题">🎨</button><div id="theme-menu" hidden><button data-theme-opt="night"><i style="background:linear-gradient(135deg,#0F1613,#C8452C)"></i>夜场排片</button><button data-theme-opt="day"><i style="background:linear-gradient(135deg,#F6F1E5,#C8452C)"></i>晨间纸页</button><button data-theme-opt="celadon"><i style="background:linear-gradient(135deg,#EDF1EC,#2F7D6D)"></i>青瓷</button><button data-theme-opt="indigo"><i style="background:linear-gradient(135deg,#111624,#6FA8DC)"></i>靛蓝夜航</button><button data-theme-opt="persimmon"><i style="background:linear-gradient(135deg,#FBF2E4,#D9622B)"></i>柿子暖阳</button></div></div><span id="who" class="muted"></span><button id="logout" type="button" hidden>退出</button></div>
+</header>
+<div id="login">
+  <form id="login-form" class="login-card">
+    <h1 id="login-title">账号登录</h1>
+    <p class="muted">首次使用请初始化管理员账号；之后使用账号密码登录。</p>
+    <label for="login-user">用户名</label>
+    <input id="login-user" type="text" autocomplete="username" placeholder="用户名" aria-label="用户名">
+    <label for="login-token">密码</label>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
+    <label id="login-confirm-label" for="login-confirm" hidden>确认密码</label>
+    <input id="login-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" aria-label="确认密码" hidden>
+    <button class="primary" type="submit">登录</button>
+    <p id="login-error" class="login-error" role="alert" hidden></p>
+  </form>
+</div>
+<main id="app" hidden>
+  <nav>
+    <span id="tab-indicator"></span>
+    <button data-tab="llm" class="active">模型配置</button>
+    <button data-tab="account">微信绑定</button>
+    <button data-tab="search">搜索转存</button>
+    <button data-tab="watch">追更</button>
+    <button data-tab="drive">网盘管理</button>
+    <button data-tab="settings">设置</button>
+  </nav>
+
+  <section id="tab-llm" class="active">
+    <h2>模型配置</h2>
+    <label>厂商预设</label>
+    <select id="llm-preset"></select>
+    <label class="check-row"><input id="llm-enabled" type="checkbox" style="width:auto"> 启用模型</label>
+    <label>Base URL（不带 /v1 自动补）</label><input id="llm-base">
+    <label>API Key</label><input id="llm-key" type="password" autocomplete="off">
+    <label>模型名</label><input id="llm-model">
+      <div class="row"><button id="llm-fetch-models" type="button">拉取模型列表</button></div>
+      <div id="llm-model-list"></div>
+    <label>最大工具轮次</label><input id="llm-rounds" type="number" min="1" value="4">
+    <div class="actions"><button class="primary glow" id="llm-save">保存配置</button><button id="llm-test">测试连接</button></div>
+    <pre id="llm-out"></pre>
+  </section>
+
+  <section id="tab-account">
+    <h2>微信绑定 / 解绑</h2>
+    <div class="actions"><button class="primary glow" id="bind-start">开始绑定</button><button id="bind-status">刷新状态</button></div>
+    <div id="bind-qr"></div>
+    <label>配对码（状态为 need_verifycode 时填写）</label>
+    <div class="row"><input id="verify-code" placeholder="手机显示的配对码"><button id="verify-send">提交</button></div>
+    <div class="actions"><button id="bind-cancel">取消绑定</button></div>
+    <h2>已绑定账号</h2><div id="accounts"></div>
+    <div class="actions"><button class="danger" id="unbind-all">解绑全部</button></div>
+    <pre id="account-out"></pre>
+  </section>
+
+  <section id="tab-search">
+    <h2>搜索与转存</h2>
+    <div class="search-box collapsed" id="search-box"><button id="search-toggle" type="button" aria-label="展开搜索">🔍</button><input id="search-keyword" placeholder="输入片名"><button class="primary glow" id="search-go">搜索</button></div>
+    <div id="search-result"></div>
+    <pre id="search-out"></pre>
+  </section>
+
+  <section id="tab-watch">
+    <h2>追更配置</h2>
+    <div class="row"><input id="watch-keyword" placeholder="关键词"><input id="watch-path" placeholder="保存路径（可空）"><input id="watch-max" type="number" value="3" min="0"></div>
+<div class="form-row">
+  <label for="watch-mode">模式</label>
+  <select id="watch-mode">
+    <option value="keyword">关键词搜片</option>
+    <option value="share">分享链接</option>
+  </select>
+</div>
+<div class="form-row" id="watch-share-row" style="display:none">
+  <label for="watch-share-url">分享链接</label>
+  <input id="watch-share-url" type="url" placeholder="https://pan.quark.cn/s/...">
+</div>
+    <div class="row"><select id="watch-source"><option>auto</option><option>pansou</option></select><label><input id="watch-enabled" type="checkbox" checked style="width:auto"> 启用</label><button class="primary glow" id="watch-add">新增</button></div>
+    <div id="watch-list"></div><pre id="watch-out"></pre>
+  </section>
+
+  <section id="tab-drive">
+    <h2>网盘管理</h2>
+    <label>夸克 Cookie</label>
+    <textarea id="quark-cookie" rows="4" placeholder="留空表示不修改" autocomplete="off"></textarea>
+    <div class="actions"><button id="quark-test">测试夸克登录</button><button id="quark-qr-login">扫码登录</button><button class="primary glow" id="quark-save">保存 Cookie</button></div>
+    <div id="quark-qr"></div>
+    <pre id="quark-out"></pre>
+    <div class="row"><input id="drive-path" placeholder="目录路径，留空查看允许的根目录"><button class="primary glow" id="drive-list">列目录</button></div>
+    <div id="drive-items"></div>
+    <div id="drive-fab">
+      <button id="drive-fab-toggle" type="button" aria-label="更多操作">+</button>
+      <div id="drive-fab-panel">
+        <label>操作路径</label><input id="drive-target-path">
+        <div class="actions"><button id="drive-share">分享</button><button id="drive-delete" class="danger">请求删除</button></div>
+        <div class="actions"><button id="delete-confirm" class="danger">确认删除</button><button id="delete-cancel">取消删除</button></div>
+        <label>移动目标目录</label><div class="row"><input id="drive-move-target" placeholder="移动目标目录"><button id="drive-move">移动</button></div>
+        <label>新名称</label><div class="row"><input id="drive-new-name" placeholder="新名称"><button id="drive-rename">重命名</button></div>
+      </div>
+    </div>
+    <pre id="drive-out"></pre>
+  </section>
+
+  <section id="tab-settings">
+    <h2>设置</h2>
+    <label>启用的搜索源</label>
+    <div class="row">
+      <label><input id="src-pansou" type="checkbox" style="width:auto"> pansou</label>
+    </div>
+    <label>pansou 地址</label><input id="pansou-base">
+    <label>请求超时（秒）</label><input id="pansou-timeout" type="number" min="1" max="120">
+    <label><input id="pansou-refresh" type="checkbox" style="width:auto"> 强制刷新</label>
+    <div class="actions"><button class="primary glow" id="settings-save">保存设置</button></div>
+    <pre id="settings-out"></pre>
+  </section>
+</main>
+<script src="/app.js?v=20261212b"></script>
+</body>
+</html>

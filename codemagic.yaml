@@ -1,0 +1,65 @@
+# CloudSaver iOS - Codemagic cloud build (macOS runner, no local Mac required)
+# Two workflows:
+#   ios-unsigned : verifies the build pipeline, outputs an unsigned .app (NOT installable on a device).
+#   ios-signed   : outputs an installable signed .ipa. Requires Apple Developer Program + signing
+#                  files uploaded in Codemagic > Team settings > Code signing identities.
+# Codemagic free tier has monthly minutes for open-source projects; signup with GitHub.
+
+workflows:
+  ios-unsigned:
+    name: CloudSaver iOS (unsigned build check)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "ios/CloudSaverApp.xcodeproj"
+        XCODE_SCHEME: "CloudSaverApp"
+      xcode: latest
+      cocoapods: default
+      node: 18
+    scripts:
+      - name: Install JS dependencies
+        script: npm ci
+      - name: Install CocoaPods
+        script: cd ios && pod install --repo-update
+      - name: Build unsigned .app (pipeline verification)
+        script: |
+          xcodebuild \
+            -project "$CM_BUILD_DIR/ios/CloudSaverApp.xcodeproj" \
+            -scheme "CloudSaverApp" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+    artifacts:
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/Products/Release-iphoneos/*.app
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-signed:
+    name: CloudSaver iOS (signed IPA)
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "ios/CloudSaverApp.xcodeproj"
+        XCODE_SCHEME: "CloudSaverApp"
+      xcode: latest
+      cocoapods: default
+      node: 18
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.cloudsaverapp
+    scripts:
+      - name: Install JS dependencies
+        script: npm ci
+      - name: Install CocoaPods
+        script: cd ios && pod install --repo-update
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/ios/CloudSaverApp.xcodeproj" \
+            --scheme "CloudSaverApp"
+    artifacts:
+      - build/ios/ipa/*.ipa
