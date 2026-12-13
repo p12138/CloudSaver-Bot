@@ -1,12 +1,12 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
+import {View, Text, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, Btn, Notice} from '../components';
 
 interface DriveItem { name: string; path: string; fid: string; is_dir: boolean; size?: number; }
 
-export default function DriveScreen() {
+export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState('');
@@ -57,7 +57,7 @@ export default function DriveScreen() {
   };
 
   return (
-    <Screen title="网盘管理">
+    <Screen title="网盘管理" embedded={embedded}>
       <View style={s.pathBar}>
         <Text style={[s.path, {color: t.textDim}]}>当前：{path || '/'}</Text>
         <Btn title="上一级" onPress={() => {

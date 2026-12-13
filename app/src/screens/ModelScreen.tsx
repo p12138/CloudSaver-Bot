@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, ScrollView, StyleSheet} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row} from '../components';
+import {Screen, Card, Btn, Field, Notice} from '../components';
 
 export default function ModelScreen() {
   const {theme: t} = useTheme();
@@ -47,7 +47,7 @@ export default function ModelScreen() {
   };
 
   return (
-    <Screen title="模型配置">
+    <Screen title="模型配置" topInset={false}>
       <Card>
         <TouchableOpacity style={s.toggleRow} onPress={() => setEnabled(v => !v)}>
           <Text style={[s.toggleLabel, {color: t.text}]}>启用 AI 对话</Text>

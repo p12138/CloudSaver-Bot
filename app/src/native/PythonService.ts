@@ -35,3 +35,15 @@ export function parseAddress(input: string): {host: string; port: number; base: 
   if (!host || port < 1 || port > 65535) return null;
   return {host, port, base: `http://${host}:${port}`};
 }
+
+// App 内置后端默认回环地址（与服务端 csw_bootstrap.py 的 0.0.0.0:8790 对应）。
+// 安卓端App内自连接走回环，端口固定 8790，避免用户手填错端口（如 18790）。
+export const LOCAL_HOST = '127.0.0.1';
+export const LOCAL_PORT = 8790;
+export const LOCAL_BASE = `http://${LOCAL_HOST}:${LOCAL_PORT}`;
+
+/** 判断一个已保存的地址是否指向本机；这类地址端口可能被写错，需纠正到 LOCAL_BASE。 */
+export function isLocalAddress(base: string): boolean {
+  const s = (base || '').trim().toLowerCase();
+  return s.startsWith('http://127.0.0.1') || s.startsWith('http://localhost');
+}

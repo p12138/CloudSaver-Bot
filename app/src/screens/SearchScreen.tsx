@@ -1,12 +1,12 @@
 import React, {useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Image, ActivityIndicator} from 'react-native';
-import {api, ApiError} from '../api';
+import {View, Text, TouchableOpacity, StyleSheet, Image} from 'react-native';
+import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, Btn, Field, Notice} from '../components';
 
 interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
 
-export default function SearchScreen() {
+export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
   const [keyword, setKeyword] = useState('');
   const [data, setData] = useState<any>(null);
@@ -37,7 +37,7 @@ export default function SearchScreen() {
   const poster = data?.poster_url ? api.mediaUrl(data.poster_url) : '';
 
   return (
-    <Screen title="搜索转存">
+    <Screen title="搜索转存" embedded={embedded}>
       <Card>
         <Field label="片名" value={keyword} onChange={setKeyword} placeholder="想看什么？" />
         <Btn title={busy ? '搜索中…' : '搜索'} kind="primary" onPress={doSearch} loading={busy} />

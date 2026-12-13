@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, StatusBar, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
@@ -8,13 +8,17 @@ import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {ThemeProvider, useTheme} from './src/ThemeContext';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
+import {
+  PythonService,
+  LOCAL_HOST,
+  LOCAL_PORT,
+  LOCAL_BASE,
+  isLocalAddress,
+} from './src/native/PythonService';
 
 import AuthScreen from './src/screens/AuthScreen';
-import SearchScreen from './src/screens/SearchScreen';
-import WatchScreen from './src/screens/WatchScreen';
-import DriveScreen from './src/screens/DriveScreen';
-import WechatScreen from './src/screens/WechatScreen';
-import SettingsScreen from './src/screens/SettingsScreen';
+import {NetdiskGroup, SettingsGroup} from './src/screens/Groups';
+import LocalServiceScreen from './src/screens/LocalServiceScreen';
 import ModelScreen from './src/screens/ModelScreen';
 
 const Stack = createNativeStackNavigator();
@@ -25,18 +29,33 @@ function MainTabs() {
   return (
     <Tab.Navigator
       screenOptions={{
+        // 各 Screen 已自带标题栏，隐藏导航 header 避免双重标题
+        headerShown: false,
         tabBarActiveTintColor: t.accent,
         tabBarInactiveTintColor: t.muted,
-        tabBarStyle: {backgroundColor: t.panel, borderTopColor: t.line},
+        // bottom-tabs 6.x 无 tabBarPosition，用绝对定位把 tab bar 顶到最上方
+        tabBarStyle: {
+          position: 'absolute', top: 0, left: 0, right: 0,
+          height: 58, elevation: 4,
+          backgroundColor: t.panel,
+          borderTopWidth: 0, borderBottomWidth: 1, borderBottomColor: t.line,
+        },
         headerStyle: {backgroundColor: t.panel},
         headerTintColor: t.text,
         headerTitleStyle: {fontWeight: '700'},
       }}>
-      <Tab.Screen name="Search" component={SearchScreen} options={{title: '搜索转存'}} />
-      <Tab.Screen name="Watch" component={WatchScreen} options={{title: '追更'}} />
-      <Tab.Screen name="Drive" component={DriveScreen} options={{title: '网盘'}} />
-      <Tab.Screen name="Wechat" component={WechatScreen} options={{title: '微信'}} />
-      <Tab.Screen name="Settings" component={SettingsScreen} options={{title: '设置'}} />
+      <Tab.Screen name="Netdisk" component={NetdiskGroup} options={{
+        title: '网盘',
+        tabBarIcon: () => <Text style={s.tabIcon}>📁</Text>,
+      }} />
+      <Tab.Screen name="Settings" component={SettingsGroup} options={{
+        title: '设置',
+        tabBarIcon: () => <Text style={s.tabIcon}>⚙️</Text>,
+      }} />
+      <Tab.Screen name="Local" component={LocalServiceScreen} options={{
+        title: '本机服务',
+        tabBarIcon: () => <Text style={s.tabIcon}>🖥️</Text>,
+      }} />
     </Tab.Navigator>
   );
 }
@@ -91,10 +110,27 @@ export default function App() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    api.load()
-      .then(() => setLoggedIn(Boolean(api.sid || api.token)))
-      .catch(() => {})
-      .finally(() => setReady(true));
+    (async () => {
+      await api.load();
+      // 安卓端开箱即用：自动拉起 App 内置后端并走回环自连，
+      // 无需用户手填地址（截图里把端口填成 18790 就会连不上）。
+      if (Platform.OS === 'android') {
+        try {
+          const res = await PythonService.start(LOCAL_HOST, LOCAL_PORT, api.token || '');
+          const started = res.startsWith('started') || res === 'already-running';
+          // 无配置，或之前存的是本机地址（端口可能填错）——统一纠正到本机内置服务。
+          if (started && (!api.base || isLocalAddress(api.base))) {
+            await api.setBase(LOCAL_BASE);
+            // uvicorn 在后台线程启动，给一点时间完成 listen，避免首个探测失败。
+            await new Promise(r => setTimeout(r, 800));
+          }
+        } catch (_) {
+          // 启动失败不影响后续：若用户已配置外部服务器地址仍可正常使用。
+        }
+      }
+      setLoggedIn(Boolean(api.sid || api.token));
+      setReady(true);
+    })().catch(() => setReady(true));
   }, []);
 
   const logout = () => {
@@ -128,4 +164,5 @@ export default function App() {
 const s = StyleSheet.create({
   root: {flex: 1},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center'},
+  tabIcon: {fontSize: 20},
 });

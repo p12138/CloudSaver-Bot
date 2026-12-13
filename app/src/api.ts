@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {THEMES, ThemeName} from './theme';
+import {THEMES, ThemeName, ThemeChoice} from './theme';
 
 const KEY_BASE = 'csw.baseUrl';
 const KEY_SID = 'csw.sessionSid';
@@ -44,12 +44,14 @@ class Api {
     else await AsyncStorage.removeItem(KEY_TOKEN);
   }
 
-  async getTheme(): Promise<ThemeName> {
+  async getTheme(): Promise<ThemeChoice> {
     const t = await AsyncStorage.getItem(KEY_THEME);
-    return (t && t in THEMES ? t : 'night') as ThemeName;
+    // 兼容旧版本存的 5 套主题名：不在新集合内的值一律回退到跟随系统。
+    if (t === 'system') return 'system';
+    return (t && t in THEMES ? t as ThemeName : 'system') as ThemeChoice;
   }
 
-  async setTheme(name: ThemeName) {
+  async setTheme(name: ThemeChoice) {
     await AsyncStorage.setItem(KEY_THEME, name);
   }
 

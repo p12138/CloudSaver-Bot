@@ -1,12 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Image, ActivityIndicator} from 'react-native';
+import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, Btn, Field, Notice, Row} from '../components';
 
 interface Account { bot_id: string; note?: string; }
 
-export default function WechatScreen() {
+export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [status, setStatus] = useState('idle');
@@ -55,7 +55,7 @@ export default function WechatScreen() {
   };
 
   return (
-    <Screen title="微信绑定">
+    <Screen title="微信绑定" embedded={embedded}>
       <Card>
         <Text style={[s.h, {color: t.textDim}]}>已绑定账号</Text>
         {accounts.length === 0 ? <Text style={{color: t.muted, fontSize: 13}}>暂无</Text> : null}

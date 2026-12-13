@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView} from 'react-native';
+import {View, Text, StyleSheet, Alert} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, Btn, Field, Notice, Row} from '../components';
@@ -9,7 +9,7 @@ interface WatchItem {
   enabled: boolean; mode: string; share_url: string;
 }
 
-export default function WatchScreen() {
+export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [stats, setStats] = useState<any>({});
@@ -56,7 +56,7 @@ export default function WatchScreen() {
   };
 
   return (
-    <Screen title="追更">
+    <Screen title="追更" embedded={embedded}>
       <View style={s.btnRow}>
         <Btn title={adding ? '取消' : '+ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
       </View>

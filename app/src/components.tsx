@@ -4,13 +4,14 @@ import {
 } from 'react-native';
 import {useTheme} from './ThemeContext';
 
-export function Screen({children, title, right}: {
-  children: React.ReactNode; title?: string; right?: React.ReactNode;
+export function Screen({children, title, right, topInset = true, embedded = false}: {
+  children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean;
 }) {
   const {theme: t} = useTheme();
+  // embedded: 作为分组子页使用，隐藏自带标题栏、去掉顶部留白（由分组容器统一处理）
   return (
-    <View style={[s.screen, {backgroundColor: t.bg}]}>
-      {title ? (
+    <View style={[s.screen, {backgroundColor: t.bg}, !embedded && topInset ? {paddingTop: 58} : null]}>
+      {title && !embedded ? (
         <View style={[s.header, {borderBottomColor: t.line}]}>
           <Text style={[s.headerText, {color: t.text}]}>{title}</Text>
           {right}
@@ -81,7 +82,32 @@ export function Notice({text, tone = 'info'}: {text: string; tone?: 'info' | 'er
   return <Text style={[s.notice, {color, borderColor: t.line}]}>{text}</Text>;
 }
 
+export function Segmented({items, value, onChange}: {
+  items: {key: string; label: string}[];
+  value: string;
+  onChange: (k: string) => void;
+}) {
+  const {theme: t} = useTheme();
+  return (
+    <View style={[s.segment, {backgroundColor: t.panel, borderColor: t.line}]}>
+      {items.map(it => {
+        const active = it.key === value;
+        return (
+          <TouchableOpacity key={it.key} onPress={() => onChange(it.key)}
+            style={[s.segItem, active ? {backgroundColor: t.accent} : null]}>
+            <Text style={[s.segText, {color: active ? t.onAccent : t.muted}]}>{it.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 8, padding: 3,
+    marginHorizontal: 14, marginTop: 10, marginBottom: 4},
+  segItem: {flex: 1, paddingVertical: 8, borderRadius: 6, alignItems: 'center'},
+  segText: {fontSize: 13, fontWeight: '700'},
   screen: {flex: 1},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 2},

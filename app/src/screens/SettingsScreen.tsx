@@ -4,15 +4,13 @@ import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
-import {THEME_ORDER, THEMES, ThemeName} from '../theme';
+import {THEME_ORDER, THEMES, THEME_LABELS, Theme, ThemeName, ThemeChoice} from '../theme';
 import {Screen, Card, Btn, Field, Notice, Row} from '../components';
-import {useLocalService} from '../hooks/useLocalService';
 
-export default function SettingsScreen() {
+export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t, name: themeName, setTheme} = useTheme();
   const navigation = useNavigation();
   const {signOut} = useAuth();
-  const local = useLocalService();
   const [base, setBase] = useState(api.base);
   const [token, setToken] = useState(api.token);
   const [pansou, setPansou] = useState('');
@@ -30,19 +28,20 @@ export default function SettingsScreen() {
   const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
 
   return (
-    <Screen title="设置">
+    <Screen title="设置" embedded={embedded}>
       <Text style={[s.h, {color: t.textDim}]}>主题</Text>
       <Card>
         <View style={s.themes}>
           {THEME_ORDER.map(n => {
-            const th = THEMES[n];
             const active = n === themeName;
-            return <TouchableOpacity key={n} onPress={() => { setTheme(n as ThemeName); flash(`已切换到「${th.label}」`); }}
-              style={[s.themeChip, {borderColor: active ? t.accent : t.line, backgroundColor: active ? th.panel : 'transparent'}]}>
-              <View style={[s.swatch, {backgroundColor: th.bg, borderColor: th.line}]}>
-                <View style={[s.swatchAccent, {backgroundColor: th.accent}]} />
+            // 跟随系统没有固定色板，沿用当前生效主题的颜色示意
+            const swatch: Theme = n === 'system' ? t : THEMES[n as ThemeName];
+            return <TouchableOpacity key={n} onPress={() => { setTheme(n as ThemeChoice); flash(`已切换到「${THEME_LABELS[n]}」`); }}
+              style={[s.themeChip, {borderColor: active ? t.accent : t.line, backgroundColor: active ? t.panel : 'transparent'}]}>
+              <View style={[s.swatch, {backgroundColor: swatch.bg, borderColor: swatch.line}]}>
+                <View style={[s.swatchAccent, {backgroundColor: swatch.accent}]} />
               </View>
-              <Text style={[s.themeLabel, {color: active ? t.accent : t.textDim}]}>{th.label}</Text>
+              <Text style={[s.themeLabel, {color: active ? t.accent : t.textDim}]}>{THEME_LABELS[n]}</Text>
             </TouchableOpacity>;
           })}
         </View>
@@ -63,33 +62,6 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      {Platform.OS === 'android' ? (<>
-      <Text style={[s.h, {color: t.textDim}]}>本机服务（把手机当服务器）</Text>
-      <Card>
-        <Text style={[s.hint, {color: t.muted}]}>
-          在本机直接运行 CloudSaver 后端；局域网内其他设备也可用该地址访问。
-        </Text>
-        <Field label="内网地址" value={local.address} onChange={local.setAddress} placeholder="http://127.0.0.1:8790" />
-        <Text style={[s.state, {color: local.status === 'running' ? t.accent : t.muted}]}>
-          状态：{local.status === 'running' ? '运行中' : local.status === 'error' ? '出错' : '未运行'}
-          {local.error ? ' · ' + local.error : ''}
-        </Text>
-        <View style={s.btnRow}>
-          <Btn title="▶ 运行" kind="primary" loading={local.busy} onPress={async () => {
-            const b = await local.start();
-            if (b) {
-              setBase(b);
-              await api.setBase(b);
-              flash(`服务已运行，后端地址设为 ${b}`);
-            } else { flash(local.error || '启动失败', 'err'); }
-          }} />
-          <Btn title="⏹ 停止" loading={local.busy} onPress={async () => {
-            await local.stop();
-            flash('本机服务已停止');
-          }} />
-        </View>
-      </Card>
-      </>) : null}
 
       <Text style={[s.h, {color: t.textDim}]}>搜索源</Text>
       <Card>
