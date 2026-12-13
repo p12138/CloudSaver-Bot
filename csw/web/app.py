@@ -342,6 +342,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             or path == "/api/auth/setup"
             or path == "/api/auth/login"
             or path.startswith("/qr/")
+            or path == "/api/poster"
             or not path.startswith("/api/")
         )
         username, sid, is_master = _resolve_auth(request, auth, token)
@@ -426,7 +427,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": 1}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.0"}
 
     @app.get("/api/llm")
     async def get_llm():
