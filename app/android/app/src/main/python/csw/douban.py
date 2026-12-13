@@ -1,0 +1,183 @@
+"""豆瓣电影搜索与详情查询。"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "Referer": "https://movie.douban.com/",
+}
+
+# 豆瓣图片有防盗链，平台直接抓会返回 418，必须先由本进程带 Referer 取回本地
+_DEFAULT_POSTER_DIR = Path(tempfile.gettempdir()) / "csb_posters"
+
+# 豆瓣标题常带 LTR 标记等零宽字符，并在结尾附「 (年份)」，与详情里的年份重复
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
+_TRAILING_YEAR = re.compile(r"\s*[(（]\d{4}[)）]\s*$")
+_POSTER_HOST_RE = re.compile(r"//img\d+\.doubanio\.com/")
+_SIZE_RE = re.compile(r"/(?:s|m|l)_ratio_poster/")
+
+
+def poster_candidates(url: str) -> list[str]:
+    """返回同一个海报的可尝试地址，img1/2/3 优先，原始地址兜底。"""
+    if not _POSTER_HOST_RE.search(url):
+        return [url]
+    candidates = [
+        _POSTER_HOST_RE.sub(f"//img{number}.doubanio.com/", url)
+        for number in (1, 2, 3)
+    ]
+    candidates.append(url)
+    return list(dict.fromkeys(candidates))
+
+
+def poster_variants(url: str) -> list[str]:
+    """返回豆瓣海报的高清优先候选地址，失败时逐级降级。"""
+    if not _SIZE_RE.search(url):
+        return poster_candidates(url)
+
+    candidates: list[str] = []
+    for size in ("l", "m", "s"):
+        sized_url = _SIZE_RE.sub(f"/{size}_ratio_poster/", url)
+        candidates.extend(poster_candidates(sized_url))
+    candidates.extend(poster_candidates(url))
+    return list(dict.fromkeys(candidates))
+
+
+def clean_title(raw: str) -> str:
+    """去掉净宽字符与结尾年份后缀，得到干净的片名。"""
+    text = (raw or "").translate(_INVISIBLE).strip()
+    while True:
+        stripped = _TRAILING_YEAR.sub("", text).strip()
+        if stripped == text:
+            return text
+        text = stripped
+
+
+class DoubanClient:
+    def __init__(self, timeout: int = 15) -> None:
+        self.timeout = timeout
+
+    def search(self, keyword: str, limit: int = 5) -> list[dict]:
+        try:
+            response = requests.get(
+                "https://movie.douban.com/j/subject_suggest",
+                params={"q": keyword},
+                headers=_HEADERS,
+                timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                logger.warning("豆瓣搜索返回 HTTP %s", response.status_code)
+                return []
+            payload = response.json()
+            if not isinstance(payload, list):
+                logger.warning("豆瓣搜索返回非数组 JSON")
+                return []
+            return [
+                {
+                    "title": clean_title(item.get("title", "")),
+                    "img": item.get("img", ""),
+                    "year": item.get("year", ""),
+                    "id": str(item.get("id", "")),
+                    "type": item.get("type", ""),
+                    "sub_title": item.get("sub_title", ""),
+                }
+                for item in payload[:max(0, limit)]
+                if isinstance(item, dict)
+            ]
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logger.warning("豆瓣搜索失败：%s", exc)
+            return []
+
+    def download_poster(self, url: str, cache_dir: str | Path | None = None) -> str | None:
+        """把海报下载到本地并返回路径；平台直接抓豆瓣图会被 418 拒绝。"""
+        if not url:
+            return None
+        root = Path(cache_dir) if cache_dir else _DEFAULT_POSTER_DIR
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            if not cache_dir:
+                try:  # 同一目录可能被别的用户先建过，插件写不进去
+                    root.chmod(0o777)
+                except OSError:
+                    pass
+            name = hashlib.md5(("v2:" + url).encode("utf-8")).hexdigest()[:16] + ".jpg"
+            target = root / name
+            if target.is_file() and target.stat().st_size > 1024:
+                return str(target)
+
+            candidates = poster_variants(url)
+            for candidate in candidates:
+                try:
+                    response = requests.get(candidate, headers=_HEADERS, timeout=self.timeout)
+                    content_type = response.headers.get("Content-Type", "")
+                    data = response.content
+                    if (response.status_code == 200 and content_type.startswith("image/")
+                            and len(data) >= 512):
+                        return _write_cached(target, data)
+                    logger.debug("豆瓣海报候选失败：%s", candidate)
+                except requests.RequestException:
+                    logger.debug("豆瓣海报候选请求失败：%s", candidate, exc_info=True)
+            logger.warning("豆瓣海报下载失败（已尝试 %d 个地址）", len(candidates))
+            return None
+        except (requests.RequestException, OSError, ValueError) as exc:
+            logger.warning("豆瓣海报下载失败：%s", exc)
+            return None
+
+    def detail(self, subject_id: str) -> dict | None:
+        try:
+            response = requests.get(
+                "https://movie.douban.com/j/subject_abstract",
+                params={"subject_id": subject_id},
+                headers=_HEADERS,
+                timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                logger.warning("豆瓣详情返回 HTTP %s", response.status_code)
+                return None
+            payload = response.json()
+            if not isinstance(payload, dict) or payload.get("r") != 0:
+                logger.warning("豆瓣详情响应结构无效")
+                return None
+            subject = payload.get("subject") or {}
+            if not isinstance(subject, dict):
+                logger.warning("豆瓣详情缺少 subject 对象")
+                return None
+            return {
+                "rate": subject.get("rate", ""),
+                "types": subject.get("types") or [],
+                "duration": subject.get("duration", ""),
+                "year": subject.get("release_year", ""),
+                "title": clean_title(subject.get("title", "")),
+                "region": subject.get("region", ""),
+                "actors": subject.get("actors") or [],
+                "directors": subject.get("directors") or [],
+            }
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logger.warning("豆瓣详情查询失败：%s", exc)
+            return None
+
+
+def _write_cached(target: Path, data: bytes) -> str:
+    """写海报缓存；同名文件属于别的用户时，先删或换名，避免整个搜索因权限失败。"""
+    try:
+        target.write_bytes(data)
+        return str(target)
+    except PermissionError:
+        try:
+            target.unlink(missing_ok=True)
+            target.write_bytes(data)
+            return str(target)
+        except OSError:
+            unique = target.with_name(f"{target.stem}-{os.getpid()}{target.suffix}")
+            unique.write_bytes(data)
+            return str(unique)
