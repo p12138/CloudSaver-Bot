@@ -68,12 +68,6 @@ class AuthPayload(BaseModel):
     password: str
 
 
-class RegisterPayload(BaseModel):
-    username: str
-    password: str
-    invite_code: str = ""
-
-
 class PasswordPayload(BaseModel):
     old_password: str
     new_password: str
@@ -347,7 +341,6 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             or path == "/api/auth/state"
             or path == "/api/auth/setup"
             or path == "/api/auth/login"
-            or path == "/api/auth/register"
             or path.startswith("/qr/")
             or path == "/api/poster"
             or not path.startswith("/api/")
@@ -414,21 +407,6 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             {"ok": True, "username": str(payload.username).strip()}, sid
         )
 
-    @app.post("/api/auth/register")
-    async def auth_register(payload: RegisterPayload):
-        # 邀请码 = 服务端 WEB_TOKEN；未配置 token 时不开放注册
-        if not token:
-            raise ApiError("服务端未开启用户注册", status=403)
-        if not secrets.compare_digest(payload.invite_code.strip(), token):
-            raise ApiError("邀请码不正确", status=403)
-        try:
-            sid = auth.register(payload.username, payload.password)
-        except AuthError as exc:
-            raise ApiError(exc.message, status=exc.status)
-        return session_response(
-            {"ok": True, "username": payload.username.strip()}, sid
-        )
-
     @app.post("/api/auth/logout")
     async def auth_logout(request: Request):
         auth.logout(getattr(request.state, "session_sid", ""))
@@ -449,7 +427,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": 1}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.0"}
 
     @app.get("/api/llm")
     async def get_llm():

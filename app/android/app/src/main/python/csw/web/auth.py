@@ -171,34 +171,6 @@ class AuthStore:
             self._write(data)
             return sid
 
-    def register(self, username: str, password: str) -> str:
-        """创建普通用户。仅允许在已有管理员（初始化完成）后调用。"""
-        username = self._validate_username(username)
-        password = self._validate_password(password)
-        with self._lock:
-            data = self.load()
-            if not data["users"]:
-                raise AuthError("系统尚未初始化，请先创建管理员")
-            if any(item["username"] == username for item in data["users"]):
-                raise AuthError("用户名已存在", 409)
-            salt = secrets.token_bytes(16)
-            data["users"].append({
-                "username": username,
-                "password_hash": self._password_hash(password, salt),
-                "salt": salt.hex(),
-            })
-            now = time.time()
-            data["sessions"] = [
-                session for session in data["sessions"]
-                if now - session["last_seen"] <= SESSION_TTL
-            ]
-            sid = secrets.token_hex(32)
-            data["sessions"].append({
-                "sid": sid, "username": username, "last_seen": now,
-            })
-            self._write(data)
-            return sid
-
     def logout(self, sid: str) -> None:
         if not sid:
             return

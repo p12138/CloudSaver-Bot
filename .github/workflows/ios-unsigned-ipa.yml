@@ -1,0 +1,80 @@
+name: CloudSaver iOS IPA 0.3.0 (unsigned, re-sign locally)
+
+# 从 app/.github/workflows/ios-unsigned-ipa.yml 提升到仓库根（GitHub Actions 只识别根 .github/workflows/）。
+# 做法沿用融合/维汉(weihan)项目验证过的方案：macOS runner 用 CODE_SIGNING_ALLOWED=NO 编 release .app，
+# 打成 unsigned .ipa，用户本地用免费 Apple ID / Sideloadly / 爱思助手重签名安装。
+# RN 源码在 app/ 子目录，所有路径相对 app/。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      USE_HERMES: '0'
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Install CocoaPods dependencies
+        working-directory: app/ios
+        run: |
+          set -o pipefail
+          if ! pod install --no-repo-update 2>&1 | tee /tmp/pod_install.log; then
+            echo "::error::pod install failed, tail:"
+            tail -n 25 /tmp/pod_install.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
+      - name: Build unsigned release .app
+        run: |
+          set -o pipefail
+          if ! xcodebuild \
+              -workspace "$GITHUB_WORKSPACE/app/ios/CloudSaverApp.xcworkspace" \
+              -scheme "CloudSaverApp" \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              CODE_SIGNING_ALLOWED=NO \
+              build 2>&1 | tee /tmp/xcodebuild.log; then
+            echo "::error::xcodebuild failed, tail:"
+            tail -n 30 /tmp/xcodebuild.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
+      - name: Pack unsigned IPA
+        working-directory: app
+        run: |
+          set -e
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" \
+                -path '*/Build/Products/Release-iphoneos/CloudSaverApp.app' \
+                -type d | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "::error::CloudSaverApp.app not found in DerivedData"
+            exit 1
+          fi
+          mkdir -p dist Payload
+          rm -rf Payload/CloudSaverApp.app
+          cp -R "$APP" Payload/
+          zip -qr dist/CloudSaver-0.3.0.ipa Payload
+          rm -rf Payload
+          ls -lh dist
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CloudSaver-ios-unsigned-0.3.0
+          path: app/dist/CloudSaver-0.3.0.ipa
+          retention-days: 30
+          if-no-files-found: error
