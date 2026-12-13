@@ -1,8 +1,42 @@
-import React from 'react';
+import React, {useRef} from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView,
+  View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
+
+/** 按压回弹 + 阴影同步收缩：交互 1（压缩/阴影/回弹）、3（浮起） */
+export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
+  children: React.ReactNode; onPress: () => void; disabled?: boolean;
+  style?: any; activeOpacity?: number;
+}) {
+  const {theme: t} = useTheme();
+  const v = useRef(new Animated.Value(0)).current;
+  const animate = (to: number) => Animated.spring(v, {
+    toValue: to, useNativeDriver: false, speed: 28, bounciness: 7,
+  }).start();
+  const scale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.955]});
+  const shadowOpacity = v.interpolate({inputRange: [0, 1], outputRange: [t.dark ? 0.42 : 0.16, 0.08]});
+  const elevation = v.interpolate({inputRange: [0, 1], outputRange: [8, 2]});
+  return (
+    <Animated.View style={[
+      {
+        transform: [{scale}],
+        shadowColor: t.dark ? '#000' : '#102030',
+        shadowOffset: {width: 0, height: t.dark ? 6 : 4},
+        shadowOpacity, shadowRadius: 12, elevation,
+        borderRadius: 8,
+      },
+      style,
+    ]}>
+      <TouchableOpacity
+        disabled={disabled} activeOpacity={activeOpacity}
+        onPress={onPress}
+        onPressIn={() => animate(1)} onPressOut={() => animate(0)}>
+        {children}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
 
 export function Screen({children, title, right, topInset = true, embedded = false}: {
   children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean;
@@ -22,9 +56,12 @@ export function Screen({children, title, right, topInset = true, embedded = fals
   );
 }
 
-export function Card({children}: {children: React.ReactNode}) {
+/** 玻璃浮起卡片：交互 3 的容器基础 */
+export function Card({children, onPress}: {children: React.ReactNode; onPress?: () => void}) {
   const {theme: t} = useTheme();
-  return <View style={[s.card, {backgroundColor: t.panel, borderColor: t.line}]}>{children}</View>;
+  const inner = <View style={[s.card, {backgroundColor: t.panel, borderColor: t.line}]}>{children}</View>;
+  if (!onPress) return inner;
+  return <Press onPress={onPress} style={{borderRadius: 12}}>{inner}</Press>;
 }
 
 export function Btn({title, onPress, kind = 'default', loading, disabled}: {
@@ -36,13 +73,13 @@ export function Btn({title, onPress, kind = 'default', loading, disabled}: {
   const color = kind === 'default' ? t.textDim : t.onAccent;
   const border = kind === 'default' ? t.line : bg;
   return (
-    <TouchableOpacity
-      disabled={disabled || loading}
-      onPress={onPress}
-      style={[s.btn, {backgroundColor: bg, borderColor: border, opacity: disabled ? 0.5 : 1}]}>
-      {loading ? <ActivityIndicator color={color} size="small" /> :
-        <Text style={[s.btnText, {color}]}>{title}</Text>}
-    </TouchableOpacity>
+    <Press onPress={onPress} disabled={disabled || loading}
+      style={{opacity: disabled ? 0.5 : 1, borderRadius: 10}}>
+      <View style={[s.btn, {backgroundColor: bg, borderColor: border}]}>
+        {loading ? <ActivityIndicator color={color} size="small" /> :
+          <Text style={[s.btnText, {color}]}>{title}</Text>}
+      </View>
+    </Press>
   );
 }
 
@@ -53,12 +90,13 @@ export function Field({label, value, onChange, placeholder, secure, multiline}: 
   const {theme: t} = useTheme();
   return (
     <View style={s.field}>
-      <Text style={[s.label, {color: t.textDim}]}>{label}</Text>
+      <Text style={[s.label, {color: t.muted}]}>{label}</Text>
       <TextInput
         style={[s.input, {backgroundColor: t.inputBg, color: t.text, borderColor: t.line}]}
         value={value} onChangeText={onChange} placeholder={placeholder}
         placeholderTextColor={t.muted} secureTextEntry={secure}
-        multiline={multiline} numberOfLines={multiline ? 4 : 1}
+        multiline={multiline} numberOfLines={multiline ? 5 : 1}
+        textAlignVertical={multiline ? 'top' : 'auto'}
         autoCapitalize="none" autoCorrect={false}
       />
     </View>
@@ -78,25 +116,43 @@ export function Row({label, value}: {label: string; value: React.ReactNode}) {
 
 export function Notice({text, tone = 'info'}: {text: string; tone?: 'info' | 'err' | 'ok'}) {
   const {theme: t} = useTheme();
-  const color = tone === 'err' ? t.danger : tone === 'ok' ? t.gold : t.textDim;
-  return <Text style={[s.notice, {color, borderColor: t.line}]}>{text}</Text>;
+  const color = tone === 'err' ? t.danger : tone === 'ok' ? t.accent : t.textDim;
+  return <Text style={[s.notice, {color, borderColor: tone === 'err' ? t.danger : t.line}]}>{text}</Text>;
 }
 
+/** 标签切换：交互 7（平滑滑动过渡）+ 交互 4（选中内容联动） */
 export function Segmented({items, value, onChange}: {
   items: {key: string; label: string}[];
   value: string;
   onChange: (k: string) => void;
 }) {
   const {theme: t} = useTheme();
+  const idx = Math.max(0, items.findIndex(it => it.key === value));
+  const slide = useRef(new Animated.Value(idx)).current;
+  React.useEffect(() => {
+    Animated.spring(slide, {toValue: idx, useNativeDriver: true, speed: 22, bounciness: 4}).start();
+  }, [idx, slide]);
+  const n = Math.max(1, items.length);
+  const indicatorX = slide.interpolate({
+    inputRange: items.map((_, i) => i),
+    // translateX 百分比相对指示条自身宽度；每项等宽，滑到第 i 项即 i * 100%
+    outputRange: items.map((_, i) => `${i * 100}%`),
+  });
   return (
     <View style={[s.segment, {backgroundColor: t.panel, borderColor: t.line}]}>
+      <Animated.View style={[s.segIndicator, {
+        backgroundColor: t.accent,
+        width: `${(100 - 6) / n}%`,
+        transform: [{translateX: indicatorX}],
+      }]} />
       {items.map(it => {
         const active = it.key === value;
         return (
-          <TouchableOpacity key={it.key} onPress={() => onChange(it.key)}
-            style={[s.segItem, active ? {backgroundColor: t.accent} : null]}>
-            <Text style={[s.segText, {color: active ? t.onAccent : t.muted}]}>{it.label}</Text>
-          </TouchableOpacity>
+          <Press key={it.key} onPress={() => onChange(it.key)} style={{flex: 1, borderRadius: 8}}>
+            <View style={s.segItem}>
+              <Text style={[s.segText, {color: active ? t.onAccent : t.muted}]}>{it.label}</Text>
+            </View>
+          </Press>
         );
       })}
     </View>
@@ -104,9 +160,11 @@ export function Segmented({items, value, onChange}: {
 }
 
 const s = StyleSheet.create({
-  segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 8, padding: 3,
-    marginHorizontal: 14, marginTop: 10, marginBottom: 4},
-  segItem: {flex: 1, paddingVertical: 8, borderRadius: 6, alignItems: 'center'},
+  segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 3,
+    marginHorizontal: 14, marginTop: 10, marginBottom: 4, position: 'relative', overflow: 'hidden'},
+  segIndicator: {position: 'absolute', top: 3, bottom: 3, left: 3,
+    borderRadius: 7, opacity: 0.92},
+  segItem: {paddingVertical: 8, alignItems: 'center'},
   segText: {fontSize: 13, fontWeight: '700'},
   screen: {flex: 1},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -114,13 +172,13 @@ const s = StyleSheet.create({
   headerText: {fontSize: 18, fontWeight: '700', letterSpacing: 1},
   scroll: {flex: 1},
   scrollContent: {padding: 14, paddingBottom: 60},
-  card: {borderWidth: 1, borderRadius: 6, padding: 14, marginBottom: 12},
-  btn: {borderWidth: 1, borderRadius: 6, paddingVertical: 10, paddingHorizontal: 16,
-    alignItems: 'center', justifyContent: 'center', marginRight: 8, minHeight: 42},
-  btnText: {fontSize: 14, fontWeight: '600'},
+  card: {borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 12},
+  btn: {borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16,
+    alignItems: 'center', justifyContent: 'center', minHeight: 44},
+  btnText: {fontSize: 14, fontWeight: '700'},
   field: {marginBottom: 12},
-  label: {fontSize: 13, marginBottom: 6},
-  input: {borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14},
+  label: {fontSize: 12, marginBottom: 6, letterSpacing: 0.6},
+  input: {borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14},
   row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 6},
   rowLabel: {fontSize: 13, minWidth: 90},
   rowValue: {flex: 1, alignItems: 'flex-end'},

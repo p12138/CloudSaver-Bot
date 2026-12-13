@@ -757,3 +757,108 @@ function qrSrc(qr_png) {
     button.addEventListener('click', () => { applyTheme(button.dataset.themeOpt); menu.hidden = true; });
   });
 })();
+
+/* ============================================================
+   Abyssal Console 交互增强（追加，不改上方任何既有逻辑）
+   按压回弹 / 涟漪跟随 / 4 套双色应用图标 / 跟随系统主题
+   ============================================================ */
+(function () {
+  // --- 按压回弹 + 涟漪（交互 1/2）---
+  document.addEventListener("pointerdown", function (e) {
+    var btn = e.target.closest && e.target.closest("button");
+    if (!btn || btn.disabled) return;
+    btn.classList.add("pressed");
+    var rect = btn.getBoundingClientRect();
+    var d = Math.max(rect.width, rect.height);
+    var rp = document.createElement("span");
+    rp.className = "ripple";
+    rp.style.width = rp.style.height = d + "px";
+    rp.style.left = (e.clientX - rect.left - d / 2) + "px";
+    rp.style.top = (e.clientY - rect.top - d / 2) + "px";
+    btn.appendChild(rp);
+    setTimeout(function () { rp.remove(); }, 600);
+  });
+  ["pointerup", "pointerleave", "pointercancel", "blur"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      var btn = e.target.closest && e.target.closest("button");
+      if (btn) btn.classList.remove("pressed");
+    }, true);
+  });
+
+  // --- 4 套科技×生活双色图标（可切换）---
+  var CS_ICONS = {
+    nest: { name: "云上小屋", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 11.5a3.6 3.6 0 01.6-7.1 5 5 0 019.6.9 3.2 3.2 0 01.3 6.3" stroke="#4FD1C5"/><path d="M8 21v-7l4-3.2 4 3.2v7" stroke="#F6AD55"/><path d="M8 21h8" stroke="#F6AD55"/></svg>' },
+    bookmark: { name: "追更书签", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z" stroke="#F6AD55"/><circle cx="12" cy="10" r="1.5" fill="#4FD1C5" stroke="none"/><path d="M9.4 10a2.6 2.6 0 015.2 0M7.4 10a4.6 4.6 0 019.2 0" stroke="#4FD1C5" opacity=".7"/></svg>' },
+    cup: { name: "暖杯同步", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a4 4 0 01-4 4H9a4 4 0 01-4-4z" stroke="#F6AD55"/><path d="M16 11h1.8a2 2 0 010 4H16" stroke="#F6AD55"/><path d="M8 7c0-1.2 1-1.5 1-2.6M11 7c0-1.2 1-1.5 1-2.6" stroke="#4FD1C5"/><circle cx="14" cy="4.3" r="1" fill="#4FD1C5" stroke="none"/></svg>' },
+    reel: { name: "放映胶片", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" stroke="#4FD1C5"/><circle cx="12" cy="6.2" r="1" fill="#4FD1C5" stroke="none"/><circle cx="12" cy="17.8" r="1" fill="#4FD1C5" stroke="none"/><circle cx="6.2" cy="12" r="1" fill="#4FD1C5" stroke="none"/><circle cx="17.8" cy="12" r="1" fill="#4FD1C5" stroke="none"/><path d="M10.3 9.3l5 2.7-5 2.7z" fill="#F6AD55" stroke="#F6AD55"/></svg>' }
+  };
+  var storage = (function () { try { return window.localStorage; } catch (e) { return null; } })();
+  function applyBrand(key) {
+    var ic = CS_ICONS[key] || CS_ICONS.nest;
+    var mark = document.getElementById("brand-mark");
+    var sub = document.getElementById("brand-sub");
+    if (mark) mark.innerHTML = ic.svg;
+    if (sub) sub.textContent = key === "nest" ? "cloud nest" : ic.name;
+    document.querySelectorAll("#icon-switch button").forEach(function (b) {
+      b.style.borderColor = b.dataset.icon === key ? "var(--phosphor)" : "var(--glass-line)";
+      b.style.background = b.dataset.icon === key ? "rgba(var(--tint-phosphor),.12)" : "rgba(var(--tint-text),.04)";
+    });
+    try { if (storage) storage.setItem("csw-icon", key); } catch (e) {}
+  }
+  var sw = document.getElementById("icon-switch");
+  if (sw) {
+    sw.style.cssText = "display:flex;gap:5px";
+    sw.innerHTML = Object.keys(CS_ICONS).map(function (k) {
+      return '<button type="button" data-icon="' + k + '" title="' + CS_ICONS[k].name + '" aria-label="' + CS_ICONS[k].name + '" style="width:30px;height:30px;border-radius:9px;display:grid;place-items:center;padding:0;border:1px solid var(--glass-line);background:rgba(var(--tint-text),.04);transition:.2s var(--ease-smooth)">' + CS_ICONS[k].svg + '</button>';
+    }).join("");
+    sw.querySelectorAll("button svg").forEach(function (s) { s.style.width = "17px"; s.style.height = "17px"; });
+    sw.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-icon]");
+      if (b) applyBrand(b.dataset.icon);
+    });
+    var savedIcon = null;
+    try { savedIcon = storage ? storage.getItem("csw-icon") : null; } catch (e) {}
+    applyBrand(savedIcon || "nest");
+  }
+
+  // --- 主题支持 system（覆盖上方五套逻辑里的 applyTheme 行为）---
+  var themeMenu = document.getElementById("theme-menu");
+  if (themeMenu) {
+    var origApply = null;
+    // 上方闭包内的 applyTheme 无法直接访问，这里重新绑定菜单点击
+    themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var name = button.dataset.themeOpt;
+        var root = document.documentElement;
+        if (name === "system") {
+          root.setAttribute("data-theme", "system");
+        } else if (name === "night") {
+          root.removeAttribute("data-theme");
+        } else {
+          root.setAttribute("data-theme", name);
+        }
+        try { if (storage) storage.setItem("csw-theme", name); } catch (e) {}
+        themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
+          b.classList.toggle("active", b.dataset.themeOpt === name);
+        });
+        themeMenu.hidden = true;
+      }, true); // capture：先于上方冒泡处理器执行
+    });
+    // 初始化 active 态；旧版主题值（celadon/indigo/persimmon）归一到浅色/深色
+    var LIGHT_LEGACY = { day: 1, celadon: 1, persimmon: 1 };
+    var savedTheme = "night";
+    try { savedTheme = storage ? (storage.getItem("csw-theme") || "night") : "night"; } catch (e) {}
+    if (LIGHT_LEGACY[savedTheme]) {
+      document.documentElement.setAttribute("data-theme", "day");
+      savedTheme = "day";
+      try { if (storage) storage.setItem("csw-theme", "day"); } catch (e) {}
+    } else if (savedTheme === "indigo") {
+      document.documentElement.removeAttribute("data-theme");
+      savedTheme = "night";
+      try { if (storage) storage.setItem("csw-theme", "night"); } catch (e) {}
+    }
+    themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.themeOpt === savedTheme);
+    });
+  }
+})();

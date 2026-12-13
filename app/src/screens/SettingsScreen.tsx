@@ -15,13 +15,20 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [token, setToken] = useState(api.token);
   const [pansou, setPansou] = useState('');
   const [timeout, setTimeout_] = useState('20');
+  const [quarkCookie, setQuarkCookie] = useState('');
+  const [quarkMasked, setQuarkMasked] = useState('未设置');
+  const [quarkLen, setQuarkLen] = useState(0);
+  const [quarkBusy, setQuarkBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
-      setPansou(d.pansou_base_url || '');
-      setTimeout_(String(d.pansou_timeout ?? 20));
+      setPansou(d.pansou?.base_url || d.pansou_base_url || '');
+      setTimeout_(String(d.pansou?.timeout ?? d.pansou_timeout ?? 20));
+      // 后端 quark.cookie 为脱敏展示值；quark.length 为真实长度，仅用于提示是否已配置
+      setQuarkMasked(d.quark?.cookie || '未设置');
+      setQuarkLen(Number(d.quark?.length || 0));
     }).catch(() => {});
   }, []);
 
@@ -74,6 +81,36 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
                 pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
               });
               flash('搜索源已保存');
+            } catch (e: any) { flash(e.message || String(e), 'err'); }
+          }} />
+        </View>
+      </Card>
+
+      <Text style={[s.h, {color: t.textDim}]}>夸克网盘 Cookie</Text>
+      <Card>
+        <Text style={[s.hint, {color: t.muted}]}>
+          当前状态：{quarkLen > 0 ? `已配置（长度 ${quarkLen}，${quarkMasked}）` : '未配置'}。
+          留空保存表示不修改；也可在「网盘管理」页扫码登录。
+        </Text>
+        <Field label="Cookie（从浏览器 pan.quark.cn 复制，整段粘贴）"
+          value={quarkCookie} onChange={setQuarkCookie}
+          placeholder={quarkMasked} multiline />
+        <View style={s.btnRow}>
+          <Btn title="保存 Cookie" kind="primary" loading={quarkBusy} onPress={async () => {
+            try {
+              setQuarkBusy(true);
+              const d: any = await api.post('/api/settings/search', {quark_cookie: quarkCookie});
+              setQuarkCookie('');
+              setQuarkMasked(d?.quark?.cookie || '未设置');
+              setQuarkLen(Number(d?.quark?.length || 0));
+              flash('夸克 Cookie 已保存');
+            } catch (e: any) { flash(e.message || String(e), 'err'); }
+            finally { setQuarkBusy(false); }
+          }} />
+          <Btn title="测试连接" onPress={async () => {
+            try {
+              const d: any = await api.post('/api/settings/quark/test');
+              flash(d?.message || d?.status || '测试完成', d?.ok === false ? 'err' : 'ok');
             } catch (e: any) { flash(e.message || String(e), 'err'); }
           }} />
         </View>

@@ -1,4 +1,5 @@
-// 主题系统：仅保留白天 / 黑夜两套色值 + 跟随系统（解析为其中一套）
+// 主题系统：仅保留浅色 / 深色两套色值 + 跟随系统（解析为其中一套）
+// 配色与 Web UI「深海调度台 Abyssal Console」对齐：磷光青=科技 / 琥珀=生活温度
 export type ThemeName = 'day' | 'night';
 export type ThemeChoice = ThemeName | 'system';
 
@@ -23,16 +24,16 @@ export interface Theme {
 
 const night: Theme = {
   name: 'night', label: '深色', dark: true,
-  bg: '#0F1613', bg2: '#131B17', text: '#EDE6D6', textDim: '#C9C2B2', muted: '#7C8B84',
-  accent: '#C8452C', accentDeep: '#8C2F1F', gold: '#C9A227', panel: '#101713',
-  inputBg: '#0B110E', line: 'rgba(237,230,214,0.14)', danger: '#C8452C', onAccent: '#FBF3E4',
+  bg: '#0A1016', bg2: '#0D151D', text: '#E6EDF3', textDim: '#C3D0DC', muted: '#7D8FA3',
+  accent: '#4FD1C5', accentDeep: '#2E9C93', gold: '#F6AD55', panel: '#16222D',
+  inputBg: 'rgba(0,0,0,0.26)', line: 'rgba(255,255,255,0.12)', danger: '#E5655B', onAccent: '#08131A',
 };
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
-  bg: '#F6F1E5', bg2: '#EFE9DA', text: '#2E2A24', textDim: '#5A5348', muted: '#8A8272',
-  accent: '#C8452C', accentDeep: '#A63520', gold: '#A67C1B', panel: '#FFFDF8',
-  inputBg: '#FFFDF8', line: 'rgba(46,42,36,0.18)', danger: '#B33526', onAccent: '#FFF8EE',
+  bg: '#F2F5F8', bg2: '#E9EEF3', text: '#16202B', textDim: '#3A4A5B', muted: '#5A6B7C',
+  accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#D9822B', panel: '#FFFFFF',
+  inputBg: 'rgba(16,32,48,0.05)', line: 'rgba(16,32,48,0.14)', danger: '#C8453C', onAccent: '#FFFFFF',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };
