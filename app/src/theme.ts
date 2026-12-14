@@ -31,11 +31,11 @@ export interface Theme {
 
 const night: Theme = {
   name: 'night', label: '深色', dark: true,
-  bg: '#0A1016', bg2: '#0D151D', text: '#E6EDF3', textDim: '#C3D0DC', muted: '#7D8FA3',
-  accent: '#4FD1C5', accentDeep: '#2E9C93', gold: '#F6AD55', panel: '#16222D',
+  bg: '#060B11', bg2: '#0B141C', text: '#EAF4F6', textDim: '#C6D8DF', muted: '#7E97A6',
+  accent: '#4FD1C5', accentDeep: '#2E9C93', gold: '#F6AD55', panel: 'rgba(20,34,45,0.92)',
   inputBg: 'rgba(0,0,0,0.26)', line: 'rgba(255,255,255,0.12)', danger: '#E5655B', onAccent: '#08131A',
-  glassBorder: 'rgba(255,255,255,0.14)', hi: 'rgba(255,255,255,0.13)',
-  glow: 'rgba(79,209,197,0.22)', overlay: 'rgba(255,255,255,0.08)',
+  glassBorder: 'rgba(120,230,215,0.26)', hi: 'rgba(255,255,255,0.16)',
+  glow: 'rgba(79,209,197,0.30)', overlay: 'rgba(79,209,197,0.10)',
   ok: '#5FD09B', ghost: 'rgba(255,255,255,0.04)',
 };
 

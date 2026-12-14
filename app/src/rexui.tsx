@@ -101,6 +101,113 @@ export function CompactSheet({visible, title, onClose, children}: {
   );
 }
 
+/** Rex 入口大卡片：图标色块 + 标题 + 描述，可选点击（1A 视觉，不动业务）。 */
+export function FeatureCard({icon, title, desc, tone = 'accent', onPress}: {
+  icon: string; title: string; desc?: string; tone?: 'accent' | 'gold' | 'ok'; onPress?: () => void;
+}) {
+  const {theme: t} = useTheme();
+  const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
+  const inner = (
+    <View style={[s.feature, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+      <View pointerEvents="none" style={[s.featureGlow, {backgroundColor: c}]} />
+      <View style={[s.featureIcon, {backgroundColor: t.ghost}]}>
+        <Text style={[s.featureIconText, {color: c}]}>{icon}</Text>
+      </View>
+      <Text style={[s.featureTitle, {color: t.text}]}>{title}</Text>
+      {desc ? <Text style={[s.featureDesc, {color: t.muted}]}>{desc}</Text> : null}
+    </View>
+  );
+  if (!onPress) return inner;
+  return <TouchableOpacity activeOpacity={0.85} onPress={onPress}>{inner}</TouchableOpacity>;
+}
+
+/** 数据分布柱状图：真实数据驱动（无造假），高度用 opacity 表达避免百分比 transform。 */
+export function HeatGrid({values, labels}: {values: number[]; labels?: string[]}) {
+  const {theme: t} = useTheme();
+  const max = Math.max(1, ...values);
+  return (
+    <View style={s.heatWrap}>
+      {values.map((v, i) => {
+        const ratio = Math.max(0, Math.min(1, v / max));
+        return (
+          <View key={i} style={s.heatCell}>
+            <View style={[s.heatTrack, {backgroundColor: t.ghost, borderColor: t.glassBorder}]}>
+              <View style={[s.heatBar, {backgroundColor: t.accent, opacity: v > 0 ? 0.35 + 0.65 * ratio : 0.12,
+                height: 6 + Math.round(ratio * 30)}]} />
+            </View>
+            <Text style={[s.heatLabel, {color: t.muted}]} numberOfLines={1}>{labels?.[i] || ''}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+/** 门户大 Hero：eyebrow + 巨标题 + 状态胶囊 + 描述 + 下划线（L3 组件语言）。 */
+export function DashboardHero({eyebrow, title, desc, chip}: {
+  eyebrow?: string; title: string; desc?: string; chip?: string;
+}) {
+  const {theme: t} = useTheme();
+  return (
+    <View style={s.dashHero}>
+      <View pointerEvents="none" style={[s.dashOrb, {backgroundColor: t.glow}]} />
+      {eyebrow ? <Text style={[s.dashEyebrow, {color: t.accent}]}>{eyebrow.toUpperCase()}</Text> : null}
+      <Text style={[s.dashTitle, {color: t.text}]}>{title}</Text>
+      {chip ? <View style={[s.dashChip, {borderColor: t.accent, backgroundColor: t.ghost}]}>
+        <View style={[s.dashChipDot, {backgroundColor: t.ok}]} />
+        <Text style={[s.dashChipText, {color: t.accent}]}>{chip}</Text>
+      </View> : null}
+      {desc ? <Text style={[s.dashDesc, {color: t.textDim}]}>{desc}</Text> : null}
+      <View style={[s.dashUnder, {backgroundColor: t.accent}]} />
+    </View>
+  );
+}
+
+/** 统计小卡：大数字 + 标签 + 副标题 + tone 导轨（真实数据驱动）。 */
+export function MetricTile({label, value, sub, tone = 'accent'}: {
+  label: string; value: string; sub?: string; tone?: 'accent' | 'gold' | 'ok';
+}) {
+  const {theme: t} = useTheme();
+  const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
+  return (
+    <View style={[s.metric, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+      <View pointerEvents="none" style={[s.metricRail, {backgroundColor: c}]} />
+      <Text style={[s.metricLabel, {color: t.muted}]}>{label}</Text>
+      <Text style={[s.metricValue, {color: c}]}>{value}</Text>
+      {sub ? <Text style={[s.metricSub, {color: t.muted}]}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+/** 筛选标签：Rex SourceFilter 轻量版，点选反馈。 */
+export function FilterChip({label, active, onPress}: {
+  label: string; active?: boolean; onPress?: () => void;
+}) {
+  const {theme: t} = useTheme();
+  const inner = (
+    <View style={[s.chip, {
+      backgroundColor: active ? t.accent : 'transparent',
+      borderColor: active ? t.accent : t.glassBorder,
+    }]}>
+      <Text style={[s.chipText, {color: active ? t.onAccent : t.muted}]}>{label}</Text>
+    </View>
+  );
+  if (!onPress) return inner;
+  return <TouchableOpacity activeOpacity={0.8} onPress={onPress}>{inner}</TouchableOpacity>;
+}
+
+/** 细进度轨：宽度用 style width（百分比字符串仅用于 width，非 transform，安全）。 */
+export function ProgressRail({value, tone = 'accent'}: {
+  value: number; tone?: 'accent' | 'gold' | 'ok';
+}) {
+  const {theme: t} = useTheme();
+  const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
+  const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+  return (
+    <View style={[s.railTrack, {backgroundColor: t.ghost, borderColor: t.glassBorder}]}>
+      <View style={[s.railFill, {backgroundColor: c, width: `${pct}%`}]} />
+    </View>
+  );
+}
 const s = StyleSheet.create({
   atmosphere: {flex: 1, overflow: 'hidden'},
   blobA: {position: 'absolute', top: -130, left: -90, width: 320, height: 320, borderRadius: 160, opacity: 0.55},
@@ -122,4 +229,33 @@ const s = StyleSheet.create({
   sheet: {position: 'absolute', left: 12, right: 12, bottom: 12, borderWidth: 1, borderRadius: 18, padding: 18, paddingBottom: 24},
   sheetHandle: {width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 12},
   sheetTitle: {fontSize: 16, fontWeight: '800', marginBottom: 12},
+  feature: {borderWidth: 1, borderRadius: 18, padding: 14, minHeight: 104, overflow: 'hidden', position: 'relative', flex: 1},
+  featureGlow: {position: 'absolute', top: -30, right: -20, width: 90, height: 90, borderRadius: 45, opacity: 0.18},
+  featureIcon: {width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 10},
+  featureIconText: {fontSize: 22, fontWeight: '700'},
+  featureTitle: {fontSize: 15, fontWeight: '800'},
+  featureDesc: {fontSize: 11, marginTop: 4, lineHeight: 16},
+  heatWrap: {flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', minHeight: 76},
+  heatCell: {flex: 1, alignItems: 'center', marginHorizontal: 1},
+  heatTrack: {width: 20, height: 46, borderRadius: 6, borderWidth: 1, justifyContent: 'flex-end', overflow: 'hidden'},
+  heatBar: {width: 20, borderRadius: 5},
+  heatLabel: {fontSize: 9, marginTop: 6, textAlign: 'center'},
+  dashHero: {position: 'relative', paddingTop: 8, marginBottom: 18, minHeight: 132},
+  dashOrb: {position: 'absolute', top: -30, right: -20, width: 140, height: 140, borderRadius: 70, opacity: 0.5},
+  dashEyebrow: {fontSize: 11, fontWeight: '800', letterSpacing: 3},
+  dashTitle: {fontSize: 36, fontWeight: '900', marginTop: 4},
+  dashChip: {alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4, marginTop: 10},
+  dashChipDot: {width: 6, height: 6, borderRadius: 3, marginRight: 6},
+  dashChipText: {fontSize: 11, fontWeight: '700'},
+  dashDesc: {fontSize: 13, lineHeight: 19, marginTop: 10, maxWidth: '92%'},
+  dashUnder: {width: 46, height: 3, borderRadius: 2, marginTop: 14},
+  metric: {borderWidth: 1, borderRadius: 14, padding: 14, overflow: 'hidden', position: 'relative'},
+  metricRail: {position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderRadius: 2},
+  metricLabel: {fontSize: 11, fontWeight: '700'},
+  metricValue: {fontSize: 26, fontWeight: '900', marginTop: 6},
+  metricSub: {fontSize: 10, marginTop: 2},
+  chip: {borderWidth: 1, borderRadius: 16, paddingHorizontal: 11, paddingVertical: 6, marginRight: 8},
+  chipText: {fontSize: 12, fontWeight: '700'},
+  railTrack: {height: 8, borderRadius: 4, borderWidth: 1, overflow: 'hidden'},
+  railFill: {height: 8, borderRadius: 4},
 });

@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import {useTheme} from './ThemeContext';
 import {CloudLoader, RexAtmosphere} from './rexui';
-export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet} from './rexui';
+export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail} from './rexui';
 
 /** 按压回弹 + 阴影同步收缩 + 触点光斑扩散（交互 1/2/3）。
  *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。 */
@@ -136,9 +136,14 @@ export function PanelHead({eyebrow, title, desc}: {eyebrow?: string; title: stri
   const {theme: t} = useTheme();
   return (
     <View style={s.panelHead}>
-      {eyebrow ? <Text style={[s.eyebrow, {color: t.accent}]}>{eyebrow.toUpperCase()}</Text> : null}
+      <View pointerEvents="none" style={[s.heroOrb, {backgroundColor: t.glow}]} />
+      {eyebrow ? <View style={[s.heroChip, {borderColor: t.accent, backgroundColor: t.ghost}]}>
+        <View style={[s.heroChipDot, {backgroundColor: t.accent}]} />
+        <Text style={[s.heroChipText, {color: t.accent}]}>{eyebrow.toUpperCase()}</Text>
+      </View> : null}
       <Text style={[s.panelTitle, {color: t.text}]}>{title}</Text>
-      {desc ? <Text style={[s.panelDesc, {color: t.muted}]}>{desc}</Text> : null}
+      {desc ? <Text style={[s.panelDesc, {color: t.textDim}]}>{desc}</Text> : null}
+      <View style={[s.heroUnderline, {backgroundColor: t.accent}]} />
     </View>
   );
 }
@@ -560,9 +565,9 @@ export function LoadDone({duration = 1600, doneText = '扫描完成', running = 
 }
 
 const s = StyleSheet.create({
-  segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 3,
+  segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 14, padding: 4,
     marginHorizontal: 14, marginTop: 10, marginBottom: 8, position: 'relative', overflow: 'hidden'},
-  segIndicator: {position: 'absolute', top: 3, bottom: 3, left: 3, borderRadius: 7, opacity: 0.95},
+  segIndicator: {position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 10, opacity: 1},
   segItem: {paddingVertical: 8, alignItems: 'center'},
   segText: {fontSize: 13, fontWeight: '700'},
   screen: {flex: 1},
@@ -573,16 +578,21 @@ const s = StyleSheet.create({
   headerText: {fontSize: 18, fontWeight: '700', letterSpacing: 1},
   scroll: {flex: 1},
   scrollContent: {padding: 14, paddingBottom: 72},
-  panelHead: {marginBottom: 16, marginTop: 4},
-  eyebrow: {fontSize: 10, fontWeight: '700', letterSpacing: 2.4, marginBottom: 6},
-  panelTitle: {fontSize: 22, fontWeight: '700'},
-  panelDesc: {fontSize: 13, marginTop: 6, lineHeight: 19},
+  panelHead: {marginBottom: 18, marginTop: 4, position: 'relative', minHeight: 104},
+  eyebrow: {fontSize: 10, fontWeight: '800', letterSpacing: 2.4, marginBottom: 6},
+  panelTitle: {fontSize: 34, fontWeight: '900', letterSpacing: 0.5, marginTop: 6},
+  panelDesc: {fontSize: 13, marginTop: 8, lineHeight: 20, maxWidth: '92%'},
+  heroOrb: {position: 'absolute', top: -46, right: -30, width: 150, height: 150, borderRadius: 75, opacity: 0.9},
+  heroChip: {flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderWidth: 1, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4},
+  heroChipDot: {width: 6, height: 6, borderRadius: 3, marginRight: 7},
+  heroChipText: {fontSize: 10, fontWeight: '800', letterSpacing: 2},
+  heroUnderline: {width: 40, height: 3, borderRadius: 2, marginTop: 14, opacity: 0.9},
   sectionTitle: {flexDirection: 'row', alignItems: 'center', marginTop: 22, marginBottom: 12},
   sectionLabel: {fontSize: 11, fontWeight: '700', letterSpacing: 1.4, marginRight: 10},
   sectionLine: {flex: 1, height: 1, opacity: 0.6},
-  card: {borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12, overflow: 'hidden'},
+  card: {borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12, overflow: 'hidden'},
   cardHi: {position: 'absolute', top: 0, left: 0, right: 0, height: 1},
-  cardRail: {position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: 2, opacity: 0.9},
+  cardRail: {position: 'absolute', left: 0, top: 12, bottom: 12, width: 4, borderRadius: 2, opacity: 0.95},
   statLabel: {fontSize: 14, fontWeight: '700'},
   statSub: {fontSize: 11, marginTop: 2},
   statNum: {fontSize: 28, fontWeight: '800', marginTop: 10, letterSpacing: 0.5},

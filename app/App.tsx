@@ -37,10 +37,10 @@ function MainTabs() {
         tabBarInactiveTintColor: t.muted,
         // bottom-tabs 6.x 无 tabBarPosition，用绝对定位把 tab bar 顶到最上方
         tabBarStyle: {
-          position: 'absolute', top: 8, left: 10, right: 10,
-          height: 54, borderRadius: 14, borderWidth: 1, borderColor: t.glassBorder,
+          position: 'absolute', top: 8, left: 12, right: 12,
+          height: 60, borderRadius: 18, borderWidth: 1, borderColor: t.glassBorder,
           backgroundColor: t.panel, overflow: 'hidden', elevation: 0,
-          shadowColor: t.glow, shadowOpacity: 0.18, shadowRadius: 16,
+          shadowColor: t.glow, shadowOpacity: 0.30, shadowRadius: 22,
         },
         headerStyle: {backgroundColor: t.panel},
         headerTintColor: t.text,

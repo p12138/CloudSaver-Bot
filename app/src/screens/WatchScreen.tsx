@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, StyleSheet, Alert} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row, PanelHead, Toggle, StatCard} from '../components';
+import {Screen, Card, Btn, Field, Notice, Row, PanelHead, Toggle, StatCard, SectionTitle, HeatGrid, CompactSheet} from '../components';
 
 interface WatchItem {
   keyword: string; save_path: string; source: string; max_new_per_run: number;
@@ -75,15 +75,25 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
       </View>
 
       <View style={s.btnRow}>
+      <SectionTitle>追更分布 · 各规则累计集数</SectionTitle>
+      {items.length ? (
+        <HeatGrid
+          values={items.map(i => Number(stats[i.keyword]?.total || 0))}
+          labels={items.map(i => i.keyword.slice(0, 2))}
+        />
+      ) : (
+        <Notice text="添加追更规则后，这里显示各规则的累计集数分布" />
+      )}
+
         <Btn title={adding ? '取消' : '＋ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
       </View>
 
-      {adding ? <Card glow>
+      <CompactSheet visible={adding} title="新增追更规则" onClose={() => setAdding(false)}>
         <Field label="关键词" value={kw} onChange={setKw} placeholder="要追的片名/关键词" />
         <Field label="保存目录" value={path} onChange={setPath} placeholder="/来自：分享/影视" />
         <Field label="每轮最多转存" value={maxN} onChange={setMaxN} placeholder="3" />
         <Btn title="添加" kind="primary" onPress={add} loading={busy} />
-      </Card> : null}
+      </CompactSheet>
 
       {items.length === 0 && !adding ? <Notice text="还没有追更项，点「新增追更」开始" /> : null}
 
