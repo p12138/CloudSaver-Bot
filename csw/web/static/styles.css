@@ -1,62 +1,62 @@
 /* ============================================================
    CloudSaver Web UI · 深海调度台 (Abyssal Console)
-   视觉语言：磷光青=科技 / 琥珀=生活温度，等宽标签，玻璃浮起
+   视觉语言：暖银灰=克制 / 琥珀金=生活温度，等宽标签，玻璃浮起
    保留全部既有 DOM 契约（id / class），后端接口零改动
    ============================================================ */
 
 /* ---------- Token：深色（默认 night） ---------- */
 :root{
   color-scheme:dark;
-  --bg:#0A1016; --bg2:#0D151D;
-  --panel:rgba(22,34,45,.55); --panel-solid:#111A22;
+  --bg:#100E0B; --bg2:#191510;
+  --panel:rgba(30,26,21,.85); --panel-solid:#1C1813;
   --glass-line:rgba(255,255,255,.10); --glass-line-soft:rgba(255,255,255,.06);
-  --phosphor:#4FD1C5; --phosphor-deep:#2E9C93; --amber:#F6AD55;
-  --text:#E6EDF3; --text-dim:#C3D0DC; --muted:#7D8FA3; --faint:#4A5A6B;
-  --ok:#5FD09B; --danger:#E5655B;
+  --phosphor:#B9B0A3; --phosphor-deep:#8A8175; --amber:#E0A85C;
+  --text:#F0EBE3; --text-dim:#D0C8BC; --muted:#9A9083; --faint:#6B6459;
+  --ok:#6FB994; --danger:#D96056;
   --line:rgba(255,255,255,.12); --line-soft:rgba(255,255,255,.06);
   --input-bg:rgba(0,0,0,.26); --pre-bg:rgba(0,0,0,.3);
   --shadow:0 10px 30px rgba(0,0,0,.42); --shadow-deep:0 26px 60px rgba(0,0,0,.6);
-  --tint-text:230,237,243; --tint-phosphor:79,209,197; --tint-amber:246,173,85;
-  --on-accent:#08131A; --vignette:rgba(0,0,0,.4); --grain:.04;
+  --tint-text:240,235,227; --tint-phosphor:185,176,163; --tint-amber:224,168,92;
+  --on-accent:#16120E; --vignette:rgba(0,0,0,.4); --grain:.04;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
   --mono:ui-monospace,"JetBrains Mono",Consolas,"Courier New",monospace;
   --ease-spring:cubic-bezier(.34,1.56,.64,1);
   --ease-smooth:cubic-bezier(.22,.8,.24,1);
   --r:12px;
   /* 兼容旧变量引用 */
-  --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#080D12;
+  --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#0C0A08;
   --paper:var(--text); --paper-dim:var(--text-dim);
-  --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#6FE0D6;
+  --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#D0C7B8;
   --gold:var(--amber); --surface:var(--panel); --surface-2:rgba(255,255,255,.05);
-  --danger-rgb:229,101,91; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
-  --tint-gold:var(--tint-amber); --tint-muted:125,143,163;
+  --danger-rgb:217,96,86; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
+  --tint-gold:var(--tint-amber); --tint-muted:154,144,131;
   --radius:var(--r); --bg-layers:rgba(255,255,255,.06);
-  --btn-grad:linear-gradient(145deg,rgba(79,209,197,.18),rgba(79,209,197,.04));
+  --btn-grad:linear-gradient(145deg,rgba(185,176,163,.18),rgba(185,176,163,.04));
   --fab-grad:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));
 }
 
 /* ---------- Token：浅色（day） ---------- */
 [data-theme="day"]{
   color-scheme:light;
-  --bg:#F2F5F8; --bg2:#E9EEF3;
-  --panel:rgba(255,255,255,.72); --panel-solid:#FFFFFF;
-  --glass-line:rgba(16,32,48,.12); --glass-line-soft:rgba(16,32,48,.07);
-  --phosphor:#0E9C8F; --phosphor-deep:#0A7A70; --amber:#D9822B;
-  --text:#16202B; --text-dim:#3A4A5B; --muted:#5A6B7C; --faint:#8A99A8;
-  --ok:#1F9D6B; --danger:#C8453C;
-  --line:rgba(16,32,48,.14); --line-soft:rgba(16,32,48,.07);
-  --input-bg:rgba(16,32,48,.05); --pre-bg:rgba(16,32,48,.04);
-  --shadow:0 10px 30px rgba(16,32,48,.14); --shadow-deep:0 26px 60px rgba(16,32,48,.22);
-  --tint-text:22,32,43; --tint-phosphor:15,156,143; --tint-amber:217,130,43;
-  --on-accent:#FFFFFF; --vignette:rgba(60,80,100,.05); --grain:.02;
-  --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#F7FAFC;
+  --bg:#F7F5F1; --bg2:#EFEBE4;
+  --panel:rgba(255,255,255,.75); --panel-solid:#FFFFFF;
+  --glass-line:rgba(43,39,35,.12); --glass-line-soft:rgba(43,39,35,.07);
+  --phosphor:#5C554C; --phosphor-deep:#413B34; --amber:#B4762F;
+  --text:#2B2723; --text-dim:#4A443C; --muted:#6B645A; --faint:#9A9080;
+  --ok:#4A8C6B; --danger:#B4483F;
+  --line:rgba(43,39,35,.14); --line-soft:rgba(43,39,35,.07);
+  --input-bg:rgba(43,39,35,.06); --pre-bg:rgba(43,39,35,.04);
+  --shadow:0 10px 30px rgba(43,39,35,.14); --shadow-deep:0 26px 60px rgba(43,39,35,.22);
+  --tint-text:43,39,35; --tint-phosphor:92,85,76; --tint-amber:180,118,47;
+  --on-accent:#FFFFFF; --vignette:rgba(43,39,35,.05); --grain:.02;
+  --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#FFFFFF;
   --paper:var(--text); --paper-dim:var(--text-dim);
-  --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#0C8B80;
+  --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#4A443D;
   --gold:var(--amber); --surface:rgba(255,255,255,.75); --surface-2:rgba(255,255,255,.94);
-  --danger-rgb:200,69,58; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
-  --tint-gold:var(--tint-amber); --tint-muted:90,107,124;
-  --bg-layers:rgba(16,32,48,.05);
-  --btn-grad:linear-gradient(145deg,rgba(15,156,143,.14),rgba(15,156,143,.03));
+  --danger-rgb:180,72,63; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
+  --tint-gold:var(--tint-amber); --tint-muted:107,100,90;
+  --bg-layers:rgba(43,39,35,.06);
+  --btn-grad:linear-gradient(145deg,rgba(92,85,76,.14),rgba(92,85,76,.03));
   --fab-grad:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));
 }
 
@@ -64,50 +64,50 @@
 @media (prefers-color-scheme:light){
   [data-theme="system"]{
     color-scheme:light;
-    --bg:#F2F5F8; --bg2:#E9EEF3;
-    --panel:rgba(255,255,255,.72); --panel-solid:#FFFFFF;
-    --glass-line:rgba(16,32,48,.12); --glass-line-soft:rgba(16,32,48,.07);
-    --phosphor:#0E9C8F; --phosphor-deep:#0A7A70; --amber:#D9822B;
-    --text:#16202B; --text-dim:#3A4A5B; --muted:#5A6B7C; --faint:#8A99A8;
-    --ok:#1F9D6B; --danger:#C8453C;
-    --line:rgba(16,32,48,.14); --line-soft:rgba(16,32,48,.07);
-    --input-bg:rgba(16,32,48,.05); --pre-bg:rgba(16,32,48,.04);
-    --shadow:0 10px 30px rgba(16,32,48,.14); --shadow-deep:0 26px 60px rgba(16,32,48,.22);
-    --tint-text:22,32,43; --tint-phosphor:15,156,143; --tint-amber:217,130,43;
-    --on-accent:#FFFFFF; --vignette:rgba(60,80,100,.05); --grain:.02;
-    --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#F7FAFC;
+    --bg:#F7F5F1; --bg2:#EFEBE4;
+    --panel:rgba(255,255,255,.75); --panel-solid:#FFFFFF;
+    --glass-line:rgba(43,39,35,.12); --glass-line-soft:rgba(43,39,35,.07);
+    --phosphor:#5C554C; --phosphor-deep:#413B34; --amber:#B4762F;
+    --text:#2B2723; --text-dim:#4A443C; --muted:#6B645A; --faint:#9A9080;
+    --ok:#4A8C6B; --danger:#B4483F;
+    --line:rgba(43,39,35,.14); --line-soft:rgba(43,39,35,.07);
+    --input-bg:rgba(43,39,35,.06); --pre-bg:rgba(43,39,35,.04);
+    --shadow:0 10px 30px rgba(43,39,35,.14); --shadow-deep:0 26px 60px rgba(43,39,35,.22);
+    --tint-text:43,39,35; --tint-phosphor:92,85,76; --tint-amber:180,118,47;
+    --on-accent:#FFFFFF; --vignette:rgba(43,39,35,.05); --grain:.02;
+    --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#FFFFFF;
     --paper:var(--text); --paper-dim:var(--text-dim);
-    --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#0C8B80;
+    --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#4A443D;
     --gold:var(--amber); --surface:rgba(255,255,255,.75); --surface-2:rgba(255,255,255,.94);
-    --danger-rgb:200,69,58; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
-    --tint-gold:var(--tint-amber); --tint-muted:90,107,124;
-    --bg-layers:rgba(16,32,48,.05);
-    --btn-grad:linear-gradient(145deg,rgba(15,156,143,.14),rgba(15,156,143,.03));
+    --danger-rgb:180,72,63; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
+    --tint-gold:var(--tint-amber); --tint-muted:107,100,90;
+    --bg-layers:rgba(43,39,35,.06);
+    --btn-grad:linear-gradient(145deg,rgba(92,85,76,.14),rgba(92,85,76,.03));
     --fab-grad:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));
   }
 }
 @media (prefers-color-scheme:dark){
   [data-theme="system"]{
     color-scheme:dark;
-    --bg:#0A1016; --bg2:#0D151D;
-    --panel:rgba(22,34,45,.55); --panel-solid:#111A22;
+    --bg:#100E0B; --bg2:#191510;
+    --panel:rgba(30,26,21,.85); --panel-solid:#1C1813;
     --glass-line:rgba(255,255,255,.10); --glass-line-soft:rgba(255,255,255,.06);
-    --phosphor:#4FD1C5; --phosphor-deep:#2E9C93; --amber:#F6AD55;
-    --text:#E6EDF3; --text-dim:#C3D0DC; --muted:#7D8FA3; --faint:#4A5A6B;
-    --ok:#5FD09B; --danger:#E5655B;
+    --phosphor:#B9B0A3; --phosphor-deep:#8A8175; --amber:#E0A85C;
+    --text:#F0EBE3; --text-dim:#D0C8BC; --muted:#9A9083; --faint:#6B6459;
+    --ok:#6FB994; --danger:#D96056;
     --line:rgba(255,255,255,.12); --line-soft:rgba(255,255,255,.06);
     --input-bg:rgba(0,0,0,.26); --pre-bg:rgba(0,0,0,.3);
     --shadow:0 10px 30px rgba(0,0,0,.42); --shadow-deep:0 26px 60px rgba(0,0,0,.6);
-    --tint-text:230,237,243; --tint-phosphor:79,209,197; --tint-amber:246,173,85;
-    --on-accent:#08131A; --vignette:rgba(0,0,0,.4); --grain:.04;
-    --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#080D12;
+    --tint-text:240,235,227; --tint-phosphor:185,176,163; --tint-amber:224,168,92;
+    --on-accent:#16120E; --vignette:rgba(0,0,0,.4); --grain:.04;
+    --ink:var(--bg); --ink-2:var(--bg2); --ink-3:#0C0A08;
     --paper:var(--text); --paper-dim:var(--text-dim);
-    --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#6FE0D6;
+    --vermilion:var(--phosphor); --vermilion-deep:var(--phosphor-deep); --vermilion-hov:#D0C7B8;
     --gold:var(--amber); --surface:rgba(255,255,255,.05); --surface-2:rgba(255,255,255,.09);
-    --danger-rgb:229,101,91; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
-    --tint-gold:var(--tint-amber); --tint-muted:125,143,163;
+    --danger-rgb:217,96,86; --glow-rgb:var(--tint-phosphor); --tint-paper:var(--tint-text);
+    --tint-gold:var(--tint-amber); --tint-muted:154,144,131;
     --bg-layers:rgba(255,255,255,.06);
-    --btn-grad:linear-gradient(145deg,rgba(79,209,197,.18),rgba(79,209,197,.04));
+    --btn-grad:linear-gradient(145deg,rgba(185,176,163,.18),rgba(185,176,163,.04));
     --fab-grad:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));
   }
 }

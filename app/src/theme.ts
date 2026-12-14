@@ -31,23 +31,23 @@ export interface Theme {
 
 const night: Theme = {
   name: 'night', label: '深色', dark: true,
-  bg: '#060B11', bg2: '#0B141C', text: '#EAF4F6', textDim: '#C6D8DF', muted: '#7E97A6',
-  accent: '#4FD1C5', accentDeep: '#2E9C93', gold: '#F6AD55', panel: 'rgba(20,34,45,0.92)',
-  inputBg: 'rgba(0,0,0,0.26)', line: 'rgba(255,255,255,0.12)', danger: '#E5655B', onAccent: '#08131A',
-  glassBorder: 'rgba(120,230,215,0.26)', hi: 'rgba(255,255,255,0.16)',
-  glow: 'rgba(79,209,197,0.30)', overlay: 'rgba(79,209,197,0.10)',
-  ok: '#5FD09B', ghost: 'rgba(255,255,255,0.04)',
+  bg: '#100E0B', bg2: '#191510', text: '#F0EBE3', textDim: '#D0C8BC', muted: '#9A9083',
+  accent: '#B9B0A3', accentDeep: '#8A8175', gold: '#E0A85C', panel: 'rgba(30,26,21,0.85)',
+  inputBg: 'rgba(0,0,0,0.30)', line: 'rgba(255,255,255,0.10)', danger: '#D96056', onAccent: '#16120E',
+  glassBorder: 'rgba(185,176,163,0.24)', hi: 'rgba(255,255,255,0.12)',
+  glow: 'rgba(224,168,92,0.22)', overlay: 'rgba(224,168,92,0.08)',
+  ok: '#6FB994', ghost: 'rgba(255,255,255,0.04)',
 };
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
-  // 冷青灰底：按钮/标签透明后透出的是有色底，不再是"白条"。非纯白 #FFFFFF。
-  bg: '#DCE7EB', bg2: '#D2E0E5', text: '#16202B', textDim: '#3A4A5B', muted: '#556775',
-  accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#C9741F', panel: '#E9F2F4',
-  inputBg: 'rgba(16,48,60,0.07)', line: 'rgba(14,80,88,0.18)', danger: '#C8453C', onAccent: '#FFFFFF',
-  glassBorder: 'rgba(14,156,143,0.28)', hi: 'rgba(255,255,255,0.55)',
-  glow: 'rgba(14,156,143,0.32)', overlay: 'rgba(16,48,60,0.10)',
-  ok: '#1E9C6B', ghost: 'rgba(16,48,60,0.08)',
+  // 暖白毛玻璃底：半透明白 + 细亮边 + 柔和暖金发光，去青绿科技感。
+  bg: '#F7F5F1', bg2: '#EFEBE4', text: '#2B2723', textDim: '#4A443C', muted: '#6B645A',
+  accent: '#5C554C', accentDeep: '#413B34', gold: '#B4762F', panel: 'rgba(255,255,255,0.75)',
+  inputBg: 'rgba(43,39,35,0.06)', line: 'rgba(43,39,35,0.14)', danger: '#B4483F', onAccent: '#FFFFFF',
+  glassBorder: 'rgba(255,255,255,0.90)', hi: 'rgba(255,255,255,0.60)',
+  glow: 'rgba(180,118,47,0.18)', overlay: 'rgba(43,39,35,0.07)',
+  ok: '#4A8C6B', ghost: 'rgba(43,39,35,0.07)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

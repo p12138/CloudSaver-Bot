@@ -112,8 +112,8 @@ export function TabIcon({kind, color, size = 22}: {kind: 'netdisk' | 'setting' |
 }
 
 /** 页面容器：深海渐变底（两层模拟）+ 顶部环境光 */
-export function Screen({children, title, right, topInset = true, embedded = false}: {
-  children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean;
+export function Screen({children, title, right, topInset = true, embedded = false, scroll = true}: {
+  children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean; scroll?: boolean;
 }) {
   const {theme: t} = useTheme();
   return (
@@ -125,9 +125,13 @@ export function Screen({children, title, right, topInset = true, embedded = fals
           {right}
         </View>
       ) : null}
-      <ScrollView style={s.scroll} contentContainerStyle={[
-        s.scrollContent, !embedded && topInset ? {paddingTop: 72} : null,
-      ]}>{children}</ScrollView>
+      {scroll ? (
+        <ScrollView style={s.scroll} contentContainerStyle={[
+          s.scrollContent, !embedded && topInset ? {paddingTop: 72} : null,
+        ]}>{children}</ScrollView>
+      ) : (
+        <View style={s.scroll}>{children}</View>
+      )}
     </RexAtmosphere>
   );
 }

@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, StyleSheet, Alert} from 'react-native';
+import {View, Text, StyleSheet, Alert, TouchableOpacity} from 'react-native';
+import DraggableFlatList, {ScaleDecorator, RenderItemParams} from 'react-native-draggable-flatlist';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, Btn, Field, Row, PanelHead, Toggle, StatCard, SectionTitle, HeatGrid, CompactSheet, ToastBridge, EmptyState, Skeleton} from '../components';
@@ -66,43 +67,35 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
     } catch (e: any) { setMsg(e.message || String(e)); }
   };
 
-  return (
-    <Screen title="追更" embedded={embedded}>
-      <PanelHead eyebrow="Watchlist" title="追更"
-        desc="定时探测更新，自动把新集转存到云端。" />
-      <View style={s.statRow}>
-        <View style={s.statCell}><StatCard label="监控规则" sub="条在追踪" value={String(items.length)} tone="accent" /></View>
-        <View style={s.statCell}><StatCard label="启用中" sub="条运行中" value={String(items.filter(i => i.enabled).length)} tone="ok" /></View>
-      </View>
+  /** 拖拽结束：库已给出排好序的新数组，即时更新 + 持久化；失败回滚 */
+  const commitOrder = async (next: WatchItem[]) => {
+    const prev = items;
+    setItems(next);
+    try {
+      await api.post('/api/watch/reorder', {keywords: next.map((i: WatchItem) => i.keyword)});
+      setMsg('顺序已保存');
+    } catch (e: any) {
+      setItems(prev);
+      setMsg(e.message || '排序保存失败');
+    }
+  };
 
-      <View style={s.btnRow}>
-      <SectionTitle>追更分布 · 各规则累计集数</SectionTitle>
-      {items.length ? (
-        <HeatGrid
-          values={items.map(i => Number(stats[i.keyword]?.total || 0))}
-          labels={items.map(i => i.keyword.slice(0, 2))}
-        />
-      ) : (
-        <EmptyState icon="▤" title="暂无分布数据" desc="添加追更规则后，这里显示各规则的累计集数分布。" compact />
-      )}
-
-        <Btn title={adding ? '取消' : '＋ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
-      </View>
-
-      <CompactSheet visible={adding} title="新增追更规则" onClose={() => setAdding(false)}>
-        <Field label="关键词" value={kw} onChange={setKw} placeholder="要追的片名/关键词" />
-        <Field label="保存目录" value={path} onChange={setPath} placeholder="/来自：分享/影视" />
-        <Field label="每轮最多转存" value={maxN} onChange={setMaxN} placeholder="3" />
-        <Btn title="添加" kind="primary" onPress={add} loading={busy} />
-      </CompactSheet>
-
-      {loading ? <Skeleton rows={3} /> : null}
-      {!loading && items.length === 0 && !adding ? <EmptyState icon="▤" title="还没有追更项" desc="点「新增追更」开始监控片名更新。" compact /> : null}
-
-      {items.map(item => {
-        const st = stats[item.keyword];
-        return (
-          <Card key={item.keyword}>
+  /** 单条追更卡片：长按手柄触发 drag，ScaleDecorator 提供浮起/让位动画 */
+  const renderItem = ({item, drag, isActive}: RenderItemParams<WatchItem>) => {
+    const st = stats[item.keyword];
+    return (
+      <ScaleDecorator>
+        <View style={s.itemWrap}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onLongPress={drag}
+            disabled={isActive}
+            accessibilityRole="button"
+            accessibilityLabel="按住拖动排序"
+            style={s.dragHandle}>
+            <Text style={s.dragHandleText}>⠿ 按住拖动 · {item.keyword}</Text>
+          </TouchableOpacity>
+          <Card>
             <View style={s.cardHead}>
               <Text style={[s.kw, {color: t.text}]}>🔖 {item.keyword}</Text>
               <View style={[s.pill, {backgroundColor: item.enabled ? t.accent : t.ghost}]}>
@@ -122,8 +115,57 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
               <Btn title="删除" kind="danger" onPress={() => remove(item.keyword)} />
             </View>
           </Card>
-        );
-      })}
+        </View>
+      </ScaleDecorator>
+    );
+  };
+
+  /** 列表头部：统计 + 热力图 + 新增按钮（随列表一起滚动，无嵌套 ScrollView） */
+  const listHeader = (
+    <View>
+      <PanelHead eyebrow="Watchlist" title="追更"
+        desc="定时探测更新，自动把新集转存到云端。" />
+      <View style={s.statRow}>
+        <View style={s.statCell}><StatCard label="监控规则" sub="条在追踪" value={String(items.length)} tone="accent" /></View>
+        <View style={s.statCell}><StatCard label="启用中" sub="条运行中" value={String(items.filter(i => i.enabled).length)} tone="ok" /></View>
+      </View>
+      <SectionTitle>追更分布 · 各规则累计集数</SectionTitle>
+      {items.length ? (
+        <HeatGrid
+          values={items.map(i => Number(stats[i.keyword]?.total || 0))}
+          labels={items.map(i => i.keyword.slice(0, 2))}
+        />
+      ) : (
+        <EmptyState icon="▤" title="暂无分布数据" desc="添加追更规则后，这里显示各规则的累计集数分布。" compact />
+      )}
+      <Btn title={adding ? '取消' : '＋ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
+    </View>
+  );
+
+  return (
+    <Screen title="追更" embedded={embedded} scroll={false}>
+      <CompactSheet visible={adding} title="新增追更规则" onClose={() => setAdding(false)}>
+        <Field label="关键词" value={kw} onChange={setKw} placeholder="要追的片名/关键词" />
+        <Field label="保存目录" value={path} onChange={setPath} placeholder="/来自：分享/影视" />
+        <Field label="每轮最多转存" value={maxN} onChange={setMaxN} placeholder="3" />
+        <Btn title="添加" kind="primary" onPress={add} loading={busy} />
+      </CompactSheet>
+
+      {loading ? (
+        <View style={s.listPad}><Skeleton rows={3} /></View>
+      ) : items.length === 0 && !adding ? (
+        <View style={s.listPad}><EmptyState icon="▤" title="还没有追更项" desc="点「新增追更」开始监控片名更新。" compact /></View>
+      ) : (
+        <DraggableFlatList
+          data={items}
+          keyExtractor={(item: WatchItem) => item.keyword}
+          renderItem={renderItem}
+          onDragEnd={({data}: {data: WatchItem[]}) => commitOrder(data)}
+          ListHeaderComponent={listHeader}
+          contentContainerStyle={s.listPad}
+          activationDistance={12}
+        />
+      )}
 
       <ToastBridge text={msg} />
     </Screen>
@@ -131,6 +173,8 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
 }
 
 const s = StyleSheet.create({
+  listPad: {padding: 14, paddingBottom: 72},
+  itemWrap: {marginBottom: 12},
   statRow: {flexDirection: 'row'}, statCell: {flex: 1, marginRight: 8},
   cardHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6},
   kw: {fontSize: 16, fontWeight: '700', flex: 1},
@@ -138,4 +182,6 @@ const s = StyleSheet.create({
   pillText: {fontSize: 11, fontWeight: '700'},
   divider: {height: 1, backgroundColor: 'rgba(128,128,128,.15)', marginVertical: 8},
   btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12},
+  dragHandle: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, marginBottom: 6, borderRadius: 8, backgroundColor: 'rgba(128,128,128,.12)'},
+  dragHandleText: {fontSize: 12, fontWeight: '600', color: 'rgba(128,128,128,.9)'},
 });
