@@ -151,9 +151,9 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         {msg ? <Notice text={msg} tone={tone} /> : null}
       </Screen>
       <FabMenu actions={[
-        {label: '刷新目录', icon: '↻', onPress: () => list(path)},
-        {label: '返回根目录', icon: '⌂', onPress: () => list('')},
-        {label: '复制当前路径', icon: '⧉', onPress: () => { Clipboard.setString(path || '/'); setMsg('路径已复制'); }},
+        {label: '刷新', icon: '↻', onPress: () => list(path)},
+        {label: '根目录', icon: '⌂', onPress: () => list('')},
+        {label: '复制路径', icon: '⧉', onPress: () => { Clipboard.setString(path || '/'); setMsg('路径已复制'); }},
       ]} />
     </View>
   );

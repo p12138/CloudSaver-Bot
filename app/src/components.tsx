@@ -476,7 +476,7 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
                   shadowColor: t.accent, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8}]}>
                 <Text style={{fontSize: 18, color: t.accent}}>{a.icon}</Text>
               </TouchableOpacity>
-              <Text style={[s.fabLabel, {color: t.text, backgroundColor: t.panel, borderColor: t.glassBorder}]}>{a.label}</Text>
+              <Text numberOfLines={1} style={[s.fabLabel, {color: t.text, backgroundColor: 'transparent', borderWidth: 0}]}>{a.label}</Text>
             </Animated.View>
           );
         })}
@@ -611,9 +611,8 @@ const s = StyleSheet.create({
   searchIcon: {width: 44, alignItems: 'center', justifyContent: 'center'},
   searchInput: {flex: 1, fontSize: 14, paddingRight: 12},
   fabWrap: {position: 'absolute', right: 18, bottom: 20, alignItems: 'flex-end'},
-  fabItem: {position: 'absolute', right: 0, bottom: 0, width: 64, alignItems: 'center'},
-  fabLabel: {fontSize: 10, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4,
-    borderRadius: 8, borderWidth: 1, marginTop: 4, textAlign: 'center'},
+  fabItem: {position: 'absolute', right: 0, bottom: 4, width: 64, alignItems: 'center'},
+  fabLabel: {position: 'absolute', top: 50, left: 0, width: 64, fontSize: 11, fontWeight: '600', textAlign: 'center'},
   fabSub: {width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   fabMain: {width: 54, height: 54, borderRadius: 27, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   fabMainIcon: {fontSize: 28, fontWeight: '300', lineHeight: 30},
