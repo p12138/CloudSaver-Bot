@@ -120,7 +120,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         </Card>
 
         <SectionTitle>目录浏览</SectionTitle>
-        <Card>
+        <View style={s.pathWrap}>
           <View style={s.pathBar}>
             <Text style={[s.path, {color: t.text}]}>📂 {path || '/'}</Text>
             <Btn title="上一级" onPress={() => {
@@ -129,7 +129,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
             }} />
           </View>
           {roots.length ? <Text style={[s.roots, {color: t.muted}]}>白名单：{roots.join('、')}</Text> : null}
-        </Card>
+        </View>
 
         <SectionTitle>目录 · {items.length} 项</SectionTitle>
         {items.map((item, i) => (
@@ -178,6 +178,7 @@ function FileRow({item, onPress, t, fmtSize}: {
 
 const s = StyleSheet.create({
   root: {flex: 1},
+  pathWrap: {paddingVertical: 4},
   pathBar: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   path: {fontSize: 14, fontWeight: '600', flex: 1},
   roots: {fontSize: 11, marginTop: 8},

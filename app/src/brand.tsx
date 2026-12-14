@@ -5,6 +5,7 @@ import React, {createContext, useContext, useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useTheme} from './ThemeContext';
+import {IconSwitch} from './native/IconSwitch';
 
 export type BrandKey = 'nest' | 'bookmark' | 'cup' | 'reel';
 
@@ -42,6 +43,8 @@ export function BrandProvider({children}: {children: React.ReactNode}) {
   const setIcon = (k: BrandKey) => {
     setIconState(k);
     AsyncStorage.setItem(KEY, k).catch(() => {});
+    // 同步切换 Android 桌面图标（iOS 无此能力，封装内部安全返回）
+    IconSwitch.setIcon(k).catch(() => {});
   };
   return <Ctx.Provider value={{icon, setIcon}}>{children}</Ctx.Provider>;
 }

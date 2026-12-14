@@ -26,27 +26,37 @@ function BrandBar() {
   );
 }
 
-/** 网盘类：搜索转存 / 追更 / 网盘 */
+/** 网盘类：影视（搜索转存 + 追更合并入口）/ 网盘 */
 export function NetdiskGroup() {
   const {theme: t} = useTheme();
-  const [tab, setTab] = useState('search');
+  const [tab, setTab] = useState('media');
+  const [mediaTab, setMediaTab] = useState('search');
   return (
     <View style={{flex: 1, backgroundColor: t.bg}}>
       <View style={{height: 58}} />
       <BrandBar />
       <Segmented
         items={[
-          {key: 'search', label: '搜索转存'},
-          {key: 'watch', label: '追更'},
+          {key: 'media', label: '影视'},
           {key: 'drive', label: '网盘'},
         ]}
         value={tab}
         onChange={setTab}
       />
       <View style={{flex: 1}}>
-        {tab === 'search' ? <SearchScreen embedded /> :
-          tab === 'watch' ? <WatchScreen embedded /> :
-            <DriveScreen embedded />}
+        {tab === 'media' ? (
+          <View style={{flex: 1}}>
+            <Segmented
+              items={[
+                {key: 'search', label: '搜索转存'},
+                {key: 'watch', label: '追更'},
+              ]}
+              value={mediaTab}
+              onChange={setMediaTab}
+            />
+            {mediaTab === 'search' ? <SearchScreen embedded /> : <WatchScreen embedded />}
+          </View>
+        ) : <DriveScreen embedded />}
       </View>
     </View>
   );

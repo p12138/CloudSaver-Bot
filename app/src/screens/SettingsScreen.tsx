@@ -38,6 +38,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       <Card glow>
         <BrandSwitcher />
         <Text style={[s.hintCenter, {color: t.muted}]}>当前：{BRAND_ICONS[icon].name} · {BRAND_ICONS[icon].sub}</Text>
+        <Text style={[s.hintCenter, {color: t.muted}]}>{Platform.OS === 'android' ? '点按即切换手机桌面图标，部分桌面需稍等或重启桌面生效' : 'iOS 不支持更换桌面图标，此处仅切换应用内徽标'}</Text>
       </Card>
 
       <SectionTitle>主题 · 浅色 / 深色 / 跟随系统</SectionTitle>
@@ -96,7 +97,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       </Card>
 
       {msg ? <Notice text={msg} tone={tone} /> : null}
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.8 (iOS)' : 'CloudSaver 0.3.8 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.9 (iOS)' : 'CloudSaver 0.3.9 (原生 · 内置服务)'} />
     </Screen>
   );
 }

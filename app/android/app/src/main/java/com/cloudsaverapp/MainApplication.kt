@@ -19,6 +19,8 @@ class MainApplication : Application(), ReactApplication {
             PackageList(this).packages.apply {
               // CloudSaver backend service running inside the app process.
               add(PythonServicePackage())
+              // 桌面图标切换（activity-alias 启用/禁用）
+              add(IconSwitchPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"
