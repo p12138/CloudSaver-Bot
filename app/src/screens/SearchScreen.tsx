@@ -1,8 +1,8 @@
 import React, {useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Image} from 'react-native';
+import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, StatCard, SectionTitle, PanelHead, SearchExpand, LoadDone} from '../components';
+import {Screen, Card, Notice, StatCard, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton} from '../components';
 
 interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
 
@@ -13,10 +13,12 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
+  const [saved, setSaved] = useState<{[k: number]: boolean}>({});
+  const [saving, setSaving] = useState<number | null>(null);
 
   const doSearch = async (q?: string) => {
     const kw = (q !== undefined ? q : keyword).trim();
-    setMsg(''); setData(null);
+    setMsg(''); setData(null); setSaved({});
     if (!kw) { setMsg('先输入片名'); setTone('err'); return; }
     if (q !== undefined) setKeyword(q);
     setBusy(true);
@@ -29,11 +31,14 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   };
 
   const save = async (index: number) => {
-    setMsg('正在转存…'); setTone('info');
+    if (saving !== null) return;
+    setSaving(index); setMsg('正在转存…'); setTone('info');
     try {
       const d = await api.post('/api/save', {keyword: keyword.trim(), index});
+      setSaved(prev => ({...prev, [index]: true}));
       setMsg(d.message || '已保存'); setTone('ok');
     } catch (e: any) { setMsg(e.message || String(e)); setTone('err'); }
+    finally { setSaving(null); }
   };
 
   const poster = data?.poster_url ? api.mediaUrl(data.poster_url) : '';
@@ -50,14 +55,11 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
 
       <SectionTitle>搜索 · 图标平滑展开为输入框</SectionTitle>
       <View style={s.searchWrap}>
-        <SearchExpand placeholder="输入片名，回车搜索" onSubmit={doSearch} />
+        <SearchExpand placeholder="输入片名，回车或点图标搜索" onSubmit={doSearch} busy={busy} />
       </View>
-      <Card>
-        <Field label="片名" value={keyword} onChange={setKeyword} placeholder="想看什么？" />
-        <Btn title={busy ? '搜索中…' : '搜索'} kind="primary" onPress={() => doSearch()} loading={busy} />
-      </Card>
 
-      {busy ? <LoadDone duration={1200} doneText="检索完成" /> : null}
+      {/* 加载→完成过渡：常驻组件，靠 running 驱动，保证最小展示时长 */}
+      <LoadDone running={busy} duration={1200} minShow={900} doneHold={700} doneText="检索完成" />
 
       {data ? (
         <Card glow>
@@ -75,7 +77,7 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
 
       {data?.results?.length ? <SectionTitle>结果 · 点按转存</SectionTitle> : null}
       {data?.results?.map((r: Result) => (
-        <TouchableOpacity key={r.index} onPress={() => save(r.index)} style={[s.item, {borderColor: t.glassBorder, backgroundColor: t.panel}]}>
+        <View key={r.index} style={[s.item, {borderColor: t.glassBorder, backgroundColor: t.panel}]}>
           <View style={[s.badge, {backgroundColor: t.accent}]}>
             <Text style={[s.badgeText, {color: t.onAccent}]}>{r.index}</Text>
           </View>
@@ -83,8 +85,8 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
             <Text style={[s.itemTitle, {color: t.text}]} numberOfLines={2}>{r.title}</Text>
             <Text style={[s.itemMeta, {color: t.muted}]}>{[r.quality, r.size].filter(Boolean).join(' · ')}</Text>
           </View>
-          <Text style={[s.save, {color: t.gold}]}>转存 →</Text>
-        </TouchableOpacity>
+          <CartButton compact added={!!saved[r.index]} busy={saving === r.index} onAdd={() => save(r.index)} />
+        </View>
       ))}
 
       {msg ? <Notice text={msg} tone={tone} /> : null}
@@ -102,11 +104,10 @@ const s = StyleSheet.create({
   title: {fontSize: 17, fontWeight: '700', marginBottom: 6},
   sub: {fontSize: 13},
   item: {flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12,
-    padding: 12, marginBottom: 8},
+    padding: 10, marginBottom: 8},
   badge: {width: 28, height: 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center'},
   badgeText: {fontWeight: '800', fontSize: 14},
-  itemBody: {flex: 1, marginHorizontal: 12},
+  itemBody: {flex: 1, marginHorizontal: 10},
   itemTitle: {fontSize: 14},
   itemMeta: {fontSize: 12, marginTop: 3},
-  save: {fontSize: 13, fontWeight: '700'},
 });

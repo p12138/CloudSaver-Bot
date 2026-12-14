@@ -44,9 +44,9 @@ const day: Theme = {
   bg: '#F2F5F8', bg2: '#E9EEF3', text: '#16202B', textDim: '#3A4A5B', muted: '#5A6B7C',
   accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#D9822B', panel: '#FFFFFF',
   inputBg: 'rgba(16,32,48,0.05)', line: 'rgba(16,32,48,0.14)', danger: '#C8453C', onAccent: '#FFFFFF',
-  glassBorder: 'rgba(16,32,48,0.10)', hi: 'rgba(255,255,255,0.9)',
-  glow: 'rgba(14,156,143,0.18)', overlay: 'rgba(16,32,48,0.06)',
-  ok: '#1E9C6B', ghost: 'rgba(16,32,48,0.03)',
+  glassBorder: 'rgba(255,255,255,0.92)', hi: 'rgba(255,255,255,1)',
+  glow: 'rgba(14,156,143,0.28)', overlay: 'rgba(16,32,48,0.08)',
+  ok: '#1E9C6B', ghost: 'rgba(16,32,48,0.055)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import {useTheme} from './ThemeContext';
 
-/** 按压回弹 + 阴影同步收缩 + 按压光晕（交互 1/2/3）。
+/** 按压回弹 + 阴影同步收缩 + 触点光斑扩散（交互 1/2/3）。
  *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。 */
 export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
   children: React.ReactNode; onPress: () => void; disabled?: boolean;
@@ -12,13 +12,31 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
 }) {
   const {theme: t} = useTheme();
   const v = useRef(new Animated.Value(0)).current;
+  const hx = useRef(new Animated.Value(0)).current;   // 光斑圆心 X
+  const hy = useRef(new Animated.Value(0)).current;   // 触点 Y 定位光斑
+  const hs = useRef(new Animated.Value(0.2)).current; // 光斑扩散 scale（数值，非百分比）
+  const ho = useRef(new Animated.Value(0)).current;   // 光斑透明度
+  const R = 72; // 光斑直径 144
   const animate = (to: number) => Animated.spring(v, {
     toValue: to, useNativeDriver: false, speed: 28, bounciness: 7,
   }).start();
+  const onIn = (e: any) => {
+    const loc = e && e.nativeEvent;
+    hx.setValue((loc ? loc.locationX : 0) - R);
+    hy.setValue((loc ? loc.locationY : 0) - R);
+    hs.setValue(0.25);
+    ho.setValue(t.dark ? 0.30 : 0.22);
+    Animated.timing(hs, {toValue: 1.25, duration: 440, useNativeDriver: false}).start();
+    Animated.timing(ho, {toValue: t.dark ? 0.08 : 0.05, duration: 440, useNativeDriver: false}).start();
+    animate(1);
+  };
+  const onOut = () => {
+    Animated.timing(ho, {toValue: 0, duration: 180, useNativeDriver: false}).start();
+    animate(0);
+  };
   const scale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.955]});
   const shadowOpacity = v.interpolate({inputRange: [0, 1], outputRange: [t.dark ? 0.42 : 0.16, 0.08]});
   const elevation = v.interpolate({inputRange: [0, 1], outputRange: [8, 2]});
-  const halo = v.interpolate({inputRange: [0, 1], outputRange: [0, t.dark ? 0.18 : 0.1]});
   return (
     <Animated.View style={[
       {
@@ -33,10 +51,12 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
       <TouchableOpacity
         disabled={disabled} activeOpacity={activeOpacity}
         onPress={onPress}
-        onPressIn={() => animate(1)} onPressOut={() => animate(0)}>
-        <Animated.View style={[StyleSheet.absoluteFillObject, {
-          backgroundColor: t.accent, opacity: halo, pointerEvents: 'none',
-        }]} />
+        onPressIn={onIn} onPressOut={onOut}>
+        <Animated.View pointerEvents="none" style={{
+          position: 'absolute', left: 0, top: 0, width: R * 2, height: R * 2,
+          borderRadius: R, backgroundColor: t.accent, opacity: ho,
+          transform: [{translateX: hx}, {translateY: hy}, {scale: hs}],
+        }} />
         {children}
       </TouchableOpacity>
     </Animated.View>
@@ -282,56 +302,84 @@ export function Toggle({value, onChange, label}: {value: boolean; onChange: (v: 
   );
 }
 
-/** 购物车确认按钮：图标→对勾 + 角标弹跳 + 颜色跃迁（交互 6） */
-export function CartButton({onAdd, label = '加入转存车'}: {onAdd: () => void; label?: string}) {
+/** 购物车确认按钮：图标→对勾 + 角标弹跳 + 颜色跃迁（交互 6）。
+ *  双模式：传 added 则受控（用于结果行逐条转存），不传则内部自管理。 */
+export function CartButton({onAdd, label = '加入转存车', added: addedProp, busy, compact}: {
+  onAdd: () => void; label?: string;
+  added?: boolean; busy?: boolean; compact?: boolean;
+}) {
   const {theme: t} = useTheme();
-  const [added, setAdded] = useState(false);
+  const [selfAdded, setSelfAdded] = useState(false);
   const [count, setCount] = useState(0);
   const pop = useRef(new Animated.Value(1)).current;
+  const added = addedProp !== undefined ? addedProp : selfAdded;
   const bump = () => { pop.setValue(1.5); Animated.spring(pop, {toValue: 1, useNativeDriver: false, speed: 26, bounciness: 8}).start(); };
+  const tap = () => {
+    if (busy) return;
+    if (addedProp === undefined) {
+      const next = !selfAdded;
+      setSelfAdded(next);
+      setCount(c => Math.max(0, c + (next ? 1 : -1)));
+    }
+    bump();
+    onAdd();
+  };
+  const text = busy ? '转存中…' : (added ? (compact ? '已存' : '✓ 已加入转存车') : (compact ? '转存' : label));
   return (
-    <Press onPress={() => { const next = !added; setAdded(next); setCount(c => Math.max(0, c + (next ? 1 : -1))); bump(); onAdd(); }}
-      style={{borderRadius: 11, minWidth: 168}}>
+    <Press onPress={tap} style={{borderRadius: 11, minWidth: compact ? 62 : 168}}>
       <View style={[s.btn, {
         backgroundColor: added ? (t.dark ? 'rgba(95,208,155,.18)' : 'rgba(30,156,107,.12)') : t.ghost,
         borderColor: added ? t.ok : t.glassBorder,
+        paddingVertical: compact ? 7 : 11, paddingHorizontal: compact ? 10 : 16, minHeight: compact ? 34 : 44,
       }]}>
-        <Animated.View style={{transform: [{scale: pop}], position: 'absolute', right: 10, top: -8}}>
-          {count > 0 ? <View style={[s.cartCount, {backgroundColor: t.gold}]}>
-            <Text style={s.cartCountText}>{count}</Text>
-          </View> : null}
-        </Animated.View>
-        <Text style={[s.btnText, {color: added ? t.ok : t.gold}]}>
-          {added ? '✓ ' : '＋ '}{added ? '已加入转存车' : label}
+        {!compact ? (
+          <Animated.View style={{transform: [{scale: pop}], position: 'absolute', right: 10, top: -8}}>
+            {count > 0 ? <View style={[s.cartCount, {backgroundColor: t.gold}]}>
+              <Text style={s.cartCountText}>{count}</Text>
+            </View> : null}
+          </Animated.View>
+        ) : null}
+        <Text style={[s.btnText, {color: added ? t.ok : t.gold, fontSize: compact ? 12 : 14}]}>
+          {busy ? '' : (added ? '✓ ' : '＋ ')}{text}
         </Text>
       </View>
     </Press>
   );
 }
 
-/** 搜索图标平滑展开成输入框（交互 8），展开不丢浏览位置 */
-export function SearchExpand({placeholder = '搜索资源 / 关键词', onSubmit}: {
-  placeholder?: string; onSubmit?: (q: string) => void;
+/** 搜索图标平滑展开成输入框（交互 8），展开不丢浏览位置。
+ *  展开后图标兼作提交按钮，busy 时显示转圈。 */
+export function SearchExpand({placeholder = '搜索资源 / 关键词', onSubmit, busy}: {
+  placeholder?: string; onSubmit?: (q: string) => void; busy?: boolean;
 }) {
   const {theme: t} = useTheme();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const width = useRef(new Animated.Value(44)).current;
   const op = useRef(new Animated.Value(0)).current;
-  const toggle = () => {
-    const to = open ? 44 : 220;
-    Animated.spring(width, {toValue: to, useNativeDriver: false, speed: 20, bounciness: 3}).start();
-    Animated.timing(op, {toValue: open ? 0 : 1, duration: 240, useNativeDriver: false}).start();
-    setOpen(!open);
+  const submit = () => { if (q.trim() && onSubmit) onSubmit(q.trim()); };
+  const collapse = () => {
+    Animated.spring(width, {toValue: 44, useNativeDriver: false, speed: 20, bounciness: 3}).start();
+    Animated.timing(op, {toValue: 0, duration: 200, useNativeDriver: false}).start();
+    setOpen(false);
+  };
+  const onIcon = () => {
+    if (!open) {
+      Animated.spring(width, {toValue: 240, useNativeDriver: false, speed: 20, bounciness: 3}).start();
+      Animated.timing(op, {toValue: 1, duration: 240, useNativeDriver: false}).start();
+      setOpen(true);
+    } else submit();
   };
   return (
     <View style={[s.search, {borderColor: open ? t.accent : t.glassBorder, backgroundColor: t.panel}]}>
-      <TouchableOpacity onPress={toggle} style={s.searchIcon}><Text style={{fontSize: 18, color: t.accent}}>⌕</Text></TouchableOpacity>
+      <TouchableOpacity onPress={onIcon} style={s.searchIcon}>
+        <Text style={{fontSize: 18, color: t.accent}}>{busy ? '◌' : '⌕'}</Text>
+      </TouchableOpacity>
       <Animated.View style={{width, opacity: op}}>
         {open ? <TextInput autoFocus value={q} onChangeText={setQ} placeholder={placeholder}
           placeholderTextColor={t.muted} style={[s.searchInput, {color: t.text}]}
-          onSubmitEditing={() => onSubmit && onSubmit(q)}
-          onBlur={() => { if (!q) toggle(); }} /> : null}
+          onSubmitEditing={submit}
+          onBlur={() => { if (!q) collapse(); }} /> : null}
       </Animated.View>
     </View>
   );
@@ -373,20 +421,47 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
   );
 }
 
-/** 加载 → 完成自然过渡（交互 10） */
-export function LoadDone({duration = 1600, doneText = '扫描完成'}: {duration?: number; doneText?: string}) {
+/** 加载 → 完成自然过渡（交互 10）。
+ *  running=true 开始，转 false 后保证至少展示 minShow、完成态停留 doneHold 才隐藏，
+ *  避免搜索太快时一闪而过。 */
+export function LoadDone({duration = 1600, doneText = '扫描完成', running = true,
+  minShow = 900, doneHold = 700}: {
+  duration?: number; doneText?: string; running?: boolean; minShow?: number; doneHold?: number;
+}) {
   const {theme: t} = useTheme();
   const [pct, setPct] = useState(0);
   const [done, setDone] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const started = useRef(Date.now());
+  const prevRunning = useRef(running);
+  // running 上升沿：重置并开始一轮展示
   useEffect(() => {
-    const started = Date.now();
+    if (running && !prevRunning.current) {
+      started.current = Date.now();
+      setPct(0); setDone(false); setVisible(true);
+    }
+    prevRunning.current = running;
+  }, [running]);
+  // 进度推进（完成后停止定时器）
+  useEffect(() => {
+    if (done || !visible) return;
     const timer = setInterval(() => {
-      const p = Math.min(100, ((Date.now() - started) / duration) * 100);
-      setPct(p);
-      if (p >= 100) { clearInterval(timer); setTimeout(() => setDone(true), 200); }
+      setPct(Math.min(100, ((Date.now() - started.current) / duration) * 100));
     }, 60);
     return () => clearInterval(timer);
-  }, [duration]);
+  }, [duration, done, visible]);
+  // running 下降沿：补足最小展示时长 → 切完成态 → 停留后隐藏
+  useEffect(() => {
+    if (running || !visible) return;
+    const wait = Math.max(0, minShow - (Date.now() - started.current));
+    let t2: any;
+    const t1 = setTimeout(() => {
+      setPct(100); setDone(true);
+      t2 = setTimeout(() => setVisible(false), doneHold);
+    }, wait);
+    return () => { clearTimeout(t1); if (t2) clearTimeout(t2); };
+  }, [running, visible, minShow, doneHold]);
+  if (!visible) return null;
   return (
     <View style={[s.loader, {backgroundColor: t.ghost, borderColor: t.glassBorder}]}>
       {!done ? (
