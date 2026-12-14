@@ -14,9 +14,11 @@ function BrandBar() {
   const {theme: t} = useTheme();
   const {icon} = useBrand();
   return (
-    <View style={{flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16,
-      paddingTop: 10, paddingBottom: 8, backgroundColor: t.panel,
-      borderBottomWidth: 1, borderBottomColor: t.glassBorder}}>
+    <View style={{flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14,
+      paddingTop: 10, paddingBottom: 8, marginHorizontal: 10, marginTop: 6,
+      borderRadius: 12, borderWidth: 1, borderColor: t.glassBorder,
+      backgroundColor: t.panel, overflow: 'hidden'}}>
+      <View pointerEvents="none" style={{position: 'absolute', top: 0, left: 14, width: 34, height: 2, borderRadius: 1, backgroundColor: t.accent}} />
       <BrandGlyph size={34} />
       <View style={{marginLeft: 10}}>
         <Text style={{color: t.text, fontSize: 15, fontWeight: '800', letterSpacing: 1.5}}>CLOUDSAVER</Text>

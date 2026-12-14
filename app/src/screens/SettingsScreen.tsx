@@ -97,7 +97,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       </Card>
 
       {msg ? <Notice text={msg} tone={tone} /> : null}
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.14 (iOS)' : 'CloudSaver 0.3.14 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.15 (iOS)' : 'CloudSaver 0.3.15 (原生 · 内置服务)'} />
     </Screen>
   );
 }

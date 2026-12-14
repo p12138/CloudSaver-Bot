@@ -3,6 +3,8 @@ import {
   View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
+import {CloudLoader, RexAtmosphere} from './rexui';
+export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet} from './rexui';
 
 /** 按压回弹 + 阴影同步收缩 + 触点光斑扩散（交互 1/2/3）。
  *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。 */
@@ -114,7 +116,7 @@ export function Screen({children, title, right, topInset = true, embedded = fals
 }) {
   const {theme: t} = useTheme();
   return (
-    <View style={[s.screen, {backgroundColor: t.bg}]}>
+    <RexAtmosphere style={s.screen}>
       <View pointerEvents="none" style={[s.ambient, {backgroundColor: t.glow}]} />
       {title && !embedded ? (
         <View style={[s.header, {borderBottomColor: t.line, backgroundColor: t.bg2}]}>
@@ -125,7 +127,7 @@ export function Screen({children, title, right, topInset = true, embedded = fals
       <ScrollView style={s.scroll} contentContainerStyle={[
         s.scrollContent, !embedded && topInset ? {paddingTop: 72} : null,
       ]}>{children}</ScrollView>
-    </View>
+    </RexAtmosphere>
   );
 }
 
@@ -146,6 +148,7 @@ export function SectionTitle({children}: {children: React.ReactNode}) {
   const {theme: t} = useTheme();
   return (
     <View style={s.sectionTitle}>
+      <View style={{width: 3, height: 12, borderRadius: 2, backgroundColor: t.accent, marginRight: 8}} />
       <Text style={[s.sectionLabel, {color: t.muted}]}>{children}</Text>
       <View style={[s.sectionLine, {backgroundColor: t.line}]} />
     </View>
@@ -170,6 +173,7 @@ export function Card({children, onPress, glow}: {
       },
     ]}>
       <View pointerEvents="none" style={[s.cardHi, {backgroundColor: t.hi}]} />
+      <View pointerEvents="none" style={[s.cardRail, {backgroundColor: glow ? t.accent : t.glassBorder}]} />
       {children}
     </View>
   );
@@ -286,7 +290,7 @@ export function Segmented({items, value, onChange}: {
       style={[s.segment, {backgroundColor: 'transparent', borderColor: t.accent}]}>
       <Animated.View style={[s.segIndicator, {
         backgroundColor: t.accent, width: itemW,
-        shadowColor: t.accent, shadowOpacity: 0.4, shadowRadius: 10, elevation: 6,
+        shadowColor: t.accent, shadowOpacity: 0.32, shadowRadius: 12, elevation: 0,
         transform: [{translateX: indicatorX}],
       }]} />
       {items.map(it => {
@@ -535,6 +539,7 @@ export function LoadDone({duration = 1600, doneText = '扫描完成', running = 
     <View style={[s.loader, {backgroundColor: t.ghost, borderColor: t.glassBorder}]}>
       {!done ? (
         <>
+          <CloudLoader label="处理中" />
           {[0.72, 0.46, 0.88].map((w, i) => (
             <View key={i} style={[s.skLine, {width: `${Math.round(w * 100)}%`, backgroundColor: t.overlay}]} />
           ))}
@@ -577,6 +582,7 @@ const s = StyleSheet.create({
   sectionLine: {flex: 1, height: 1, opacity: 0.6},
   card: {borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12, overflow: 'hidden'},
   cardHi: {position: 'absolute', top: 0, left: 0, right: 0, height: 1},
+  cardRail: {position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: 2, opacity: 0.9},
   statLabel: {fontSize: 14, fontWeight: '700'},
   statSub: {fontSize: 11, marginTop: 2},
   statNum: {fontSize: 28, fontWeight: '800', marginTop: 10, letterSpacing: 0.5},

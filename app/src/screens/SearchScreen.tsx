@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Notice, StatCard, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton} from '../components';
+import {Screen, Card, Notice, StatCard, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton, SourceBadge} from '../components';
 
 interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
 
@@ -78,9 +78,7 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
       {data?.results?.length ? <SectionTitle>结果 · 点按转存</SectionTitle> : null}
       {data?.results?.map((r: Result) => (
         <View key={r.index} style={[s.item, {borderColor: t.glassBorder, backgroundColor: t.panel}]}>
-          <View style={[s.badge, {backgroundColor: t.accent}]}>
-            <Text style={[s.badgeText, {color: t.onAccent}]}>{r.index}</Text>
-          </View>
+          <SourceBadge text={String(r.index)} />
           <View style={s.itemBody}>
             <Text style={[s.itemTitle, {color: t.text}]} numberOfLines={2}>{r.title}</Text>
             <Text style={[s.itemMeta, {color: t.muted}]}>{[r.quality, r.size].filter(Boolean).join(' · ')}</Text>
