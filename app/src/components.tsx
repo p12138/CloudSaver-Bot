@@ -41,6 +41,9 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
     <Animated.View style={[
       {
         transform: [{scale}],
+        // 显式透明背景：阻止 Android 为带 elevation 的 View 合成白色 surface（"字下白卡片"根因），
+        // 同时保留 elevation 产生的投影立体感。
+        backgroundColor: 'transparent',
         shadowColor: t.dark ? '#000' : '#102030',
         shadowOffset: {width: 0, height: t.dark ? 6 : 4},
         shadowOpacity, shadowRadius: 12, elevation,
