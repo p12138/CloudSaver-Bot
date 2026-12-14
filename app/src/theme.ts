@@ -20,6 +20,13 @@ export interface Theme {
   line: string;
   danger: string;
   onAccent: string;
+  // 深海调度台视觉扩展（均有默认值，旧字段零破坏）
+  glassBorder: string;  // 玻璃卡片亮边框
+  hi: string;           // 内高光（inset highlight）
+  glow: string;         // 发光阴影色
+  overlay: string;      // 光斑/遮罩
+  ok: string;           // 成功绿
+  ghost: string;        // 次级按钮底
 }
 
 const night: Theme = {
@@ -27,6 +34,9 @@ const night: Theme = {
   bg: '#0A1016', bg2: '#0D151D', text: '#E6EDF3', textDim: '#C3D0DC', muted: '#7D8FA3',
   accent: '#4FD1C5', accentDeep: '#2E9C93', gold: '#F6AD55', panel: '#16222D',
   inputBg: 'rgba(0,0,0,0.26)', line: 'rgba(255,255,255,0.12)', danger: '#E5655B', onAccent: '#08131A',
+  glassBorder: 'rgba(255,255,255,0.14)', hi: 'rgba(255,255,255,0.13)',
+  glow: 'rgba(79,209,197,0.22)', overlay: 'rgba(255,255,255,0.08)',
+  ok: '#5FD09B', ghost: 'rgba(255,255,255,0.04)',
 };
 
 const day: Theme = {
@@ -34,6 +44,9 @@ const day: Theme = {
   bg: '#F2F5F8', bg2: '#E9EEF3', text: '#16202B', textDim: '#3A4A5B', muted: '#5A6B7C',
   accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#D9822B', panel: '#FFFFFF',
   inputBg: 'rgba(16,32,48,0.05)', line: 'rgba(16,32,48,0.14)', danger: '#C8453C', onAccent: '#FFFFFF',
+  glassBorder: 'rgba(16,32,48,0.10)', hi: 'rgba(255,255,255,0.9)',
+  glow: 'rgba(14,156,143,0.18)', overlay: 'rgba(16,32,48,0.06)',
+  ok: '#1E9C6B', ghost: 'rgba(16,32,48,0.03)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice} from '../components';
+import {Screen, Card, Btn, Field, Notice, StatCard, SectionTitle, PanelHead, SearchExpand, LoadDone} from '../components';
 
 interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
 
@@ -14,12 +14,14 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
 
-  const doSearch = async () => {
+  const doSearch = async (q?: string) => {
+    const kw = (q !== undefined ? q : keyword).trim();
     setMsg(''); setData(null);
-    if (!keyword.trim()) { setMsg('先输入片名'); setTone('err'); return; }
+    if (!kw) { setMsg('先输入片名'); setTone('err'); return; }
+    if (q !== undefined) setKeyword(q);
     setBusy(true);
     try {
-      const d = await api.post('/api/search', {keyword: keyword.trim()});
+      const d = await api.post('/api/search', {keyword: kw});
       setData(d);
       if (!d.results?.length) { setMsg('没搜到资源'); setTone('info'); }
     } catch (e: any) { setMsg(e.message || String(e)); setTone('err'); }
@@ -38,13 +40,27 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
 
   return (
     <Screen title="搜索转存" embedded={embedded}>
+      <PanelHead eyebrow="Search & Save" title="搜索转存"
+        desc="搜片、选源、一键转存到夸克网盘。所有操作真实生效。" />
+
+      <View style={s.statRow}>
+        <View style={s.statCell}><StatCard label="搜索" sub="多源聚合" value="⌕" tone="accent" /></View>
+        <View style={s.statCell}><StatCard label="转存" sub="云端沉淀" value="⇩" tone="gold" /></View>
+      </View>
+
+      <SectionTitle>搜索 · 图标平滑展开为输入框</SectionTitle>
+      <View style={s.searchWrap}>
+        <SearchExpand placeholder="输入片名，回车搜索" onSubmit={doSearch} />
+      </View>
       <Card>
         <Field label="片名" value={keyword} onChange={setKeyword} placeholder="想看什么？" />
-        <Btn title={busy ? '搜索中…' : '搜索'} kind="primary" onPress={doSearch} loading={busy} />
+        <Btn title={busy ? '搜索中…' : '搜索'} kind="primary" onPress={() => doSearch()} loading={busy} />
       </Card>
 
+      {busy ? <LoadDone duration={1200} doneText="检索完成" /> : null}
+
       {data ? (
-        <Card>
+        <Card glow>
           <View style={s.posterRow}>
             {poster ? <Image source={{uri: poster}} style={s.poster} /> : null}
             <View style={s.meta}>
@@ -57,8 +73,9 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
         </Card>
       ) : null}
 
+      {data?.results?.length ? <SectionTitle>结果 · 点按转存</SectionTitle> : null}
       {data?.results?.map((r: Result) => (
-        <TouchableOpacity key={r.index} onPress={() => save(r.index)} style={[s.item, {borderColor: t.line, backgroundColor: t.panel}]}>
+        <TouchableOpacity key={r.index} onPress={() => save(r.index)} style={[s.item, {borderColor: t.glassBorder, backgroundColor: t.panel}]}>
           <View style={[s.badge, {backgroundColor: t.accent}]}>
             <Text style={[s.badgeText, {color: t.onAccent}]}>{r.index}</Text>
           </View>
@@ -66,7 +83,7 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
             <Text style={[s.itemTitle, {color: t.text}]} numberOfLines={2}>{r.title}</Text>
             <Text style={[s.itemMeta, {color: t.muted}]}>{[r.quality, r.size].filter(Boolean).join(' · ')}</Text>
           </View>
-          <Text style={[s.save, {color: t.gold}]}>转存</Text>
+          <Text style={[s.save, {color: t.gold}]}>转存 →</Text>
         </TouchableOpacity>
       ))}
 
@@ -76,17 +93,20 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
 }
 
 const s = StyleSheet.create({
+  statRow: {flexDirection: 'row'},
+  statCell: {flex: 1, marginRight: 8},
+  searchWrap: {marginBottom: 8},
   posterRow: {flexDirection: 'row', alignItems: 'flex-start'},
-  poster: {width: 84, height: 116, borderRadius: 4, backgroundColor: '#222'},
+  poster: {width: 84, height: 116, borderRadius: 8, backgroundColor: '#222'},
   meta: {marginLeft: 12, flex: 1},
   title: {fontSize: 17, fontWeight: '700', marginBottom: 6},
   sub: {fontSize: 13},
-  item: {flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 6,
+  item: {flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12,
     padding: 12, marginBottom: 8},
-  badge: {width: 28, height: 28, borderRadius: 4, alignItems: 'center', justifyContent: 'center'},
+  badge: {width: 28, height: 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center'},
   badgeText: {fontWeight: '800', fontSize: 14},
   itemBody: {flex: 1, marginHorizontal: 12},
   itemTitle: {fontSize: 14},
   itemMeta: {fontSize: 12, marginTop: 3},
-  save: {fontSize: 13, fontWeight: '600'},
+  save: {fontSize: 13, fontWeight: '700'},
 });

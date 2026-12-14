@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, ScrollView, StyleSheet} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice} from '../components';
+import {Screen, Card, Btn, Field, Notice, PanelHead, Toggle} from '../components';
 
 export default function ModelScreen() {
   const {theme: t} = useTheme();
@@ -48,20 +48,17 @@ export default function ModelScreen() {
 
   return (
     <Screen title="模型配置" topInset={false}>
-      <Card>
-        <TouchableOpacity style={s.toggleRow} onPress={() => setEnabled(v => !v)}>
-          <Text style={[s.toggleLabel, {color: t.text}]}>启用 AI 对话</Text>
-          <View style={[s.switch, {backgroundColor: enabled ? t.accent : t.line}]}>
-            <View style={[s.knob, {transform: [{translateX: enabled ? 20 : 0}]}]} />
-          </View>
-        </TouchableOpacity>
+      <PanelHead eyebrow="AI Engine" title="模型配置"
+        desc="接入大模型，让 CloudSaver 理解自然语言指令。" />
+      <Card glow>
+        <Toggle label="启用 AI 对话" value={enabled} onChange={setEnabled} />
 
         {presets.length ? <ScrollView horizontal style={s.presets}>
           {presets.map((p: any, i: number) => {
             const name = typeof p === 'string' ? p : (p.name || p.label || '');
             const url = typeof p === 'string' ? '' : (p.base_url || '');
             return <TouchableOpacity key={i} onPress={() => url && setBaseUrl(url)}
-              style={[s.preset, {borderColor: t.line}]}>
+              style={[s.preset, {borderColor: t.glassBorder, backgroundColor: t.ghost}]}>
               <Text style={{color: t.textDim, fontSize: 12}}>{name}</Text>
             </TouchableOpacity>;
           })}
@@ -73,13 +70,13 @@ export default function ModelScreen() {
         <Field label="最大工具轮数" value={rounds} onChange={setRounds} placeholder="4" />
 
         {models.length ? <ScrollView horizontal style={s.presets}>
-          {models.map(m => <TouchableOpacity key={m} onPress={() => setModel(m)} style={[s.preset, {borderColor: t.line}]}>
+          {models.map(m => <TouchableOpacity key={m} onPress={() => setModel(m)} style={[s.preset, {borderColor: t.glassBorder, backgroundColor: t.ghost}]}>
             <Text style={{color: t.textDim, fontSize: 12}}>{m}</Text>
           </TouchableOpacity>)}
         </ScrollView> : null}
 
         <View style={s.btnRow}>
-          <Btn title="拉取模型" onPress={fetchModels} />
+          <Btn title="拉取模型" kind="glass" onPress={fetchModels} />
           <Btn title="保存" kind="primary" onPress={save} />
           <Btn title="测试" onPress={test} />
         </View>
@@ -90,11 +87,7 @@ export default function ModelScreen() {
 }
 
 const s = StyleSheet.create({
-  toggleRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14},
-  toggleLabel: {fontSize: 15, fontWeight: '600'},
-  switch: {width: 44, height: 26, borderRadius: 13, padding: 3, justifyContent: 'center'},
-  knob: {width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff'},
   presets: {marginBottom: 12},
-  preset: {borderWidth: 1, borderRadius: 5, paddingHorizontal: 10, paddingVertical: 6, marginRight: 6},
+  preset: {borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, marginRight: 6},
   btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
 });

@@ -1,8 +1,8 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
+import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Notice} from '../components';
+import {Screen, Card, Btn, Notice, PanelHead, SectionTitle, FabMenu} from '../components';
 
 interface DriveItem { name: string; path: string; fid: string; is_dir: boolean; size?: number; }
 
@@ -56,44 +56,87 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
     } catch (e: any) { setMsg(e.message || String(e)); }
   };
 
-  return (
-    <Screen title="网盘管理" embedded={embedded}>
-      <View style={s.pathBar}>
-        <Text style={[s.path, {color: t.textDim}]}>当前：{path || '/'}</Text>
-        <Btn title="上一级" onPress={() => {
-          const parent = path.replace(/\/?[^/]+$/, '') || '/';
-          list(parent || '/');
-        }} />
-      </View>
-      {roots.length ? <Text style={[s.roots, {color: t.muted}]}>白名单：{roots.join('、')}</Text> : null}
+  const fmtSize = (n?: number) => {
+    if (!n) return '';
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+    return `${(n / 1073741824).toFixed(2)} GB`;
+  };
 
-      {items.map((item, i) => (
-        <Card key={item.fid || i}>
-          <Text style={[s.name, {color: t.text}]} numberOfLines={1}>{item.is_dir ? '📁 ' : '📄 '}{item.name}</Text>
-          <View style={s.btnRow}>
-            <Btn title="分享" onPress={() => share(item)} />
-            <Btn title="重命名" onPress={() => { setRenameFor(item); setNewName(item.name); }} />
-            <Btn title="删除" kind="danger" onPress={() => del(item)} />
+  return (
+    <View style={s.root}>
+      <Screen title="网盘管理" embedded={embedded}>
+        <PanelHead eyebrow="Quark Drive" title="网盘管理"
+          desc="浏览夸克网盘目录、分享、重命名与删除。" />
+
+        <Card>
+          <View style={s.pathBar}>
+            <Text style={[s.path, {color: t.text}]}>📂 {path || '/'}</Text>
+            <Btn title="上一级" onPress={() => {
+              const parent = path.replace(/\/?[^/]+$/, '') || '/';
+              list(parent || '/');
+            }} />
           </View>
-          {renameFor?.fid === item.fid ? <View style={s.rename}>
-            <TextInput style={[s.input, {backgroundColor: t.inputBg, color: t.text, borderColor: t.line}]}
-              value={newName} onChangeText={setNewName} />
-            <Btn title="确定" kind="primary" onPress={doRename} />
-          </View> : null}
+          {roots.length ? <Text style={[s.roots, {color: t.muted}]}>白名单：{roots.join('、')}</Text> : null}
         </Card>
-      ))}
-      {items.length === 0 ? <Notice text="这个目录是空的或无法访问" /> : null}
-      {msg ? <Notice text={msg} /> : null}
-    </Screen>
+
+        <SectionTitle>目录 · {items.length} 项</SectionTitle>
+        {items.map((item, i) => (
+          <Card key={item.fid || i}>
+            <FileRow item={item} onPress={() => item.is_dir && list(item.path)} t={t} fmtSize={fmtSize} />
+            <View style={s.btnRow}>
+              <Btn title="分享" kind="glass" onPress={() => share(item)} />
+              <Btn title="重命名" onPress={() => { setRenameFor(item); setNewName(item.name); }} />
+              <Btn title="删除" kind="danger" onPress={() => del(item)} />
+            </View>
+            {renameFor?.fid === item.fid ? <View style={s.rename}>
+              <TextInput style={[s.input, {backgroundColor: t.inputBg, color: t.text, borderColor: t.line}]}
+                value={newName} onChangeText={setNewName} />
+              <Btn title="确定" kind="primary" onPress={doRename} />
+            </View> : null}
+          </Card>
+        ))}
+        {items.length === 0 ? <Notice text="这个目录是空的或无法访问" /> : null}
+        {msg ? <Notice text={msg} /> : null}
+      </Screen>
+      <FabMenu actions={[
+        {label: '刷新目录', icon: '↻', onPress: () => list(path)},
+        {label: '返回根目录', icon: '⌂', onPress: () => list('')},
+        {label: '复制当前路径', icon: '⧉', onPress: () => { Clipboard.setString(path || '/'); setMsg('路径已复制'); }},
+      ]} />
+    </View>
+  );
+}
+
+/** 文件/目录行：图标徽标 + 名称 + 大小（目录可点进入） */
+function FileRow({item, onPress, t, fmtSize}: {
+  item: DriveItem; onPress: () => void; t: any; fmtSize: (n?: number) => string;
+}) {
+  return (
+    <TouchableOpacity onPress={onPress} disabled={!item.is_dir} activeOpacity={0.75} style={s.rowHead}>
+      <View style={[s.fileIcon, {backgroundColor: t.dark ? 'rgba(79,209,197,.12)' : 'rgba(14,156,143,.10)'}]}>
+        <Text style={{fontSize: 20}}>{item.is_dir ? '📁' : '🎞'}</Text>
+      </View>
+      <View style={s.rowMeta}>
+        <Text style={[s.name, {color: t.text}]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[s.size, {color: t.muted}]}>{item.is_dir ? '文件夹' : fmtSize(item.size)}</Text>
+      </View>
+    </TouchableOpacity>
   );
 }
 
 const s = StyleSheet.create({
-  pathBar: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6},
-  path: {fontSize: 13, flex: 1},
-  roots: {fontSize: 11, marginBottom: 12},
-  name: {fontSize: 15, fontWeight: '600', marginBottom: 10},
-  btnRow: {flexDirection: 'row'},
-  rename: {flexDirection: 'row', marginTop: 10},
-  input: {flex: 1, borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, marginRight: 8},
+  root: {flex: 1},
+  pathBar: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  path: {fontSize: 14, fontWeight: '600', flex: 1},
+  roots: {fontSize: 11, marginTop: 8},
+  rowHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 10},
+  fileIcon: {width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 10},
+  rowMeta: {flex: 1},
+  name: {fontSize: 15, fontWeight: '700'},
+  size: {fontSize: 12, marginTop: 3},
+  btnRow: {flexDirection: 'row', flexWrap: 'wrap'},
+  rename: {flexDirection: 'row', marginTop: 10, alignItems: 'center'},
+  input: {flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginRight: 8},
 });

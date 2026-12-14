@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform} from 'react-native';
 import {api, ApiError} from '../api';
 import {useTheme} from '../ThemeContext';
+import {BrandGlyph} from '../brand';
 import {Card, Btn, Field, Notice} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
 
@@ -77,6 +78,7 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
   return (
     <View style={[s.wrap, {backgroundColor: t.bg}]}>
       <View style={s.inner}>
+        <BrandGlyph size={56} />
         <Text style={[s.brand, {color: t.accent}]}>CLOUDSAVER</Text>
         <Text style={[s.sub, {color: t.muted}]}>{title}</Text>
 

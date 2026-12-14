@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
-import {View} from 'react-native';
+import {View, Text} from 'react-native';
 import {Segmented} from '../components';
+import {BrandGlyph, BRAND_ICONS, useBrand} from '../brand';
 import {useTheme} from '../ThemeContext';
 import SearchScreen from './SearchScreen';
 import WatchScreen from './WatchScreen';
@@ -8,12 +9,31 @@ import DriveScreen from './DriveScreen';
 import WechatScreen from './WechatScreen';
 import SettingsScreen from './SettingsScreen';
 
+/** 顶栏：品牌徽标 + CLOUDSAVER + 当前图标副标题（对应原型 header） */
+function BrandBar() {
+  const {theme: t} = useTheme();
+  const {icon} = useBrand();
+  return (
+    <View style={{flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16,
+      paddingTop: 10, paddingBottom: 8, backgroundColor: t.panel,
+      borderBottomWidth: 1, borderBottomColor: t.glassBorder}}>
+      <BrandGlyph size={34} />
+      <View style={{marginLeft: 10}}>
+        <Text style={{color: t.text, fontSize: 15, fontWeight: '800', letterSpacing: 1.5}}>CLOUDSAVER</Text>
+        <Text style={{color: t.muted, fontSize: 9, letterSpacing: 1.6}}>{BRAND_ICONS[icon].sub}</Text>
+      </View>
+    </View>
+  );
+}
+
 /** 网盘类：搜索转存 / 追更 / 网盘 */
 export function NetdiskGroup() {
   const {theme: t} = useTheme();
   const [tab, setTab] = useState('search');
   return (
-    <View style={{flex: 1, backgroundColor: t.bg, paddingTop: 58}}>
+    <View style={{flex: 1, backgroundColor: t.bg}}>
+      <View style={{height: 58}} />
+      <BrandBar />
       <Segmented
         items={[
           {key: 'search', label: '搜索转存'},
@@ -37,7 +57,9 @@ export function SettingsGroup() {
   const {theme: t} = useTheme();
   const [tab, setTab] = useState('settings');
   return (
-    <View style={{flex: 1, backgroundColor: t.bg, paddingTop: 58}}>
+    <View style={{flex: 1, backgroundColor: t.bg}}>
+      <View style={{height: 58}} />
+      <BrandBar />
       <Segmented
         items={[
           {key: 'settings', label: '设置'},

@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, StyleSheet, Alert} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row} from '../components';
+import {Screen, Card, Btn, Field, Notice, Row, PanelHead, Toggle, StatCard} from '../components';
 
 interface WatchItem {
   keyword: string; save_path: string; source: string; max_new_per_run: number;
@@ -55,31 +55,56 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
     ]);
   };
 
+  const toggleItem = async (item: WatchItem) => {
+    try {
+      await api.post('/api/watch', {
+        keyword: item.keyword, save_path: item.save_path, source: item.source || 'auto',
+        max_new_per_run: item.max_new_per_run, enabled: !item.enabled, mode: item.mode,
+      });
+      setMsg(item.enabled ? '已停用' : '已启用'); load();
+    } catch (e: any) { setMsg(e.message || String(e)); }
+  };
+
   return (
     <Screen title="追更" embedded={embedded}>
-      <View style={s.btnRow}>
-        <Btn title={adding ? '取消' : '+ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
+      <PanelHead eyebrow="Watchlist" title="追更"
+        desc="定时探测更新，自动把新集转存到云端。" />
+      <View style={s.statRow}>
+        <View style={s.statCell}><StatCard label="监控规则" sub="条在追踪" value={String(items.length)} tone="accent" /></View>
+        <View style={s.statCell}><StatCard label="启用中" sub="条运行中" value={String(items.filter(i => i.enabled).length)} tone="ok" /></View>
       </View>
 
-      {adding ? <Card>
+      <View style={s.btnRow}>
+        <Btn title={adding ? '取消' : '＋ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
+      </View>
+
+      {adding ? <Card glow>
         <Field label="关键词" value={kw} onChange={setKw} placeholder="要追的片名/关键词" />
         <Field label="保存目录" value={path} onChange={setPath} placeholder="/来自：分享/影视" />
         <Field label="每轮最多转存" value={maxN} onChange={setMaxN} placeholder="3" />
         <Btn title="添加" kind="primary" onPress={add} loading={busy} />
       </Card> : null}
 
-      {items.length === 0 && !adding ? <Notice text="还没有追更项，点右上角新增" /> : null}
+      {items.length === 0 && !adding ? <Notice text="还没有追更项，点「新增追更」开始" /> : null}
 
       {items.map(item => {
         const st = stats[item.keyword];
         return (
           <Card key={item.keyword}>
-            <Text style={[s.kw, {color: t.text}]}>{item.keyword}</Text>
+            <View style={s.cardHead}>
+              <Text style={[s.kw, {color: t.text}]}>🔖 {item.keyword}</Text>
+              <View style={[s.pill, {backgroundColor: item.enabled ? t.accent : t.ghost}]}>
+                <Text style={[s.pillText, {color: item.enabled ? t.onAccent : t.muted}]}>
+                  {item.enabled ? '监控中' : '已停用'}
+                </Text>
+              </View>
+            </View>
             <Row label="模式" value={item.mode === 'share' ? '分享链接' : '关键词'} />
             <Row label="保存目录" value={item.save_path || '/'} />
             <Row label="每轮上限" value={String(item.max_new_per_run)} />
-            <Row label="状态" value={item.enabled ? '启用' : '停用'} />
             {st ? <Row label="快照" value={`新增 ${st.new ?? 0} / 共 ${st.total ?? 0}`} /> : null}
+            <View style={s.divider} />
+            <Toggle label="启用规则" value={item.enabled} onChange={() => toggleItem(item)} />
             <View style={s.btnRow}>
               <Btn title="立即追更" kind="primary" onPress={() => run(item.keyword)} />
               <Btn title="删除" kind="danger" onPress={() => remove(item.keyword)} />
@@ -93,4 +118,12 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
   );
 }
 
-const s = StyleSheet.create({ kw: {fontSize: 16, fontWeight: '700', marginBottom: 8}, btnRow: {flexDirection: 'row', marginBottom: 12} });
+const s = StyleSheet.create({
+  statRow: {flexDirection: 'row'}, statCell: {flex: 1, marginRight: 8},
+  cardHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6},
+  kw: {fontSize: 16, fontWeight: '700', flex: 1},
+  pill: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12},
+  pillText: {fontSize: 11, fontWeight: '700'},
+  divider: {height: 1, backgroundColor: 'rgba(128,128,128,.15)', marginVertical: 8},
+  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12},
+});

@@ -1,14 +1,16 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Platform} from 'react-native';
+import {View, Text, StyleSheet, Platform} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
-import {THEME_ORDER, THEMES, THEME_LABELS, Theme, ThemeName, ThemeChoice} from '../theme';
-import {Screen, Card, Btn, Field, Notice, Row} from '../components';
+import {BrandSwitcher, BRAND_ICONS, useBrand} from '../brand';
+import {THEME_ORDER, THEME_LABELS, ThemeChoice} from '../theme';
+import {Screen, Card, Btn, Field, Notice, Row, PanelHead, SectionTitle, OptionCard} from '../components';
 
 export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t, name: themeName, setTheme} = useTheme();
+  const {icon} = useBrand();
   const navigation = useNavigation();
   const {signOut} = useAuth();
   const [base, setBase] = useState(api.base);
@@ -26,7 +28,6 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
     api.get('/api/settings/search').then((d: any) => {
       setPansou(d.pansou?.base_url || d.pansou_base_url || '');
       setTimeout_(String(d.pansou?.timeout ?? d.pansou_timeout ?? 20));
-      // 后端 quark.cookie 为脱敏展示值；quark.length 为真实长度，仅用于提示是否已配置
       setQuarkMasked(d.quark?.cookie || '未设置');
       setQuarkLen(Number(d.quark?.length || 0));
     }).catch(() => {});
@@ -36,25 +37,32 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
 
   return (
     <Screen title="设置" embedded={embedded}>
-      <Text style={[s.h, {color: t.textDim}]}>主题</Text>
-      <Card>
-        <View style={s.themes}>
-          {THEME_ORDER.map(n => {
-            const active = n === themeName;
-            // 跟随系统没有固定色板，沿用当前生效主题的颜色示意
-            const swatch: Theme = n === 'system' ? t : THEMES[n as ThemeName];
-            return <TouchableOpacity key={n} onPress={() => { setTheme(n as ThemeChoice); flash(`已切换到「${THEME_LABELS[n]}」`); }}
-              style={[s.themeChip, {borderColor: active ? t.accent : t.line, backgroundColor: active ? t.panel : 'transparent'}]}>
-              <View style={[s.swatch, {backgroundColor: swatch.bg, borderColor: swatch.line}]}>
-                <View style={[s.swatchAccent, {backgroundColor: swatch.accent}]} />
-              </View>
-              <Text style={[s.themeLabel, {color: active ? t.accent : t.textDim}]}>{THEME_LABELS[n]}</Text>
-            </TouchableOpacity>;
-          })}
-        </View>
+      <PanelHead eyebrow="Settings" title="设置"
+        desc="品牌图标、主题、连接与网盘凭证，都在这里。" />
+
+      <SectionTitle>应用图标 · 内置 4 套可切换</SectionTitle>
+      <Card glow>
+        <BrandSwitcher />
+        <Text style={[s.hintCenter, {color: t.muted}]}>当前：{BRAND_ICONS[icon].name} · {BRAND_ICONS[icon].sub}</Text>
       </Card>
 
-      <Text style={[s.h, {color: t.textDim}]}>连接</Text>
+      <SectionTitle>主题 · 浅色 / 深色 / 跟随系统</SectionTitle>
+      <View style={s.themeRow}>
+        {THEME_ORDER.map(n => {
+          const active = n === themeName;
+          return (
+            <OptionCard key={n}
+              title={THEME_LABELS[n]}
+              icon={n === 'day' ? '☀' : n === 'night' ? '☾' : '◐'}
+              badge={active ? '使用中' : '选择'}
+              selected={active}
+              onPress={() => { setTheme(n as ThemeChoice); flash(`已切换到「${THEME_LABELS[n]}」`); }}
+            />
+          );
+        })}
+      </View>
+
+      <SectionTitle>连接</SectionTitle>
       <Card>
         <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
         <Field label="访问令牌（可选，脚本直连用）" value={token} onChange={setToken} placeholder="留空则用账号登录" secure />
@@ -69,8 +77,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-
-      <Text style={[s.h, {color: t.textDim}]}>搜索源</Text>
+      <SectionTitle>搜索源</SectionTitle>
       <Card>
         <Field label="PanSou 地址" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
         <Field label="超时（秒）" value={timeout} onChange={setTimeout_} placeholder="20" />
@@ -86,13 +93,18 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-      <Text style={[s.h, {color: t.textDim}]}>夸克网盘 Cookie</Text>
-      <Card>
+      <SectionTitle>夸克网盘 Cookie</SectionTitle>
+      <Card glow>
+        <View style={s.cookieHead}>
+          <Text style={[s.cookieDot, {backgroundColor: quarkLen > 0 ? t.ok : t.gold}]} />
+          <Text style={[s.cookieStatus, {color: t.textDim}]}>
+            {quarkLen > 0 ? `已配置（长度 ${quarkLen}，${quarkMasked}）` : '未配置 Cookie'}
+          </Text>
+        </View>
         <Text style={[s.hint, {color: t.muted}]}>
-          当前状态：{quarkLen > 0 ? `已配置（长度 ${quarkLen}，${quarkMasked}）` : '未配置'}。
-          留空保存表示不修改；也可在「网盘管理」页扫码登录。
+          从浏览器 pan.quark.cn 复制整段 Cookie 粘贴到下方；留空保存表示不修改。
         </Text>
-        <Field label="Cookie（从浏览器 pan.quark.cn 复制，整段粘贴）"
+        <Field label="Cookie（整段粘贴）"
           value={quarkCookie} onChange={setQuarkCookie}
           placeholder={quarkMasked} multiline />
         <View style={s.btnRow}>
@@ -107,7 +119,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
             } catch (e: any) { flash(e.message || String(e), 'err'); }
             finally { setQuarkBusy(false); }
           }} />
-          <Btn title="测试连接" onPress={async () => {
+          <Btn title="测试连接" kind="glass" onPress={async () => {
             try {
               const d: any = await api.post('/api/settings/quark/test');
               flash(d?.message || d?.status || '测试完成', d?.ok === false ? 'err' : 'ok');
@@ -116,28 +128,26 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-      <Text style={[s.h, {color: t.textDim}]}>管理</Text>
+      <SectionTitle>管理</SectionTitle>
       <Card>
         <View style={s.btnRow}>
-          <Btn title="模型配置" onPress={() => (navigation as any).navigate('Model')} />
+          <Btn title="模型配置" kind="glass" onPress={() => (navigation as any).navigate('Model')} />
           <Btn title="退出登录" kind="danger" onPress={() => signOut()} />
         </View>
       </Card>
 
       {msg ? <Notice text={msg} tone={tone} /> : null}
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver App 1.0 (iOS · 客户端)' : 'CloudSaver App 2.0 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.6 (iOS)' : 'CloudSaver 0.3.6 (原生 · 内置服务)'} />
     </Screen>
   );
 }
 
 const s = StyleSheet.create({
-  h: {fontSize: 13, fontWeight: '700', marginVertical: 10, letterSpacing: 1},
-  themes: {flexDirection: 'row', flexWrap: 'wrap'},
-  themeChip: {width: '30%', margin: '1.5%', borderWidth: 1, borderRadius: 6, padding: 8, alignItems: 'center'},
-  swatch: {width: 30, height: 22, borderRadius: 3, borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginBottom: 6},
-  swatchAccent: {width: 14, height: 4, borderRadius: 2},
-  themeLabel: {fontSize: 12},
-  btnRow: {flexDirection: 'row', marginTop: 6},
+  themeRow: {flexDirection: 'row'},
+  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
   hint: {fontSize: 12, lineHeight: 18, marginBottom: 8},
-  state: {fontSize: 12, marginVertical: 8},
+  hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
+  cookieHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 6},
+  cookieDot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
+  cookieStatus: {fontSize: 13, fontWeight: '600'},
 });

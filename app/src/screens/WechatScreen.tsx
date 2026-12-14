@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row} from '../components';
+import {Screen, Card, Btn, Field, Notice, Row, PanelHead, SectionTitle} from '../components';
 
 interface Account { bot_id: string; note?: string; }
 
@@ -56,13 +56,16 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
 
   return (
     <Screen title="微信绑定" embedded={embedded}>
+      <PanelHead eyebrow="WeChat Bridge" title="微信绑定"
+        desc="绑定微信机器人，把分享链接和指令接进 CloudSaver。" />
+
+      <SectionTitle>已绑定账号 · {accounts.length}</SectionTitle>
       <Card>
-        <Text style={[s.h, {color: t.textDim}]}>已绑定账号</Text>
-        {accounts.length === 0 ? <Text style={{color: t.muted, fontSize: 13}}>暂无</Text> : null}
+        {accounts.length === 0 ? <Text style={{color: t.muted, fontSize: 13}}>暂无绑定账号</Text> : null}
         {accounts.map(a => (
           <View key={a.bot_id} style={s.acc}>
             <View style={s.accInfo}>
-              <Text style={[s.accId, {color: t.text}]}>{a.bot_id}</Text>
+              <Text style={[s.accId, {color: t.text}]}>🤖 {a.bot_id}</Text>
               {a.note ? <Text style={{color: t.muted, fontSize: 12}}>{a.note}</Text> : null}
             </View>
             <Btn title="解绑" kind="danger" onPress={() => unbind(a.bot_id)} />
@@ -70,8 +73,8 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
         ))}
       </Card>
 
-      <Card>
-        <Text style={[s.h, {color: t.textDim}]}>扫码绑定新账号</Text>
+      <SectionTitle>扫码绑定新账号</SectionTitle>
+      <Card glow>
         <Row label="状态" value={statusText[status] || status} />
         {qr && status !== 'idle' && status !== 'confirmed' ? (
           <Image source={{uri: qr}} style={s.qr} />
@@ -92,10 +95,9 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
 }
 
 const s = StyleSheet.create({
-  h: {fontSize: 14, fontWeight: '700', marginBottom: 10},
   acc: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   accInfo: {flex: 1}, accId: {fontSize: 13, fontWeight: '600'},
-  qr: {width: 200, height: 200, alignSelf: 'center', backgroundColor: '#fff', marginVertical: 12, borderRadius: 6},
+  qr: {width: 200, height: 200, alignSelf: 'center', backgroundColor: '#fff', marginVertical: 12, borderRadius: 10},
   btnRow: {flexDirection: 'row', marginTop: 8},
   codeRow: {marginTop: 12},
 });

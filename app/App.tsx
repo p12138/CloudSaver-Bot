@@ -6,6 +6,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 
 import {ThemeProvider, useTheme} from './src/ThemeContext';
+import {BrandProvider, BrandGlyph} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
 import {
@@ -36,9 +37,9 @@ function MainTabs() {
         // bottom-tabs 6.x 无 tabBarPosition，用绝对定位把 tab bar 顶到最上方
         tabBarStyle: {
           position: 'absolute', top: 0, left: 0, right: 0,
-          height: 58, elevation: 4,
+          height: 58, elevation: 8,
           backgroundColor: t.panel,
-          borderTopWidth: 0, borderBottomWidth: 1, borderBottomColor: t.line,
+          borderTopWidth: 0, borderBottomWidth: 1, borderBottomColor: t.glassBorder,
         },
         headerStyle: {backgroundColor: t.panel},
         headerTintColor: t.text,
@@ -46,15 +47,15 @@ function MainTabs() {
       }}>
       <Tab.Screen name="Netdisk" component={NetdiskGroup} options={{
         title: '网盘',
-        tabBarIcon: () => <Text style={s.tabIcon}>📁</Text>,
+        tabBarIcon: ({focused}) => <Text style={[s.tabIcon, {opacity: focused ? 1 : 0.55}]}>🗂</Text>,
       }} />
       <Tab.Screen name="Settings" component={SettingsGroup} options={{
         title: '设置',
-        tabBarIcon: () => <Text style={s.tabIcon}>⚙️</Text>,
+        tabBarIcon: ({focused}) => <View style={{opacity: focused ? 1 : 0.55}}><BrandGlyph size={22} /></View>,
       }} />
       <Tab.Screen name="Local" component={LocalServiceScreen} options={{
         title: '本机服务',
-        tabBarIcon: () => <Text style={s.tabIcon}>🖥️</Text>,
+        tabBarIcon: ({focused}) => <Text style={[s.tabIcon, {opacity: focused ? 1 : 0.55}]}>🖥</Text>,
       }} />
     </Tab.Navigator>
   );
@@ -150,11 +151,13 @@ export default function App() {
     <View style={s.root}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <RootStack
-            loggedIn={loggedIn}
-            onLogin={() => setLoggedIn(true)}
-            onLogout={logout}
-          />
+          <BrandProvider>
+            <RootStack
+              loggedIn={loggedIn}
+              onLogin={() => setLoggedIn(true)}
+              onLogout={logout}
+            />
+          </BrandProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </View>
