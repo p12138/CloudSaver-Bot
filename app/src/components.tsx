@@ -35,18 +35,14 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
     animate(0);
   };
   const scale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.955]});
-  const shadowOpacity = v.interpolate({inputRange: [0, 1], outputRange: [t.dark ? 0.42 : 0.16, 0.08]});
-  const elevation = v.interpolate({inputRange: [0, 1], outputRange: [8, 2]});
   return (
     <Animated.View style={[
       {
         transform: [{scale}],
-        // 显式透明背景：阻止 Android 为带 elevation 的 View 合成白色 surface（"字下白卡片"根因），
-        // 同时保留 elevation 产生的投影立体感。
+        // 根治 Android "字下白卡片"：彻底移除 elevation/shadow*，
+        // Android 会为任何带 elevation 的 View 合成一层浅色 surface，transparent 也挡不住。
+        // 立体层次改由内层组件自身的描边(borderColor/borderWidth)承担。
         backgroundColor: 'transparent',
-        shadowColor: t.dark ? '#000' : '#102030',
-        shadowOffset: {width: 0, height: t.dark ? 6 : 4},
-        shadowOpacity, shadowRadius: 12, elevation,
         borderRadius: 12, overflow: 'hidden',
       },
       style,
@@ -467,9 +463,9 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
       ) : null}
       <View pointerEvents="box-none" style={[s.fabWrap, {zIndex: 20}]}>
         {actions.map((a, i) => {
-          // 从右下主按钮向左上斜向展开成扇面，横向/纵向都错开，永不叠一起
-          const dx = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 70]});
-          const dy = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 26]});
+          // 横向左侧一行展开：只在 X 轴错开，Y 轴归零，与主按钮排成一行
+          const dx = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 68]});
+          const dy = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 0]});
           const sc = spread.interpolate({inputRange: [0, 1], outputRange: [0.5, 1]});
           const op = spread.interpolate({inputRange: [0, 1], outputRange: [0, 1]});
           return (
