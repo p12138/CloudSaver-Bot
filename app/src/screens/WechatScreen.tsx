@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row, PanelHead, SectionTitle} from '../components';
+import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, ToastBridge, EmptyState} from '../components';
 
 interface Account { bot_id: string; note?: string; }
 
@@ -61,7 +61,7 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
 
       <SectionTitle>已绑定账号 · {accounts.length}</SectionTitle>
       <Card>
-        {accounts.length === 0 ? <Text style={{color: t.muted, fontSize: 13}}>暂无绑定账号</Text> : null}
+        {accounts.length === 0 ? <EmptyState icon="◉" title="暂无绑定账号" desc="点下方「开始绑定」扫码接入微信机器人。" compact /> : null}
         {accounts.map(a => (
           <View key={a.bot_id} style={s.acc}>
             <View style={s.accInfo}>
@@ -89,7 +89,7 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
         </View> : null}
       </Card>
 
-      {msg ? <Notice text={msg} /> : null}
+      <ToastBridge text={msg} />
     </Screen>
   );
 }

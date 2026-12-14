@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Notice, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton, SourceBadge, FeatureCard, FilterChip} from '../components';
+import {Screen, Card, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton, SourceBadge, FeatureCard, FilterChip, ToastBridge} from '../components';
 
 interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
 
@@ -101,7 +101,7 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
         </View>
       ))}
 
-      {msg ? <Notice text={msg} tone={tone} /> : null}
+      <ToastBridge text={msg} tone={tone} />
     </Screen>
   );
 }

@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Notice, PanelHead, SectionTitle, FabMenu, Field} from '../components';
+import {Screen, Card, Btn, PanelHead, SectionTitle, FabMenu, Field, ToastBridge, EmptyState, Skeleton} from '../components';
 
 interface DriveItem { name: string; path: string; fid: string; is_dir: boolean; size?: number; }
 
@@ -13,6 +13,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [items, setItems] = useState<DriveItem[]>([]);
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
+  const [loading, setLoading] = useState(true);
   const [renameFor, setRenameFor] = useState<DriveItem | null>(null);
   const [newName, setNewName] = useState('');
   // 夸克 Cookie：网盘凭证归到网盘类
@@ -21,10 +22,11 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [quarkLen, setQuarkLen] = useState(0);
   const [quarkBusy, setQuarkBusy] = useState(false);
 
-  const list = (p: string) => api.get('/api/drive', {path: p}).then((d: any) => {
+  const list = (p: string) => { setLoading(true); return api.get('/api/drive', {path: p}).then((d: any) => {
+    setLoading(false);
     if (d.detail) { setMsg(d.detail); setTone('err'); return; }
     setPath(d.path || p); setItems(d.items || []); setRoots(d.allowed_roots || []);
-  }).catch((e: any) => { setMsg(e.message || String(e)); setTone('err'); });
+  }).catch((e: any) => { setLoading(false); setMsg(e.message || String(e)); setTone('err'); }); };
 
   useEffect(() => {
     list('');
@@ -147,8 +149,9 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
             </View> : null}
           </Card>
         ))}
-        {items.length === 0 ? <Notice text="这个目录是空的或无法访问" tone="info" /> : null}
-        {msg ? <Notice text={msg} tone={tone} /> : null}
+        {loading ? <Skeleton rows={4} /> : null}
+        {!loading && items.length === 0 ? <EmptyState icon="▣" title="这个目录是空的" desc="暂无文件，或当前目录无法访问。" compact /> : null}
+        <ToastBridge text={msg} tone={tone} />
       </Screen>
       <FabMenu actions={[
         {label: '刷新', icon: '↻', onPress: () => list(path)},

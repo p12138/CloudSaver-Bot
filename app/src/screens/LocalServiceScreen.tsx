@@ -2,7 +2,7 @@ import React from 'react';
 import {View, Text, StyleSheet, Platform} from 'react-native';
 import {useTheme} from '../ThemeContext';
 import {api} from '../api';
-import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard} from '../components';
+import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
 
 /** 本机服务：把手机当服务器，独立成一个主导航页 */
@@ -57,7 +57,7 @@ export default function LocalServiceScreen() {
       ) : (
         <Notice text="本机后端服务仅在 Android 可用；iOS 请连接外部服务器。" />
       )}
-      {msg ? <Notice text={msg} tone={tone} /> : null}
+      <ToastBridge text={msg} tone={tone} />
     </Screen>
   );
 }

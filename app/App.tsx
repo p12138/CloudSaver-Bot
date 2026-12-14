@@ -6,6 +6,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 
 import {ThemeProvider, useTheme} from './src/ThemeContext';
+import {ToastProvider} from './src/toast';
 import {BrandProvider} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
@@ -152,13 +153,15 @@ export default function App() {
     <View style={s.root}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <BrandProvider>
-            <RootStack
-              loggedIn={loggedIn}
-              onLogin={() => setLoggedIn(true)}
-              onLogout={logout}
-            />
-          </BrandProvider>
+          <ToastProvider>
+            <BrandProvider>
+              <RootStack
+                loggedIn={loggedIn}
+                onLogin={() => setLoggedIn(true)}
+                onLogout={logout}
+              />
+            </BrandProvider>
+          </ToastProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </View>

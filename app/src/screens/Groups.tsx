@@ -1,5 +1,6 @@
 import React, {useState, useEffect} from 'react';
 import {View, Text} from 'react-native';
+import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {Segmented, Screen, SectionTitle, Notice, Plate, DashboardHero, MetricTile, FeatureCard, ProgressRail} from '../components';
 import {BrandGlyph, BRAND_ICONS, useBrand} from '../brand';
@@ -50,6 +51,8 @@ function MediaHome({onOpen}: {onOpen: (k: string) => void}) {
   const tiles = [
     {key: 'search', icon: '⌕', title: '全网搜索', desc: '多源聚合 · 一键转存', tone: 'accent' as const},
     {key: 'watch', icon: '▤', title: '追更中心', desc: '定时探测 · 自动沉淀', tone: 'gold' as const},
+    {key: 'drive', icon: '▣', title: '网盘文件', desc: '目录浏览 · 分享管理', tone: 'ok' as const},
+    {key: 'local', icon: '◈', title: '本机服务', desc: '手机即服务器 · 局域网', tone: 'accent' as const},
   ];
   return (
     <Screen embedded>
@@ -60,9 +63,9 @@ function MediaHome({onOpen}: {onOpen: (k: string) => void}) {
         <View style={{flex: 1}}><MetricTile label="正在追更" value={String(active)} sub="条运行中" tone="ok" /></View>
       </View>
       <SectionTitle>快捷入口</SectionTitle>
-      <View style={{flexDirection: 'row'}}>
-        {tiles.map(x => (
-          <View key={x.key} style={{flex: 1, marginRight: 8}}>
+      <View style={{flexDirection: 'row', flexWrap: 'wrap'}}>
+        {tiles.map((x, i) => (
+          <View key={x.key} style={{width: '48%', marginRight: i % 2 === 0 ? 8 : 0, marginBottom: 10}}>
             <FeatureCard icon={x.icon} title={x.title} desc={x.desc} tone={x.tone} onPress={() => onOpen(x.key)} />
           </View>
         ))}
@@ -79,8 +82,14 @@ function MediaHome({onOpen}: {onOpen: (k: string) => void}) {
 }
 export function NetdiskGroup() {
   const {theme: t} = useTheme();
+  const navigation = useNavigation();
   const [tab, setTab] = useState('media');
   const [mediaTab, setMediaTab] = useState('home');
+  const openTile = (k: string) => {
+    if (k === 'search' || k === 'watch') setMediaTab(k);
+    else if (k === 'drive') setTab('drive');
+    else if (k === 'local') (navigation as any).navigate('Local');
+  };
   return (
     <View style={{flex: 1, backgroundColor: t.bg}}>
       <View style={{height: 58}} />
@@ -105,7 +114,7 @@ export function NetdiskGroup() {
               value={mediaTab}
               onChange={setMediaTab}
             />
-            {mediaTab === 'home' ? <MediaHome onOpen={setMediaTab} /> :
+            {mediaTab === 'home' ? <MediaHome onOpen={openTile} /> :
               mediaTab === 'search' ? <SearchScreen embedded /> : <WatchScreen embedded />}
           </View>
         ) : <DriveScreen embedded />}

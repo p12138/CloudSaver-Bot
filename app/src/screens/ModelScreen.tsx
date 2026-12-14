@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, ScrollView, StyleSheet} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, PanelHead, Toggle} from '../components';
+import {Screen, Card, Btn, Field, PanelHead, Toggle, ToastBridge} from '../components';
 
 export default function ModelScreen() {
   const {theme: t} = useTheme();
@@ -81,7 +81,7 @@ export default function ModelScreen() {
           <Btn title="测试" onPress={test} />
         </View>
       </Card>
-      {msg ? <Notice text={msg} tone={tone} /> : null}
+      <ToastBridge text={msg} tone={tone} />
     </Screen>
   );
 }

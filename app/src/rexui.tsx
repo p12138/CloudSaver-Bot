@@ -208,6 +208,46 @@ export function ProgressRail({value, tone = 'accent'}: {
     </View>
   );
 }
+/** 统一空状态：图标 + 标题 + 描述，compact 用于区内占位。 */
+export function EmptyState({icon = '◇', title, desc, compact = false}: {
+  icon?: string; title: string; desc?: string; compact?: boolean;
+}) {
+  const {theme: t} = useTheme();
+  return (
+    <View style={[s.empty, compact && s.emptyCompact, {borderColor: t.glassBorder}]}>
+      <View style={[s.emptyIcon, {backgroundColor: t.ghost}]}>
+        <Text style={{fontSize: compact ? 20 : 28, color: t.accent}}>{icon}</Text>
+      </View>
+      <Text style={[s.emptyTitle, {color: t.text}]}>{title}</Text>
+      {desc ? <Text style={[s.emptyDesc, {color: t.muted}]}>{desc}</Text> : null}
+    </View>
+  );
+}
+
+/** 列表首屏骨架屏：呼吸透明度动画（宽度百分比仅用于 width，非 transform，安全）。 */
+export function Skeleton({rows = 3}: {rows?: number}) {
+  const {theme: t} = useTheme();
+  const p = useRef(new Animated.Value(0.35)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(p, {toValue: 1, duration: 700, useNativeDriver: true}),
+      Animated.timing(p, {toValue: 0.35, duration: 700, useNativeDriver: true}),
+    ]));
+    a.start();
+    return () => a.stop();
+  }, [p]);
+  return (
+    <Animated.View style={{opacity: p}}>
+      {Array.from({length: rows}).map((_, i) => (
+        <View key={i} style={[s.skCard, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+          <View style={[s.skBar, {backgroundColor: t.overlay, width: '62%'}]} />
+          <View style={[s.skBar, {backgroundColor: t.overlay, width: '88%'}]} />
+          <View style={[s.skBar, {backgroundColor: t.overlay, width: '44%'}]} />
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
 const s = StyleSheet.create({
   atmosphere: {flex: 1, overflow: 'hidden'},
   blobA: {position: 'absolute', top: -130, left: -90, width: 320, height: 320, borderRadius: 160, opacity: 0.55},
@@ -258,4 +298,11 @@ const s = StyleSheet.create({
   chipText: {fontSize: 12, fontWeight: '700'},
   railTrack: {height: 8, borderRadius: 4, borderWidth: 1, overflow: 'hidden'},
   railFill: {height: 8, borderRadius: 4},
+  empty: {borderWidth: 1, borderRadius: 16, padding: 22, alignItems: 'center', marginBottom: 12},
+  emptyCompact: {padding: 14},
+  emptyIcon: {width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 10},
+  emptyTitle: {fontSize: 14, fontWeight: '800'},
+  emptyDesc: {fontSize: 12, marginTop: 6, textAlign: 'center', lineHeight: 18},
+  skCard: {borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 10},
+  skBar: {height: 10, borderRadius: 5, marginBottom: 9},
 });

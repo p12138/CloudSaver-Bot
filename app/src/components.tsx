@@ -1,10 +1,11 @@
 import React, {useRef, useEffect, useState} from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView,
+  View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView, PanResponder,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
 import {CloudLoader, RexAtmosphere} from './rexui';
-export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail} from './rexui';
+export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail, EmptyState, Skeleton} from './rexui';
+export {ToastBridge, useToast, ToastProvider} from './toast';
 
 /** 按压回弹 + 阴影同步收缩 + 触点光斑扩散（交互 1/2/3）。
  *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。 */
@@ -284,6 +285,17 @@ export function Segmented({items, value, onChange}: {
   useEffect(() => {
     Animated.spring(slide, {toValue: idx, useNativeDriver: true, speed: 22, bounciness: 4}).start();
   }, [idx, slide]);
+  const onChangeRef = React.useRef(onChange);
+  onChangeRef.current = onChange;
+  const pan = React.useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_e: any, g: any) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onPanResponderRelease: (_e: any, g: any) => {
+      const cur = Math.max(0, items.findIndex(it => it.key === value));
+      if (g.dx < -28 && cur < items.length - 1) onChangeRef.current(items[cur + 1].key);
+      else if (g.dx > 28 && cur > 0) onChangeRef.current(items[cur - 1].key);
+    },
+  }), [items, value]);
   const n = Math.max(1, items.length);
   const itemW = barWidth > 0 ? (barWidth - 6) / n : 0;
   const indicatorX = slide.interpolate({
@@ -291,7 +303,7 @@ export function Segmented({items, value, onChange}: {
     outputRange: items.map((_, i) => i * itemW),
   });
   return (
-    <View onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
+    <View {...pan.panHandlers} onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
       style={[s.segment, {backgroundColor: 'transparent', borderColor: t.accent}]}>
       <Animated.View style={[s.segIndicator, {
         backgroundColor: t.accent, width: itemW,

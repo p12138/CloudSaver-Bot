@@ -6,7 +6,7 @@ import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
 import {BrandSwitcher, BRAND_ICONS, useBrand} from '../brand';
 import {THEME_ORDER, THEME_LABELS, ThemeChoice} from '../theme';
-import {Screen, Card, Btn, Field, Notice, Row, PanelHead, SectionTitle, OptionCard} from '../components';
+import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet} from '../components';
 
 export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t, name: themeName, setTheme} = useTheme();
@@ -19,6 +19,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [timeout, setTimeout_] = useState('20');
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
+  const [sheet, setSheet] = useState<'conn' | 'search' | null>(null);
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
@@ -59,32 +60,19 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
 
       <SectionTitle>连接</SectionTitle>
       <Card>
-        <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
-        <Field label="访问令牌（可选，脚本直连用）" value={token} onChange={setToken} placeholder="留空则用账号登录" secure />
+        <Row label="后端地址" value={base || '未设置'} />
+        <Row label="访问令牌" value={token ? '••••••' : '未设置'} />
         <View style={s.btnRow}>
-          <Btn title="保存连接" kind="primary" onPress={async () => {
-            try {
-              if (!/^https?:\/\//.test(base)) throw new Error('地址需以 http(s):// 开头');
-              await api.setBase(base); await api.setToken(token);
-              flash('连接设置已保存');
-            } catch (e: any) { flash(String(e), 'err'); }
-          }} />
+          <Btn title="编辑连接" kind="glass" onPress={() => setSheet('conn')} />
         </View>
       </Card>
 
       <SectionTitle>搜索源</SectionTitle>
       <Card>
-        <Field label="PanSou 地址" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
-        <Field label="超时（秒）" value={timeout} onChange={setTimeout_} placeholder="20" />
+        <Row label="PanSou" value={pansou || '默认'} />
+        <Row label="超时" value={`${timeout} 秒`} />
         <View style={s.btnRow}>
-          <Btn title="保存" kind="primary" onPress={async () => {
-            try {
-              await api.post('/api/settings/search', {
-                pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
-              });
-              flash('搜索源已保存');
-            } catch (e: any) { flash(e.message || String(e), 'err'); }
-          }} />
+          <Btn title="编辑搜索源" kind="glass" onPress={() => setSheet('search')} />
         </View>
       </Card>
 
@@ -96,8 +84,31 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-      {msg ? <Notice text={msg} tone={tone} /> : null}
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.16 (iOS)' : 'CloudSaver 0.3.16 (原生 · 内置服务)'} />
+      <CompactSheet visible={sheet === 'conn'} title="编辑连接" onClose={() => setSheet(null)}>
+        <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
+        <Field label="访问令牌（可选，脚本直连用）" value={token} onChange={setToken} placeholder="留空则用账号登录" secure />
+        <Btn title="保存连接" kind="primary" onPress={async () => {
+          try {
+            if (!/^https?:\/\//.test(base)) throw new Error('地址需以 http(s):// 开头');
+            await api.setBase(base); await api.setToken(token);
+            setSheet(null); flash('连接设置已保存');
+          } catch (e: any) { flash(String(e), 'err'); }
+        }} />
+      </CompactSheet>
+      <CompactSheet visible={sheet === 'search'} title="编辑搜索源" onClose={() => setSheet(null)}>
+        <Field label="PanSou 地址" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
+        <Field label="超时（秒）" value={timeout} onChange={setTimeout_} placeholder="20" />
+        <Btn title="保存" kind="primary" onPress={async () => {
+          try {
+            await api.post('/api/settings/search', {
+              pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
+            });
+            setSheet(null); flash('搜索源已保存');
+          } catch (e: any) { flash(e.message || String(e), 'err'); }
+        }} />
+      </CompactSheet>
+      <ToastBridge text={msg} tone={tone} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.17 (iOS)' : 'CloudSaver 0.3.17 (原生 · 内置服务)'} />
     </Screen>
   );
 }

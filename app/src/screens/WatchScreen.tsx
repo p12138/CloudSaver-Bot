@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, StyleSheet, Alert} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Notice, Row, PanelHead, Toggle, StatCard, SectionTitle, HeatGrid, CompactSheet} from '../components';
+import {Screen, Card, Btn, Field, Row, PanelHead, Toggle, StatCard, SectionTitle, HeatGrid, CompactSheet, ToastBridge, EmptyState, Skeleton} from '../components';
 
 interface WatchItem {
   keyword: string; save_path: string; source: string; max_new_per_run: number;
@@ -19,9 +19,10 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
   const [maxN, setMaxN] = useState('3');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  const load = () => api.get('/api/watch').then((d: any) => { setItems(d.items || []); setStats(d.stats || {}); })
-    .catch((e: any) => setMsg(e.message || String(e)));
+  const load = () => api.get('/api/watch').then((d: any) => { setItems(d.items || []); setStats(d.stats || {}); setLoading(false); })
+    .catch((e: any) => { setMsg(e.message || String(e)); setLoading(false); });
   useEffect(() => { load(); }, []);
 
   const add = async () => {
@@ -82,7 +83,7 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
           labels={items.map(i => i.keyword.slice(0, 2))}
         />
       ) : (
-        <Notice text="添加追更规则后，这里显示各规则的累计集数分布" />
+        <EmptyState icon="▤" title="暂无分布数据" desc="添加追更规则后，这里显示各规则的累计集数分布。" compact />
       )}
 
         <Btn title={adding ? '取消' : '＋ 新增追更'} kind={adding ? 'default' : 'primary'} onPress={() => setAdding(v => !v)} />
@@ -95,7 +96,8 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
         <Btn title="添加" kind="primary" onPress={add} loading={busy} />
       </CompactSheet>
 
-      {items.length === 0 && !adding ? <Notice text="还没有追更项，点「新增追更」开始" /> : null}
+      {loading ? <Skeleton rows={3} /> : null}
+      {!loading && items.length === 0 && !adding ? <EmptyState icon="▤" title="还没有追更项" desc="点「新增追更」开始监控片名更新。" compact /> : null}
 
       {items.map(item => {
         const st = stats[item.keyword];
@@ -123,7 +125,7 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
         );
       })}
 
-      {msg ? <Notice text={msg} /> : null}
+      <ToastBridge text={msg} />
     </Screen>
   );
 }
