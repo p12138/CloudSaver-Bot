@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Notice, PanelHead, SectionTitle, FabMenu} from '../components';
+import {Screen, Card, Btn, Notice, PanelHead, SectionTitle, FabMenu, Field} from '../components';
 
 interface DriveItem { name: string; path: string; fid: string; is_dir: boolean; size?: number; }
 
@@ -12,15 +12,29 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [path, setPath] = useState('');
   const [items, setItems] = useState<DriveItem[]>([]);
   const [msg, setMsg] = useState('');
+  const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
   const [renameFor, setRenameFor] = useState<DriveItem | null>(null);
   const [newName, setNewName] = useState('');
+  // 夸克 Cookie：网盘凭证归到网盘类
+  const [quarkCookie, setQuarkCookie] = useState('');
+  const [quarkMasked, setQuarkMasked] = useState('未设置');
+  const [quarkLen, setQuarkLen] = useState(0);
+  const [quarkBusy, setQuarkBusy] = useState(false);
 
   const list = (p: string) => api.get('/api/drive', {path: p}).then((d: any) => {
-    if (d.detail) { setMsg(d.detail); return; }
+    if (d.detail) { setMsg(d.detail); setTone('err'); return; }
     setPath(d.path || p); setItems(d.items || []); setRoots(d.allowed_roots || []);
-  }).catch((e: any) => setMsg(e.message || String(e)));
+  }).catch((e: any) => { setMsg(e.message || String(e)); setTone('err'); });
 
-  useEffect(() => { list(''); }, []);
+  useEffect(() => {
+    list('');
+    api.get('/api/settings/search').then((d: any) => {
+      setQuarkMasked(d.quark?.cookie || '未设置');
+      setQuarkLen(Number(d.quark?.length || 0));
+    }).catch(() => {});
+  }, []);
+
+  const flash = (m: string, tt: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tt); };
 
   const share = async (item: DriveItem) => {
     try {
@@ -70,6 +84,42 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         <PanelHead eyebrow="Quark Drive" title="网盘管理"
           desc="浏览夸克网盘目录、分享、重命名与删除。" />
 
+        {/* 夸克网盘 Cookie：凭证归到网盘类 */}
+        <SectionTitle>夸克 Cookie</SectionTitle>
+        <Card glow>
+          <View style={s.cookieHead}>
+            <View style={[s.cookieDot, {backgroundColor: quarkLen > 0 ? t.ok : t.gold}]} />
+            <Text style={[s.cookieStatus, {color: t.textDim}]}>
+              {quarkLen > 0 ? `已配置（长度 ${quarkLen}，${quarkMasked}）` : '未配置 Cookie'}
+            </Text>
+          </View>
+          <Text style={[s.cookieHint, {color: t.muted}]}>
+            从浏览器 pan.quark.cn 复制整段 Cookie 粘贴到下方；留空保存表示不修改。
+          </Text>
+          <Field label="Cookie（整段粘贴）" value={quarkCookie} onChange={setQuarkCookie}
+            placeholder={quarkMasked} multiline />
+          <View style={s.btnRow}>
+            <Btn title="保存 Cookie" kind="primary" loading={quarkBusy} onPress={async () => {
+              try {
+                setQuarkBusy(true);
+                const d: any = await api.post('/api/settings/search', {quark_cookie: quarkCookie});
+                setQuarkCookie('');
+                setQuarkMasked(d?.quark?.cookie || '未设置');
+                setQuarkLen(Number(d?.quark?.length || 0));
+                flash('夸克 Cookie 已保存');
+              } catch (e: any) { flash(e.message || String(e), 'err'); }
+              finally { setQuarkBusy(false); }
+            }} />
+            <Btn title="测试连接" kind="glass" onPress={async () => {
+              try {
+                const d: any = await api.post('/api/settings/quark/test');
+                flash(d?.message || d?.status || '测试完成', d?.ok === false ? 'err' : 'ok');
+              } catch (e: any) { flash(e.message || String(e), 'err'); }
+            }} />
+          </View>
+        </Card>
+
+        <SectionTitle>目录浏览</SectionTitle>
         <Card>
           <View style={s.pathBar}>
             <Text style={[s.path, {color: t.text}]}>📂 {path || '/'}</Text>
@@ -97,8 +147,8 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
             </View> : null}
           </Card>
         ))}
-        {items.length === 0 ? <Notice text="这个目录是空的或无法访问" /> : null}
-        {msg ? <Notice text={msg} /> : null}
+        {items.length === 0 ? <Notice text="这个目录是空的或无法访问" tone="info" /> : null}
+        {msg ? <Notice text={msg} tone={tone} /> : null}
       </Screen>
       <FabMenu actions={[
         {label: '刷新目录', icon: '↻', onPress: () => list(path)},
@@ -136,7 +186,11 @@ const s = StyleSheet.create({
   rowMeta: {flex: 1},
   name: {fontSize: 15, fontWeight: '700'},
   size: {fontSize: 12, marginTop: 3},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap'},
+  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  cookieHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 6},
+  cookieDot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
+  cookieStatus: {fontSize: 13, fontWeight: '600'},
+  cookieHint: {fontSize: 12, lineHeight: 18, marginBottom: 8},
   rename: {flexDirection: 'row', marginTop: 10, alignItems: 'center'},
   input: {flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginRight: 8},
 });

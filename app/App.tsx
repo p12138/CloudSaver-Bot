@@ -1,14 +1,15 @@
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Platform, StatusBar, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Platform, StatusBar, StyleSheet, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 
 import {ThemeProvider, useTheme} from './src/ThemeContext';
-import {BrandProvider, BrandGlyph} from './src/brand';
+import {BrandProvider} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
+import {TabIcon} from './src/components';
 import {
   PythonService,
   LOCAL_HOST,
@@ -47,15 +48,15 @@ function MainTabs() {
       }}>
       <Tab.Screen name="Netdisk" component={NetdiskGroup} options={{
         title: '网盘',
-        tabBarIcon: ({focused}) => <Text style={[s.tabIcon, {opacity: focused ? 1 : 0.55}]}>🗂</Text>,
+        tabBarIcon: ({focused, color}) => <TabIcon kind="netdisk" color={focused ? t.accent : color} size={22} />,
       }} />
       <Tab.Screen name="Settings" component={SettingsGroup} options={{
         title: '设置',
-        tabBarIcon: ({focused}) => <View style={{opacity: focused ? 1 : 0.55}}><BrandGlyph size={22} /></View>,
+        tabBarIcon: ({focused, color}) => <TabIcon kind="setting" color={focused ? t.accent : color} size={22} />,
       }} />
       <Tab.Screen name="Local" component={LocalServiceScreen} options={{
         title: '本机服务',
-        tabBarIcon: ({focused}) => <Text style={[s.tabIcon, {opacity: focused ? 1 : 0.55}]}>🖥</Text>,
+        tabBarIcon: ({focused, color}) => <TabIcon kind="local" color={focused ? t.accent : color} size={22} />,
       }} />
     </Tab.Navigator>
   );
@@ -167,5 +168,4 @@ export default function App() {
 const s = StyleSheet.create({
   root: {flex: 1},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center'},
-  tabIcon: {fontSize: 20},
 });

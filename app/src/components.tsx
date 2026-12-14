@@ -63,6 +63,52 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
   );
 }
 
+/** 底部三大类导航图标：统一线性几何绘制（无 emoji，无 svg 依赖）。
+ *  kind: netdisk=云盘 / setting=设置 / local=本机服务 */
+export function TabIcon({kind, color, size = 22}: {kind: 'netdisk' | 'setting' | 'local'; color: string; size?: number}) {
+  const b = size * 0.09; // 线宽
+  if (kind === 'netdisk') {
+    // 云盘：云朵弧线 + 顶部托盘
+    return (
+      <View style={{width: size, height: size}}>
+        <View style={{position: 'absolute', left: size * 0.12, top: size * 0.46,
+          width: size * 0.76, height: size * 0.3, borderRadius: size * 0.15,
+          borderWidth: b, borderColor: color}} />
+        <View style={{position: 'absolute', left: size * 0.2, top: size * 0.2,
+          width: size * 0.44, height: size * 0.44, borderRadius: size * 0.22,
+          borderWidth: b, borderColor: color, borderBottomWidth: 0}} />
+      </View>
+    );
+  }
+  if (kind === 'setting') {
+    // 设置：齿轮环形 + 中心圆点 + 四向齿
+    return (
+      <View style={{width: size, height: size, alignItems: 'center', justifyContent: 'center'}}>
+        <View style={{width: size * 0.56, height: size * 0.56, borderRadius: size * 0.28,
+          borderWidth: b, borderColor: color, alignItems: 'center', justifyContent: 'center'}}>
+          <View style={{width: size * 0.18, height: size * 0.18, borderRadius: size * 0.09, backgroundColor: color}} />
+        </View>
+        {[0, 90, 180, 270].map(deg => (
+          <View key={deg} style={{position: 'absolute', width: b * 1.4, height: size * 0.2, backgroundColor: color,
+            transform: [{rotate: `${deg}deg`}]}} />
+        ))}
+      </View>
+    );
+  }
+  // local：服务器机柜（三层横线 + 侧边指示灯）
+  return (
+    <View style={{width: size, height: size, justifyContent: 'center'}}>
+      {[0, 1].map(i => (
+        <View key={i} style={{height: size * 0.34, borderRadius: size * 0.1, borderWidth: b, borderColor: color,
+          marginTop: i ? size * 0.08 : 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: size * 0.12}}>
+          <View style={{width: size * 0.1, height: size * 0.1, borderRadius: size * 0.05, backgroundColor: color}} />
+          <View style={{width: size * 0.28, height: b, backgroundColor: color, marginLeft: size * 0.1}} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** 页面容器：深海渐变底（两层模拟）+ 顶部环境光 */
 export function Screen({children, title, right, topInset = true, embedded = false}: {
   children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean;
@@ -203,10 +249,16 @@ export function Row({label, value}: {label: string; value: React.ReactNode}) {
   );
 }
 
+/** 低调内联提示：小圆点 + 小字，无白底色条，不再像一块大白条 */
 export function Notice({text, tone = 'info'}: {text: string; tone?: 'info' | 'err' | 'ok'}) {
   const {theme: t} = useTheme();
-  const color = tone === 'err' ? t.danger : tone === 'ok' ? t.ok : t.textDim;
-  return <Text style={[s.notice, {color, borderColor: tone === 'err' ? t.danger : t.line, backgroundColor: t.panel}]}>{text}</Text>;
+  const color = tone === 'err' ? t.danger : tone === 'ok' ? t.ok : t.muted;
+  return (
+    <View style={s.notice}>
+      <View style={[s.noticeDot, {backgroundColor: color}]} />
+      <Text style={[s.noticeText, {color}]}>{text}</Text>
+    </View>
+  );
 }
 
 /** 标签切换：平滑滑动 + 选中发光（交互 7），transform 数值化 */
@@ -251,8 +303,8 @@ export function Segmented({items, value, onChange}: {
 }
 
 /** 选项卡片：选中时边框 + 图标 + 标题 + 徽章同步反馈（交互 4） */
-export function OptionCard({title, desc, icon, selected, badge, onPress}: {
-  title: string; desc?: string; icon?: string; selected: boolean; badge?: string; onPress: () => void;
+export function OptionCard({title, desc, icon, selected, badge, onPress, flex}: {
+  title: string; desc?: string; icon?: string; selected: boolean; badge?: string; onPress: () => void; flex?: boolean;
 }) {
   const {theme: t} = useTheme();
   const scale = useRef(new Animated.Value(1)).current;
@@ -260,7 +312,7 @@ export function OptionCard({title, desc, icon, selected, badge, onPress}: {
     Animated.spring(scale, {toValue: selected ? 1.05 : 1, useNativeDriver: false, speed: 24, bounciness: 6}).start();
   }, [selected, scale]);
   return (
-    <Press onPress={onPress} style={{borderRadius: 12, marginBottom: 10}}>
+    <Press onPress={onPress} style={{borderRadius: 12, marginBottom: 10, flex: flex ? 1 : undefined}}>
       <Animated.View style={[
         s.opt, {
           backgroundColor: selected ? (t.dark ? 'rgba(79,209,197,.09)' : 'rgba(14,156,143,.07)') : t.ghost,
@@ -385,7 +437,8 @@ export function SearchExpand({placeholder = '搜索资源 / 关键词', onSubmit
   );
 }
 
-/** 悬浮收纳菜单：一个主按钮展开多项操作（交互 9） */
+/** 悬浮收纳菜单：一个主按钮展开多项操作（交互 9）。
+ *  斜向扇面展开——各操作绝对定位到同一点后按 idx 错开，绝重叠；展开加遮罩点空白收起。 */
 export function FabMenu({actions}: {actions: {label: string; icon: string; onPress: () => void}[]}) {
   const {theme: t} = useTheme();
   const [open, setOpen] = useState(false);
@@ -396,27 +449,38 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
     Animated.spring(rot, {toValue: open ? 1 : 0, useNativeDriver: false, speed: 22, bounciness: 5}).start();
   }, [open, spread, rot]);
   return (
-    <View pointerEvents="box-none" style={s.fabWrap}>
-      {actions.map((a, i) => {
-        const y = spread.interpolate({inputRange: [0, 1], outputRange: [0, -58 * (i + 1)]});
-        const sc = spread.interpolate({inputRange: [0, 1], outputRange: [0.6, 1]});
-        const op = spread.interpolate({inputRange: [0, 1], outputRange: [0, 1]});
-        return (
-          <Animated.View key={i} pointerEvents={open ? 'auto' : 'none'}
-            style={[s.fabItem, {opacity: op, transform: [{translateY: y}, {scale: sc}]}]}>
-            <Text style={[s.fabLabel, {color: t.text, backgroundColor: t.panel, borderColor: t.glassBorder}]}>{a.label}</Text>
-            <TouchableOpacity onPress={() => { setOpen(false); a.onPress(); }}
-              style={[s.fabSub, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
-              <Text style={{fontSize: 18, color: t.accent}}>{a.icon}</Text>
-            </TouchableOpacity>
-          </Animated.View>
-        );
-      })}
-      <TouchableOpacity onPress={() => setOpen(v => !v)} activeOpacity={0.85}
-        style={[s.fabMain, {backgroundColor: t.accent, borderColor: t.glassBorder,
-          shadowColor: t.accent, shadowOpacity: 0.45, shadowRadius: 18, elevation: 12}]}>
-        <Animated.Text style={[s.fabMainIcon, {color: t.onAccent, transform: [{rotate: rot.interpolate({inputRange: [0, 1], outputRange: ['0deg', '135deg']})}]}]}>＋</Animated.Text>
-      </TouchableOpacity>
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFillObject}>
+      {open ? (
+        <TouchableOpacity activeOpacity={1} onPress={() => setOpen(false)}
+          style={[StyleSheet.absoluteFillObject, {
+            backgroundColor: t.dark ? 'rgba(0,0,0,.45)' : 'rgba(10,20,30,.28)', zIndex: 18,
+          }]} />
+      ) : null}
+      <View pointerEvents="box-none" style={[s.fabWrap, {zIndex: 20}]}>
+        {actions.map((a, i) => {
+          // 从右下主按钮向左上斜向展开成扇面，横向/纵向都错开，永不叠一起
+          const dx = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 70]});
+          const dy = spread.interpolate({inputRange: [0, 1], outputRange: [0, -(i + 1) * 26]});
+          const sc = spread.interpolate({inputRange: [0, 1], outputRange: [0.5, 1]});
+          const op = spread.interpolate({inputRange: [0, 1], outputRange: [0, 1]});
+          return (
+            <Animated.View key={i} pointerEvents={open ? 'auto' : 'none'}
+              style={[s.fabItem, {opacity: op, transform: [{translateX: dx}, {translateY: dy}, {scale: sc}]}]}>
+              <TouchableOpacity onPress={() => { setOpen(false); a.onPress(); }}
+                style={[s.fabSub, {backgroundColor: t.panel, borderColor: t.accent,
+                  shadowColor: t.accent, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8}]}>
+                <Text style={{fontSize: 18, color: t.accent}}>{a.icon}</Text>
+              </TouchableOpacity>
+              <Text style={[s.fabLabel, {color: t.text, backgroundColor: t.panel, borderColor: t.glassBorder}]}>{a.label}</Text>
+            </Animated.View>
+          );
+        })}
+        <TouchableOpacity onPress={() => setOpen(v => !v)} activeOpacity={0.85}
+          style={[s.fabMain, {backgroundColor: t.accent, borderColor: t.glassBorder,
+            shadowColor: t.accent, shadowOpacity: 0.45, shadowRadius: 18, elevation: 12}]}>
+          <Animated.Text style={[s.fabMainIcon, {color: t.onAccent, transform: [{rotate: rot.interpolate({inputRange: [0, 1], outputRange: ['0deg', '135deg']})}]}]}>＋</Animated.Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -521,7 +585,9 @@ const s = StyleSheet.create({
   row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 6},
   rowLabel: {fontSize: 13, minWidth: 90},
   rowValue: {flex: 1, alignItems: 'flex-end'},
-  notice: {fontSize: 13, lineHeight: 20, borderLeftWidth: 3, borderRadius: 8, padding: 10, marginVertical: 10},
+  notice: {flexDirection: 'row', alignItems: 'flex-start', marginVertical: 8, paddingHorizontal: 2},
+  noticeDot: {width: 5, height: 5, borderRadius: 3, marginTop: 6, marginRight: 8},
+  noticeText: {flex: 1, fontSize: 12, lineHeight: 18},
   opt: {borderWidth: 1, borderRadius: 12, padding: 14},
   optBadge: {position: 'absolute', top: 12, right: 12, fontSize: 10, fontWeight: '700',
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, borderWidth: 1},
@@ -539,11 +605,11 @@ const s = StyleSheet.create({
     height: 44, marginHorizontal: 14, marginTop: 10, overflow: 'hidden'},
   searchIcon: {width: 44, alignItems: 'center', justifyContent: 'center'},
   searchInput: {flex: 1, fontSize: 14, paddingRight: 12},
-  fabWrap: {position: 'absolute', right: 18, bottom: 20, alignItems: 'flex-end', zIndex: 20},
-  fabItem: {flexDirection: 'row', alignItems: 'center', marginBottom: 10},
-  fabLabel: {fontSize: 12, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 6,
-    borderRadius: 8, borderWidth: 1, marginRight: 8},
-  fabSub: {width: 42, height: 42, borderRadius: 21, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
+  fabWrap: {position: 'absolute', right: 18, bottom: 20, alignItems: 'flex-end'},
+  fabItem: {position: 'absolute', right: 0, bottom: 0, width: 64, alignItems: 'center'},
+  fabLabel: {fontSize: 10, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 4,
+    borderRadius: 8, borderWidth: 1, marginTop: 4, textAlign: 'center'},
+  fabSub: {width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   fabMain: {width: 54, height: 54, borderRadius: 27, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   fabMainIcon: {fontSize: 28, fontWeight: '300', lineHeight: 30},
   loader: {borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 12},

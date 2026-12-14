@@ -17,10 +17,6 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [token, setToken] = useState(api.token);
   const [pansou, setPansou] = useState('');
   const [timeout, setTimeout_] = useState('20');
-  const [quarkCookie, setQuarkCookie] = useState('');
-  const [quarkMasked, setQuarkMasked] = useState('未设置');
-  const [quarkLen, setQuarkLen] = useState(0);
-  const [quarkBusy, setQuarkBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
 
@@ -28,8 +24,6 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
     api.get('/api/settings/search').then((d: any) => {
       setPansou(d.pansou?.base_url || d.pansou_base_url || '');
       setTimeout_(String(d.pansou?.timeout ?? d.pansou_timeout ?? 20));
-      setQuarkMasked(d.quark?.cookie || '未设置');
-      setQuarkLen(Number(d.quark?.length || 0));
     }).catch(() => {});
   }, []);
 
@@ -55,7 +49,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
               title={THEME_LABELS[n]}
               icon={n === 'day' ? '☀' : n === 'night' ? '☾' : '◐'}
               badge={active ? '使用中' : '选择'}
-              selected={active}
+              selected={active} flex
               onPress={() => { setTheme(n as ThemeChoice); flash(`已切换到「${THEME_LABELS[n]}」`); }}
             />
           );
@@ -93,41 +87,6 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-      <SectionTitle>夸克网盘 Cookie</SectionTitle>
-      <Card glow>
-        <View style={s.cookieHead}>
-          <Text style={[s.cookieDot, {backgroundColor: quarkLen > 0 ? t.ok : t.gold}]} />
-          <Text style={[s.cookieStatus, {color: t.textDim}]}>
-            {quarkLen > 0 ? `已配置（长度 ${quarkLen}，${quarkMasked}）` : '未配置 Cookie'}
-          </Text>
-        </View>
-        <Text style={[s.hint, {color: t.muted}]}>
-          从浏览器 pan.quark.cn 复制整段 Cookie 粘贴到下方；留空保存表示不修改。
-        </Text>
-        <Field label="Cookie（整段粘贴）"
-          value={quarkCookie} onChange={setQuarkCookie}
-          placeholder={quarkMasked} multiline />
-        <View style={s.btnRow}>
-          <Btn title="保存 Cookie" kind="primary" loading={quarkBusy} onPress={async () => {
-            try {
-              setQuarkBusy(true);
-              const d: any = await api.post('/api/settings/search', {quark_cookie: quarkCookie});
-              setQuarkCookie('');
-              setQuarkMasked(d?.quark?.cookie || '未设置');
-              setQuarkLen(Number(d?.quark?.length || 0));
-              flash('夸克 Cookie 已保存');
-            } catch (e: any) { flash(e.message || String(e), 'err'); }
-            finally { setQuarkBusy(false); }
-          }} />
-          <Btn title="测试连接" kind="glass" onPress={async () => {
-            try {
-              const d: any = await api.post('/api/settings/quark/test');
-              flash(d?.message || d?.status || '测试完成', d?.ok === false ? 'err' : 'ok');
-            } catch (e: any) { flash(e.message || String(e), 'err'); }
-          }} />
-        </View>
-      </Card>
-
       <SectionTitle>管理</SectionTitle>
       <Card>
         <View style={s.btnRow}>
@@ -137,7 +96,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       </Card>
 
       {msg ? <Notice text={msg} tone={tone} /> : null}
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.6 (iOS)' : 'CloudSaver 0.3.6 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.8 (iOS)' : 'CloudSaver 0.3.8 (原生 · 内置服务)'} />
     </Screen>
   );
 }
@@ -145,9 +104,5 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
 const s = StyleSheet.create({
   themeRow: {flexDirection: 'row'},
   btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
-  hint: {fontSize: 12, lineHeight: 18, marginBottom: 8},
   hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
-  cookieHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 6},
-  cookieDot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
-  cookieStatus: {fontSize: 13, fontWeight: '600'},
 });
