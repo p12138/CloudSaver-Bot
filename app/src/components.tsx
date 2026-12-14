@@ -200,17 +200,19 @@ export function Btn({title, onPress, kind = 'default', loading, disabled}: {
   const {theme: t} = useTheme();
   const primary = kind === 'primary';
   const danger = kind === 'danger';
-  const glass = kind === 'glass';
   const amber = kind === 'amber';
-  const bg = primary ? t.accent : danger ? t.danger : glass ? (t.dark ? 'rgba(79,209,197,.14)' : 'rgba(14,156,143,.10)') : amber ? (t.dark ? 'rgba(246,173,85,.16)' : 'rgba(217,130,43,.12)') : t.ghost;
-  const color = primary || danger ? t.onAccent : glass ? t.accent : amber ? t.gold : t.textDim;
-  const border = primary ? t.accent : danger ? t.danger : glass ? (t.dark ? 'rgba(79,209,197,.4)' : 'rgba(14,156,143,.35)') : amber ? t.gold : t.glassBorder;
+  // default / glass 统一为「透明底 + 青色描边 + 青字」，彻底去掉浅灰白底（白条根源）
+  const bg = primary ? t.accent : danger ? t.danger
+    : amber ? (t.dark ? 'rgba(246,173,85,.16)' : 'rgba(217,130,43,.12)')
+    : 'transparent';
+  const color = primary || danger ? t.onAccent : amber ? t.gold : t.accent;
+  const border = primary ? t.accent : danger ? t.danger : amber ? t.gold : t.accent;
   return (
     <Press onPress={onPress} disabled={disabled || loading}
       style={{opacity: disabled ? 0.5 : 1, borderRadius: 11}}>
       <View style={[s.btn, {backgroundColor: bg, borderColor: border,
-        shadowColor: primary || glass ? t.accent : 'transparent',
-        shadowOpacity: primary || glass ? 0.3 : 0, shadowRadius: 12, elevation: primary ? 8 : 0}]}>
+        shadowColor: primary ? t.accent : 'transparent',
+        shadowOpacity: primary ? 0.3 : 0, shadowRadius: 12, elevation: primary ? 8 : 0}]}>
         {loading ? <ActivityIndicator color={color} size="small" /> :
           <Text style={[s.btnText, {color}]}>{title}</Text>}
       </View>
@@ -282,7 +284,7 @@ export function Segmented({items, value, onChange}: {
   });
   return (
     <View onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
-      style={[s.segment, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+      style={[s.segment, {backgroundColor: 'transparent', borderColor: t.accent}]}>
       <Animated.View style={[s.segIndicator, {
         backgroundColor: t.accent, width: itemW,
         shadowColor: t.accent, shadowOpacity: 0.4, shadowRadius: 10, elevation: 6,
@@ -292,8 +294,12 @@ export function Segmented({items, value, onChange}: {
         const active = it.key === value;
         return (
           <Press key={it.key} onPress={() => onChange(it.key)} style={{flex: 1, borderRadius: 8}}>
-            <View style={s.segItem}>
-              <Text style={[s.segText, {color: active ? t.onAccent : t.muted}]}>{it.label}</Text>
+            <View style={[s.segItem, {
+              borderWidth: active ? 0 : 1,
+              borderColor: t.accent,
+              borderRadius: 8,
+            }]}>
+              <Text style={[s.segText, {color: active ? t.onAccent : t.accent}]}>{it.label}</Text>
             </View>
           </Press>
         );
