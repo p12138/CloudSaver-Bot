@@ -41,12 +41,13 @@ const night: Theme = {
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
-  bg: '#F2F5F8', bg2: '#E9EEF3', text: '#16202B', textDim: '#3A4A5B', muted: '#5A6B7C',
-  accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#D9822B', panel: '#FFFFFF',
-  inputBg: 'rgba(16,32,48,0.05)', line: 'rgba(16,32,48,0.14)', danger: '#C8453C', onAccent: '#FFFFFF',
-  glassBorder: 'rgba(255,255,255,0.92)', hi: 'rgba(255,255,255,1)',
-  glow: 'rgba(14,156,143,0.28)', overlay: 'rgba(16,32,48,0.08)',
-  ok: '#1E9C6B', ghost: 'rgba(16,32,48,0.055)',
+  // 冷青灰底：按钮/标签透明后透出的是有色底，不再是"白条"。非纯白 #FFFFFF。
+  bg: '#DCE7EB', bg2: '#D2E0E5', text: '#16202B', textDim: '#3A4A5B', muted: '#556775',
+  accent: '#0E9C8F', accentDeep: '#0A7A70', gold: '#C9741F', panel: '#E9F2F4',
+  inputBg: 'rgba(16,48,60,0.07)', line: 'rgba(14,80,88,0.18)', danger: '#C8453C', onAccent: '#FFFFFF',
+  glassBorder: 'rgba(14,156,143,0.28)', hi: 'rgba(255,255,255,0.55)',
+  glow: 'rgba(14,156,143,0.32)', overlay: 'rgba(16,48,60,0.10)',
+  ok: '#1E9C6B', ghost: 'rgba(16,48,60,0.08)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

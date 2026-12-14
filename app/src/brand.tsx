@@ -1,8 +1,8 @@
-// 品牌图标系统：4 套「科技 × 生活」双色徽标（磷光青=科技 / 琥珀=生活）
-// RN 无 react-native-svg，用双色发光圆环底座 + emoji 主体还原原型意象；
+// 品牌图标系统：4 套「科技 × 生活」插画图标（青绿云盘/靛蓝书签/琥珀暖杯/深紫胶片）
+// 与 Android 桌面 launcher 图标同源——同一张 PNG 同时供桌面与应用内使用，保证 100% 一致。
 // 切换通过 AsyncStorage 持久化，全局 BrandProvider 供导航/设置共用。
 import React, {createContext, useContext, useEffect, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet} from 'react-native';
+import {View, Text, TouchableOpacity, StyleSheet, Image} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useTheme} from './ThemeContext';
 import {IconSwitch} from './native/IconSwitch';
@@ -51,20 +51,28 @@ export function BrandProvider({children}: {children: React.ReactNode}) {
 
 export const useBrand = () => useContext(Ctx);
 
-/** 品牌徽标：双色发光圆环底座 + emoji 主体。size 为整体直径（像素数值） */
+/** 各图标对应的统一 PNG（与桌面 launcher 同源，Metro 静态 require） */
+const ICON_IMG: Record<BrandKey, any> = {
+  nest: require('./assets/icons/nest.png'),
+  bookmark: require('./assets/icons/bookmark.png'),
+  cup: require('./assets/icons/cup.png'),
+  reel: require('./assets/icons/reel.png'),
+};
+
+/** 品牌徽标：直接显示与桌面同款的插画 PNG，不再用 emoji+圆环，保证桌面/应用内 100% 一致。size 为整体边长（像素数值） */
 export function BrandGlyph({iconKey, size = 38}: {iconKey?: BrandKey; size?: number}) {
   const {theme: t} = useTheme();
   const {icon} = useBrand();
-  const ic = BRAND_ICONS[iconKey || icon] || BRAND_ICONS.nest;
+  const key = iconKey || icon;
   return (
     <View style={[bs.base, {
-      width: size, height: size, borderRadius: Math.round(size * 0.26),
+      width: size, height: size, borderRadius: Math.round(size * 0.24),
       borderColor: t.dark ? 'rgba(79,209,197,.45)' : 'rgba(14,156,143,.35)',
       backgroundColor: t.dark ? 'rgba(79,209,197,.14)' : 'rgba(14,156,143,.10)',
       shadowColor: t.accent, shadowOpacity: 0.35, shadowRadius: 14, elevation: 6,
     }]}>
-      <Text style={[bs.emoji, {fontSize: Math.round(size * 0.5)}]}>{ic.emoji}</Text>
-      <View style={[bs.dot, {backgroundColor: t.gold}]} />
+      <Image source={ICON_IMG[key] || ICON_IMG.nest} resizeMode="contain"
+        style={{width: '100%', height: '100%'}} />
     </View>
   );
 }
@@ -100,10 +108,7 @@ export function BrandSwitcher({compact = false}: {compact?: boolean}) {
 }
 
 const bs = StyleSheet.create({
-  base: {alignItems: 'center', justifyContent: 'center', borderWidth: 1, position: 'relative'},
-  emoji: {lineHeight: undefined},
-  dot: {position: 'absolute', width: 7, height: 7, borderRadius: 4, right: -2, top: -2,
-    borderWidth: 1, borderColor: 'rgba(0,0,0,.2)'},
+  base: {borderWidth: 1, position: 'relative', overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
   switchRow: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around'},
   swWrap: {borderWidth: 1, borderColor: 'transparent', borderRadius: 16, padding: 4},
   swActive: {},
