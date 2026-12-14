@@ -127,22 +127,27 @@ export function Segmented({items, value, onChange}: {
   onChange: (k: string) => void;
 }) {
   const {theme: t} = useTheme();
+  // RN 原生层只接受数值型 transform（百分比字符串会抛
+  // "Value for translateX cannot be cast from String to double" 导致启动闪退）。
+  // 用 onLayout 量容器实际宽度，按像素计算每项位移与指示条宽度。
+  const [barWidth, setBarWidth] = React.useState(0);
   const idx = Math.max(0, items.findIndex(it => it.key === value));
   const slide = useRef(new Animated.Value(idx)).current;
   React.useEffect(() => {
     Animated.spring(slide, {toValue: idx, useNativeDriver: true, speed: 22, bounciness: 4}).start();
   }, [idx, slide]);
   const n = Math.max(1, items.length);
+  const itemW = barWidth > 0 ? (barWidth - 6) / n : 0; // 容器左右各 3px padding
   const indicatorX = slide.interpolate({
     inputRange: items.map((_, i) => i),
-    // translateX 百分比相对指示条自身宽度；每项等宽，滑到第 i 项即 i * 100%
-    outputRange: items.map((_, i) => `${i * 100}%`),
+    outputRange: items.map((_, i) => i * itemW),
   });
   return (
-    <View style={[s.segment, {backgroundColor: t.panel, borderColor: t.line}]}>
+    <View onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
+      style={[s.segment, {backgroundColor: t.panel, borderColor: t.line}]}>
       <Animated.View style={[s.segIndicator, {
         backgroundColor: t.accent,
-        width: `${(100 - 6) / n}%`,
+        width: itemW,
         transform: [{translateX: indicatorX}],
       }]} />
       {items.map(it => {
