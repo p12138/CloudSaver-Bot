@@ -3,37 +3,12 @@ import {View, Text} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {Segmented, Screen, SectionTitle, Notice, Plate, DashboardHero, MetricTile, FeatureCard, ProgressRail} from '../components';
-import {BrandGlyph, BRAND_ICONS, useBrand} from '../brand';
 import {useTheme} from '../ThemeContext';
 import SearchScreen from './SearchScreen';
 import WatchScreen from './WatchScreen';
 import DriveScreen from './DriveScreen';
 import WechatScreen from './WechatScreen';
 import SettingsScreen from './SettingsScreen';
-
-/** 顶栏：品牌徽标 + CLOUDSAVER + 当前图标副标题（对应原型 header） */
-function BrandBar() {
-  const {theme: t} = useTheme();
-  const {icon} = useBrand();
-  return (
-    <View style={{marginHorizontal: 12, marginTop: 6, paddingHorizontal: 16, paddingVertical: 12,
-      borderRadius: 18, borderWidth: 1, borderColor: t.glassBorder,
-      backgroundColor: t.panel, overflow: 'hidden'}}>
-      <View pointerEvents="none" style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, backgroundColor: t.accent}} />
-      <View pointerEvents="none" style={{position: 'absolute', top: -50, right: -24, width: 150, height: 150, borderRadius: 75, backgroundColor: t.glow}} />
-      <View style={{flexDirection: 'row', alignItems: 'center'}}>
-        <BrandGlyph size={40} />
-        <View style={{marginLeft: 12, flex: 1}}>
-          <Text style={{color: t.text, fontSize: 18, fontWeight: '900', letterSpacing: 2.4}}>CLOUDSAVER</Text>
-          <Text style={{color: t.accent, fontSize: 10, letterSpacing: 2.2, marginTop: 2}}>{BRAND_ICONS[icon].sub.toUpperCase()}</Text>
-        </View>
-        <View style={{paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1, borderColor: t.accent, backgroundColor: t.ghost}}>
-          <Text style={{color: t.accent, fontSize: 10, fontWeight: '700'}}>{BRAND_ICONS[icon].name}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
 
 /** 网盘类：影视（搜索转存 + 追更合并入口）/ 网盘 */
 /** 影视概览首页（L1 内容架构）：Hero + 真实统计 + 模块入口宫格 + 数据脉搏。 */
@@ -92,8 +67,7 @@ export function NetdiskGroup() {
   };
   return (
     <View style={{flex: 1, backgroundColor: t.bg}}>
-      <View style={{height: 58}} />
-      <BrandBar />
+      <View style={{height: 72}} />
       <Segmented
         items={[
           {key: 'media', label: '影视'},
@@ -129,8 +103,7 @@ export function SettingsGroup() {
   const [tab, setTab] = useState('settings');
   return (
     <View style={{flex: 1, backgroundColor: t.bg}}>
-      <View style={{height: 58}} />
-      <BrandBar />
+      <View style={{height: 72}} />
       <Segmented
         items={[
           {key: 'settings', label: '设置'},

@@ -1,5 +1,5 @@
-import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Platform, StatusBar, StyleSheet, View} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Animated, Platform, StatusBar, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
@@ -28,6 +28,29 @@ import ModelScreen from './src/screens/ModelScreen';
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
+/** 顶部导航按钮：选中胶囊底 + 按压缩放反馈（scale 用数值，规避 0.3.4 闪退根因）。 */
+function CapsuleTabButton({onPress, accessibilityState, children}: any) {
+  const focused = accessibilityState?.selected;
+  const {theme: t} = useTheme();
+  const scale = useRef(new Animated.Value(1)).current;
+  const press = () => Animated.timing(scale, {toValue: 0.90, duration: 80, useNativeDriver: true}).start();
+  const release = () => Animated.timing(scale, {toValue: 1, duration: 130, useNativeDriver: true}).start();
+  const capBg = t.dark ? 'rgba(255,255,255,0.10)' : 'rgba(43,39,35,0.08)';
+  return (
+    <Animated.View style={{flex: 1, transform: [{scale}]}}>
+      <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected: !!focused}}
+        onPress={() => { release(); onPress && onPress(); }}
+        onPressIn={press} onPressOut={release} activeOpacity={1}
+        style={{flex: 1, alignItems: 'center', justifyContent: 'center'}}>
+        <View style={{minWidth: 86, paddingVertical: 7, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: focused ? capBg : 'transparent'}}>
+          {children}
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
 function MainTabs() {
   const {theme: t} = useTheme();
   return (
@@ -35,8 +58,9 @@ function MainTabs() {
       screenOptions={{
         // 各 Screen 已自带标题栏，隐藏导航 header 避免双重标题
         headerShown: false,
+        tabBarButton: CapsuleTabButton,
         tabBarActiveTintColor: t.accent,
-        tabBarInactiveTintColor: t.muted,
+        tabBarInactiveTintColor: t.dark ? '#6E665C' : '#A8A199',
         // bottom-tabs 6.x 无 tabBarPosition，用绝对定位把 tab bar 顶到最上方
         tabBarStyle: {
           position: 'absolute', top: 8, left: 12, right: 12,

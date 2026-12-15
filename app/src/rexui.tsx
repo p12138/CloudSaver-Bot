@@ -17,7 +17,7 @@ export function RexAtmosphere({children, style}: {children: React.ReactNode; sty
   return (
     <View style={[s.atmosphere, {backgroundColor: t.bg}, style]}>
       <Animated.View pointerEvents="none" style={[s.blobA, {backgroundColor: t.glow, transform: [{translateY: y}]}]} />
-      <View pointerEvents="none" style={[s.blobB, {backgroundColor: t.dark ? 'rgba(246,173,85,.10)' : 'rgba(201,116,31,.09)'}]} />
+      <View pointerEvents="none" style={[s.blobB, {backgroundColor: t.dark ? 'rgba(246,173,85,.04)' : 'rgba(201,116,31,.035)'}]} />
       <View pointerEvents="none" style={[s.grid, {borderColor: t.line}]} />
       {children}
     </View>
@@ -250,8 +250,8 @@ export function Skeleton({rows = 3}: {rows?: number}) {
 }
 const s = StyleSheet.create({
   atmosphere: {flex: 1, overflow: 'hidden'},
-  blobA: {position: 'absolute', top: -130, left: -90, width: 320, height: 320, borderRadius: 160, opacity: 0.55},
-  blobB: {position: 'absolute', top: 160, right: -120, width: 280, height: 280, borderRadius: 140, opacity: 0.7},
+  blobA: {position: 'absolute', top: -130, left: -90, width: 320, height: 320, borderRadius: 160, opacity: 0.30},
+  blobB: {position: 'absolute', top: 160, right: -120, width: 280, height: 280, borderRadius: 140, opacity: 0.38},
   grid: {position: 'absolute', top: 80, left: 18, right: 18, height: 1, borderTopWidth: 1, opacity: 0.35},
   plate: {borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12, overflow: 'hidden'},
   plateRail: {position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: 2, opacity: 0.9},
@@ -281,7 +281,7 @@ const s = StyleSheet.create({
   heatBar: {width: 20, borderRadius: 5},
   heatLabel: {fontSize: 9, marginTop: 6, textAlign: 'center'},
   dashHero: {position: 'relative', paddingTop: 8, marginBottom: 18, minHeight: 132},
-  dashOrb: {position: 'absolute', top: -30, right: -20, width: 140, height: 140, borderRadius: 70, opacity: 0.5},
+  dashOrb: {position: 'absolute', top: -30, right: -20, width: 140, height: 140, borderRadius: 70, opacity: 0.28},
   dashEyebrow: {fontSize: 11, fontWeight: '800', letterSpacing: 3},
   dashTitle: {fontSize: 36, fontWeight: '900', marginTop: 4},
   dashChip: {alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4, marginTop: 10},
