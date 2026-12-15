@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
+import {useNavigation} from '@react-navigation/native';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton, SourceBadge, FeatureCard, FilterChip, ToastBridge} from '../components';
 
@@ -8,6 +9,7 @@ interface Result { index: number; title: string; url: string; size?: string; qua
 
 export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
+  const navigation = useNavigation();
   const [keyword, setKeyword] = useState('');
   const [data, setData] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -69,13 +71,14 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
       <LoadDone running={busy} duration={1200} minShow={900} doneHold={700} doneText="检索完成" />
 
       {data ? (
-        <Card glow>
+        <Card glow onPress={() => (navigation as any).navigate('Hero', {data, keyword})}>
           <View style={s.posterRow}>
             {poster ? <Image source={{uri: poster}} style={s.poster} /> : null}
             <View style={s.meta}>
-              <Text style={[s.title, {color: t.text}]}>{data.title || keyword}</Text>
+              <Text style={[s.title, {color: t.text}]}>{data.movie?.title || data.title || keyword}</Text>
               <Text style={[s.sub, {color: t.muted}]}>
-                {[data.year, data.rating ? `★ ${data.rating}` : '', data.genre].filter(Boolean).join(' · ')}
+                {[data.movie?.year, data.movie?.rate ? `★ ${data.movie.rate}` : '',
+                  ...(Array.isArray(data.movie?.types) ? data.movie.types : [])].filter(Boolean).join(' · ') || '点按查看影视详情 →'}
               </Text>
             </View>
           </View>

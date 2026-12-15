@@ -114,6 +114,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         <Btn title="保存" kind="primary" onPress={async () => {
           try {
             await api.post('/api/settings/search', {
+              sources: ['pansou'],
               pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
             });
             setSheet(null); flash('搜索源已保存');
@@ -121,7 +122,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.21 (iOS)' : 'CloudSaver 0.3.21 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.22 (iOS)' : 'CloudSaver 0.3.22 (原生 · 内置服务)'} />
     </Screen>
   );
 }

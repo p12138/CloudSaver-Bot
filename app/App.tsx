@@ -26,6 +26,7 @@ import AuthScreen from './src/screens/AuthScreen';
 import {NetdiskGroup, SettingsGroup} from './src/screens/Groups';
 import LocalServiceScreen from './src/screens/LocalServiceScreen';
 import ModelScreen from './src/screens/ModelScreen';
+import HeroScreen from './src/screens/HeroScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -134,6 +135,7 @@ function RootStack({loggedIn, onLogin, onLogout}: {
                 options={{headerShown: false, title: 'CloudSaver'}}
               />
               <Stack.Screen name="Model" component={ModelScreen} options={{title: '模型配置'}} />
+              <Stack.Screen name="Hero" component={HeroScreen} options={{headerShown: false}} />
             </Stack.Navigator>
           ) : (
             <Stack.Navigator>
@@ -155,25 +157,37 @@ export default function App() {
   useEffect(() => {
     (async () => {
       await api.load();
-      // 安卓端开箱即用：自动拉起 App 内置后端并走回环自连，
-      // 无需用户手填地址（截图里把端口填成 18790 就会连不上）。
-      if (Platform.OS === 'android') {
-        try {
-          const res = await PythonService.start(LOCAL_HOST, LOCAL_PORT, api.token || '');
-          const started = res.startsWith('started') || res === 'already-running';
-          // 无配置，或之前存的是本机地址（端口可能填错）——统一纠正到本机内置服务。
-          if (started && (!api.base || isLocalAddress(api.base))) {
-            await api.setBase(LOCAL_BASE);
-            // uvicorn 在后台线程启动，给一点时间完成 listen，避免首个探测失败。
-            await new Promise(r => setTimeout(r, 800));
-          }
-        } catch (_) {
-          // 启动失败不影响后续：若用户已配置外部服务器地址仍可正常使用。
-        }
+      // 先把内存地址准备好，UI 立刻渲染；后端启动放到后台，不再阻塞首屏。
+      if (Platform.OS === 'android' && (!api.base || isLocalAddress(api.base))) {
+        api.base = LOCAL_BASE;
+        api.setBase(LOCAL_BASE).catch(() => {});
       }
       setLoggedIn(Boolean(api.sid || api.token));
       setReady(true);
-    })().catch(() => setReady(true));
+
+      if (Platform.OS !== 'android') { api.markBackendReady(); return; }
+      (async () => {
+        try {
+          const res = await PythonService.start(LOCAL_HOST, LOCAL_PORT, api.token || '');
+          const started = res.startsWith('started') || res === 'already-running';
+          if (started && (!api.base || isLocalAddress(api.base))) {
+            api.base = LOCAL_BASE;
+            api.setBase(LOCAL_BASE).catch(() => {});
+          }
+          const deadline = Date.now() + 5000;
+          while (Date.now() < deadline) {
+            try {
+              const r = await fetch(`${LOCAL_BASE}/api/health`, {headers: {Accept: 'application/json'}});
+              if (r.ok) break;
+            } catch (_) {}
+            await new Promise(r => setTimeout(r, 120));
+          }
+        } catch (_) {
+          // 启动失败不阻塞 UI：请求层会在超时后自己放行，外部服务器地址仍可正常使用。
+        }
+        api.markBackendReady();
+      })();
+    })().catch(() => { api.markBackendReady(); setReady(true); });
   }, []);
 
   const logout = () => {

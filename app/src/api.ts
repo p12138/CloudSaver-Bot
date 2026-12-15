@@ -21,6 +21,8 @@ class Api {
   base = DEFAULT_BASE;
   sid = '';
   token = '';
+  private backendReady = false;
+  private backendWaiters: Array<() => void> = [];
 
   async load() {
     const [base, sid, token] = await Promise.all([
@@ -31,6 +33,26 @@ class Api {
     this.base = (base || DEFAULT_BASE).replace(/\/$/, '');
     this.sid = sid || '';
     this.token = token || '';
+  }
+
+  /** 本机后端启动期间，让页面先渲染，请求在底层短暂等待后端就绪。 */
+  markBackendReady() {
+    if (this.backendReady) return;
+    this.backendReady = true;
+    const waiters = this.backendWaiters.slice();
+    this.backendWaiters = [];
+    waiters.forEach(fn => fn());
+  }
+
+  private waitBackend(timeoutMs = 8000): Promise<void> {
+    const local = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(this.base);
+    if (!local || this.backendReady) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      const timer = setTimeout(finish, timeoutMs);
+      this.backendWaiters.push(() => { clearTimeout(timer); finish(); });
+    });
   }
 
   async setBase(url: string) {
@@ -79,6 +101,7 @@ class Api {
 
   async request<T = any>(path: string, opts: {method?: string; body?: any} = {}): Promise<T> {
     const method = opts.method || 'GET';
+    await this.waitBackend();
     let res: Response;
     try {
       res = await fetch(`${this.base}${path}`, {
