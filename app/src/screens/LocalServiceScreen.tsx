@@ -14,7 +14,7 @@ export default function LocalServiceScreen() {
   const running = local.status === 'running';
 
   return (
-    <Screen title="本机服务">
+    <Screen>
       <PanelHead eyebrow="Local Engine" title="本机服务"
         desc="把手机变成服务器，局域网内其他设备也能访问。" />
 

@@ -41,12 +41,12 @@ const night: Theme = {
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
-  // 纯白毛玻璃底：纯白背景 + 半透明白面板 + 细亮边；装饰光斑极淡，干净不杂乱。
+  // 纯净白毛玻璃底：纯白背景 + 真 BlurView 导航模糊 + 半透明白面板 + 细亮边，无任何彩色光斑。
   bg: '#FFFFFF', bg2: '#F7F7F7', text: '#2B2723', textDim: '#4A443C', muted: '#6B645A',
   accent: '#5C554C', accentDeep: '#413B34', gold: '#B4762F', panel: 'rgba(255,255,255,0.75)',
   inputBg: 'rgba(43,39,35,0.06)', line: 'rgba(43,39,35,0.14)', danger: '#B4483F', onAccent: '#FFFFFF',
   glassBorder: 'rgba(255,255,255,0.90)', hi: 'rgba(255,255,255,0.60)',
-  glow: 'rgba(180,118,47,0.06)', overlay: 'rgba(43,39,35,0.035)',
+  glow: 'rgba(43,39,35,0.10)', overlay: 'rgba(43,39,35,0.035)',
   ok: '#4A8C6B', ghost: 'rgba(43,39,35,0.07)',
 };
 

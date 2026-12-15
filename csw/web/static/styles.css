@@ -38,7 +38,7 @@
 /* ---------- Token：浅色（day） ---------- */
 [data-theme="day"]{
   color-scheme:light;
-  --bg:#F7F5F1; --bg2:#EFEBE4;
+  --bg:#FFFFFF; --bg2:#FFFFFF;
   --panel:rgba(255,255,255,.75); --panel-solid:#FFFFFF;
   --glass-line:rgba(43,39,35,.12); --glass-line-soft:rgba(43,39,35,.07);
   --phosphor:#5C554C; --phosphor-deep:#413B34; --amber:#B4762F;
@@ -64,7 +64,7 @@
 @media (prefers-color-scheme:light){
   [data-theme="system"]{
     color-scheme:light;
-    --bg:#F7F5F1; --bg2:#EFEBE4;
+    --bg:#FFFFFF; --bg2:#FFFFFF;
     --panel:rgba(255,255,255,.75); --panel-solid:#FFFFFF;
     --glass-line:rgba(43,39,35,.12); --glass-line-soft:rgba(43,39,35,.07);
     --phosphor:#5C554C; --phosphor-deep:#413B34; --amber:#B4762F;
@@ -345,3 +345,7 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
   .actions button{min-height:40px}
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* 纯白毛玻璃：浅色主题去背景彩色光斑，深色保留氛围层次 */
+[data-theme="day"] body{background-image:none}
+@media (prefers-color-scheme: light){[data-theme="system"] body{background-image:none}}

@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Platform, StatusBar, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
+import {BlurView} from '@react-native-community/blur';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
@@ -65,9 +66,14 @@ function MainTabs() {
         tabBarStyle: {
           position: 'absolute', top: 8, left: 12, right: 12,
           height: 60, borderRadius: 18, borderWidth: 1, borderColor: t.glassBorder,
-          backgroundColor: t.panel, overflow: 'hidden', elevation: 0,
-          shadowColor: t.glow, shadowOpacity: 0.30, shadowRadius: 22,
+          backgroundColor: 'transparent', overflow: 'hidden', elevation: 0,
+          shadowColor: 'rgba(43,39,35,0.12)', shadowOpacity: 0.30, shadowRadius: 22,
         },
+        tabBarBackground: () => (
+          <BlurView blurType={t.dark ? 'dark' : 'light'} blurAmount={14}
+            reducedTransparencyFallbackColor={t.dark ? 'rgba(16,14,11,0.92)' : 'rgba(255,255,255,0.92)'}
+            style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0}} />
+        ),
         headerStyle: {backgroundColor: t.panel},
         headerTintColor: t.text,
         headerTitleStyle: {fontWeight: '700'},

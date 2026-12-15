@@ -118,7 +118,6 @@ export function Screen({children, title, right, topInset = true, embedded = fals
   const {theme: t} = useTheme();
   return (
     <RexAtmosphere style={s.screen}>
-      <View pointerEvents="none" style={[s.ambient, {backgroundColor: t.glow}]} />
       {title && !embedded ? (
         <View style={[s.header, {borderBottomColor: t.line, backgroundColor: t.bg2}]}>
           <Text style={[s.headerText, {color: t.text}]}>{title}</Text>
@@ -141,7 +140,6 @@ export function PanelHead({eyebrow, title, desc}: {eyebrow?: string; title: stri
   const {theme: t} = useTheme();
   return (
     <View style={s.panelHead}>
-      <View pointerEvents="none" style={[s.heroOrb, {backgroundColor: t.glow}]} />
       {eyebrow ? <View style={[s.heroChip, {borderColor: t.accent, backgroundColor: t.ghost}]}>
         <View style={[s.heroChipDot, {backgroundColor: t.accent}]} />
         <Text style={[s.heroChipText, {color: t.accent}]}>{eyebrow.toUpperCase()}</Text>
@@ -176,7 +174,7 @@ export function Card({children, onPress, glow}: {
       {
         backgroundColor: t.panel,
         borderColor: glow ? t.accent : t.glassBorder,
-        shadowColor: glow ? t.accent : (t.dark ? '#000' : '#1b2b3a'),
+        shadowColor: glow ? t.accent : (t.dark ? '#000' : 'rgba(43,39,35,0.16)'),
         shadowOpacity: glow ? 0.34 : (t.dark ? 0.5 : 0.12),
         shadowRadius: glow ? 18 : 12,
         elevation: glow ? 10 : 6,
