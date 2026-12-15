@@ -6,10 +6,12 @@ import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
 import {BrandSwitcher, BRAND_ICONS, useBrand} from '../brand';
 import {THEME_ORDER, THEME_LABELS, ThemeChoice} from '../theme';
-import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet} from '../components';
+import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet, Segmented} from '../components';
+import {useGlass, GlassSlider} from '../glass';
 
 export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t, name: themeName, setTheme} = useTheme();
+  const {blur, mode, setMode} = useGlass();
   const {icon} = useBrand();
   const navigation = useNavigation();
   const {signOut} = useAuth();
@@ -57,6 +59,17 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
           );
         })}
       </View>
+
+      <SectionTitle>玻璃质感 · 导航毛玻璃强度</SectionTitle>
+      <Card>
+        <Segmented items={[{key: 'blur', label: '仅模糊'}, {key: 'glass', label: '玻璃质感'}]}
+          value={mode} onChange={k => setMode(k as 'blur' | 'glass')} />
+        <GlassSlider />
+        <Text style={[s.hintCenter, {color: t.muted}]}>
+          {mode === 'glass' ? '玻璃质感：模糊 + 玻璃叠层' : '仅模糊：只调模糊强度'}
+          {' · '}当前 {blur}/25（越大越毛，越小越透明）
+        </Text>
+      </Card>
 
       <SectionTitle>连接</SectionTitle>
       <Card>
@@ -108,7 +121,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.20 (iOS)' : 'CloudSaver 0.3.20 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.21 (iOS)' : 'CloudSaver 0.3.21 (原生 · 内置服务)'} />
     </Screen>
   );
 }

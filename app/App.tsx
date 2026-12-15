@@ -9,6 +9,7 @@ import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 
 import {ThemeProvider, useTheme} from './src/ThemeContext';
 import {ToastProvider} from './src/toast';
+import {GlassProvider, useGlass} from './src/glass';
 import {BrandProvider} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
@@ -54,6 +55,7 @@ function CapsuleTabButton({onPress, accessibilityState, children}: any) {
 
 function MainTabs() {
   const {theme: t} = useTheme();
+  const {blur, mode} = useGlass();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -70,9 +72,16 @@ function MainTabs() {
           shadowColor: 'rgba(43,39,35,0.12)', shadowOpacity: 0.30, shadowRadius: 22,
         },
         tabBarBackground: () => (
-          <BlurView blurType={t.dark ? 'dark' : 'light'} blurAmount={14}
-            reducedTransparencyFallbackColor={t.dark ? 'rgba(16,14,11,0.92)' : 'rgba(255,255,255,0.92)'}
-            style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0}} />
+          <View pointerEvents="none" style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0}}>
+            <BlurView key={`${blur}-${mode}`} blurType={t.dark ? 'dark' : 'light'} blurAmount={blur}
+              reducedTransparencyFallbackColor={t.dark ? 'rgba(16,14,11,0.92)' : 'rgba(255,255,255,0.92)'}
+              style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0}} />
+            {mode === 'glass' && (
+              <View style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+                backgroundColor: t.dark ? 'rgba(16,14,11,1)' : 'rgba(255,255,255,1)',
+                opacity: (blur / 25) * 0.22}} />
+            )}
+          </View>
         ),
         headerStyle: {backgroundColor: t.panel},
         headerTintColor: t.text,
@@ -184,15 +193,17 @@ export default function App() {
     <GestureHandlerRootView style={s.root}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <ToastProvider>
-            <BrandProvider>
-              <RootStack
-                loggedIn={loggedIn}
-                onLogin={() => setLoggedIn(true)}
-                onLogout={logout}
-              />
-            </BrandProvider>
-          </ToastProvider>
+          <GlassProvider>
+            <ToastProvider>
+              <BrandProvider>
+                <RootStack
+                  loggedIn={loggedIn}
+                  onLogin={() => setLoggedIn(true)}
+                  onLogout={logout}
+                />
+              </BrandProvider>
+            </ToastProvider>
+          </GlassProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
