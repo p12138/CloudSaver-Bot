@@ -5,7 +5,7 @@ import {useNavigation} from '@react-navigation/native';
 import {useTheme} from '../ThemeContext';
 import {Screen, Card, SectionTitle, PanelHead, SearchExpand, LoadDone, CartButton, SourceBadge, FeatureCard, FilterChip, ToastBridge} from '../components';
 
-interface Result { index: number; title: string; url: string; size?: string; quality?: string; }
+interface Result { index: number; title: string; url: string; size?: string; quality?: string; validity?: string; checked_at?: number; }
 
 export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t} = useTheme();
@@ -98,7 +98,10 @@ export default function SearchScreen({embedded = false}: {embedded?: boolean}) {
           <SourceBadge text={String(r.index)} />
           <View style={s.itemBody}>
             <Text style={[s.itemTitle, {color: t.text}]} numberOfLines={2}>{r.title}</Text>
-            <Text style={[s.itemMeta, {color: t.muted}]}>{[r.quality, r.size].filter(Boolean).join(' · ')}</Text>
+            <Text style={[s.itemMeta, {color: t.muted}]}>
+              {[r.quality, r.size].filter(Boolean).join(' · ')}
+              {r.validity ? ` · ${r.validity === '有效' ? '✓ 链接有效' : r.validity === '失效' ? '✗ 链接失效' : '? 未检测'}` : ''}
+            </Text>
           </View>
           <CartButton compact added={!!saved[r.index]} busy={saving === r.index} onAdd={() => save(r.index)} />
         </View>

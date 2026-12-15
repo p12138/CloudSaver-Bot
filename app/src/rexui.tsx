@@ -81,7 +81,7 @@ export function CompactSheet({visible, title, onClose, children}: {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity activeOpacity={1} onPress={onClose} style={[s.sheetMask, {backgroundColor: t.dark ? 'rgba(0,0,0,.58)' : 'rgba(8,20,28,.38)'}]} />
-      <View style={[s.sheet, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+      <View style={[s.sheet, {backgroundColor: t.dark ? '#1A1A1A' : '#FFFFFF', borderColor: t.glassBorder}]}>
         <View style={[s.sheetHandle, {backgroundColor: t.glassBorder}]} />
         <Text style={[s.sheetTitle, {color: t.text}]}>{title}</Text>
         {children}

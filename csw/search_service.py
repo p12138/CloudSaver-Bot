@@ -6,7 +6,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
-_NO_SOURCES = "没有可用的搜索源，请在 config.json 的 search.sources 配置 pansou 或 cloudsaver"
+_NO_SOURCES = "没有可用的搜索源，请在 config.json 的 search.sources 配置 pansou 或 external:*"
 _VALID_SOURCES = ("pansou", "cloudsaver")
 
 
@@ -27,6 +27,20 @@ def build_sources(config, mods) -> dict[str, object]:
             cloudsaver_config.base_url, cloudsaver_config.username,
             cloudsaver_config.password,
         )
+    # 自定义资源站：注册为 ext:<name>，参与统一搜索/排序/探测
+    for idx, src in enumerate(getattr(search, "external_sources", []) or []):
+        if not isinstance(src, dict) or not src.get("enabled", True):
+            continue
+        name = str(src.get("name") or f"站点{idx + 1}").strip()
+        tpl = str(src.get("url_template") or "").strip()
+        if not tpl or "{keyword}" not in tpl:
+            continue
+        try:
+            sources[f"ext:{name}"] = mods["GenericSourceClient"](
+                name, tpl, timeout=getattr(search, "pansou_timeout", 15)
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("资源站 %s 注册失败：%s", name, exc)
     return sources
 
 
@@ -45,7 +59,12 @@ class SearchService:
     def search(self, keyword: str, source: str | None = None):
         requested = getattr(getattr(self.config, "search", None), "sources", ["pansou"])
         names = list(requested or []) if source in (None, "auto") else [source]
-        names = list(dict.fromkeys(name for name in names if name in _VALID_SOURCES))
+        # 并入已启用的自定义资源站
+        names += [n for n in self.sources if n.startswith("ext:")]
+        names = list(dict.fromkeys(
+            name for name in names
+            if name in _VALID_SOURCES or name.startswith("ext:")
+        ))
         if not names:
             raise SearchError(_NO_SOURCES)
 

@@ -9,6 +9,7 @@ import WatchScreen from './WatchScreen';
 import DriveScreen from './DriveScreen';
 import WechatScreen from './WechatScreen';
 import SettingsScreen from './SettingsScreen';
+import PosterWallScreen from './PosterWallScreen';
 
 /** 网盘类：影视（搜索转存 + 追更合并入口）/ 网盘 */
 /** 影视概览首页（L1 内容架构）：Hero + 真实统计 + 模块入口宫格 + 数据脉搏。 */
@@ -27,6 +28,7 @@ function MediaHome({onOpen}: {onOpen: (k: string) => void}) {
     {key: 'search', icon: '⌕', title: '全网搜索', desc: '多源聚合 · 一键转存', tone: 'accent' as const},
     {key: 'watch', icon: '▤', title: '追更中心', desc: '定时探测 · 自动沉淀', tone: 'gold' as const},
     {key: 'drive', icon: '▣', title: '网盘文件', desc: '目录浏览 · 分享管理', tone: 'ok' as const},
+    {key: 'poster', icon: '▦', title: '海报墙', desc: '豆瓣/TMDB · 海报入库', tone: 'gold' as const},
     {key: 'local', icon: '◈', title: '本机服务', desc: '手机即服务器 · 局域网', tone: 'accent' as const},
   ];
   return (
@@ -61,7 +63,7 @@ export function NetdiskGroup() {
   const [tab, setTab] = useState('media');
   const [mediaTab, setMediaTab] = useState('home');
   const openTile = (k: string) => {
-    if (k === 'search' || k === 'watch') setMediaTab(k);
+    if (k === 'search' || k === 'watch' || k === 'poster') setMediaTab(k);
     else if (k === 'drive') setTab('drive');
     else if (k === 'local') (navigation as any).navigate('Local');
   };
@@ -84,12 +86,14 @@ export function NetdiskGroup() {
                 {key: 'home', label: '概览'},
                 {key: 'search', label: '搜索转存'},
                 {key: 'watch', label: '追更'},
+                {key: 'poster', label: '海报墙'},
               ]}
               value={mediaTab}
               onChange={setMediaTab}
             />
             {mediaTab === 'home' ? <MediaHome onOpen={openTile} /> :
-              mediaTab === 'search' ? <SearchScreen embedded /> : <WatchScreen embedded />}
+              mediaTab === 'search' ? <SearchScreen embedded /> :
+              mediaTab === 'poster' ? <PosterWallScreen embedded /> : <WatchScreen embedded />}
           </View>
         ) : <DriveScreen embedded />}
       </View>

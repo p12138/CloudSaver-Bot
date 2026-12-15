@@ -24,6 +24,8 @@ class SearchConfig:
     quark_cookie: str = ""
     # text：海报图 + 文字列表（手机上更好读）；card：一图流卡片墙
     reply_style: str = "text"
+    # 自定义资源站：[{"name": 名称, "url_template": "https://.../{keyword}", "enabled": bool}]
+    external_sources: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -33,6 +35,15 @@ class SaveConfig:
     max_wait: int = 90
     batch_size: int = 50
     max_depth: int = 3
+
+
+@dataclass
+class MediaConfig:
+    """媒体源凭证：豆瓣 Cookie、TMDB v3 API Key 与想看清单用户ID，默认空由用户自填。"""
+    douban_cookie: str = ""
+    tmdb_api_key: str = ""
+    # 豆瓣想看清单订阅：纯数字用户ID列表，免登录抓 movie.douban.com/people/{id}/wish
+    douban_wish_users: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -151,6 +162,7 @@ class AppConfig:
     manage: ManageConfig = field(default_factory=ManageConfig)
     im: ImConfig = field(default_factory=ImConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
+    media: MediaConfig = field(default_factory=MediaConfig)
     source_path: str = ""
 
     @classmethod
@@ -172,6 +184,7 @@ class AppConfig:
         search_raw = data.get("search") or {}
         save_raw = data.get("save") or {}
         llm_raw = data.get("llm") or {}
+        media_raw = data.get("media") or {}
         valid_sources = ("pansou", "cloudsaver")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
@@ -189,6 +202,10 @@ class AppConfig:
                 pansou_refresh=bool(search_raw.get("pansou_refresh", False)),
                 quark_cookie=search_raw.get("quark_cookie") or "",
                 reply_style=reply_style,
+                external_sources=[
+                    src for src in (search_raw.get("external_sources") or [])
+                    if isinstance(src, dict) and src.get("url_template") and "{keyword}" in str(src.get("url_template"))
+                ],
             ),
             save=SaveConfig(
                 max_wait=max(10, int(save_raw.get("max_wait") or 90)),
@@ -245,6 +262,14 @@ class AppConfig:
                 model=str(llm_raw.get("model") or "").strip(),
                 max_tool_rounds=max(1, int(llm_raw.get("max_tool_rounds") or 4)),
             ),
+            media=MediaConfig(
+                douban_cookie=str(media_raw.get("douban_cookie") or "").strip(),
+                tmdb_api_key=str(media_raw.get("tmdb_api_key") or "").strip(),
+                douban_wish_users=[
+                    str(uid).strip() for uid in (media_raw.get("douban_wish_users") or [])
+                    if str(uid).strip().isdigit()
+                ],
+            ),
             source_path=str(raw_path),
         )
         if cfg.llm.base_url and not cfg.llm.base_url.endswith("/v1"):
@@ -272,6 +297,10 @@ class AppConfig:
             self.llm.api_key = v
         if v := os.environ.get("LLM_MODEL"):
             self.llm.model = v
+        if v := os.environ.get("TMDB_API_KEY"):
+            self.media.tmdb_api_key = v
+        if v := os.environ.get("DOUBAN_COOKIE"):
+            self.media.douban_cookie = v
 
     @property
     def path(self) -> Path:
@@ -309,6 +338,7 @@ class AppConfig:
             "manage": asdict(self.manage),
             "im": asdict(self.im),
             "llm": asdict(self.llm),
+            "media": asdict(self.media),
         }
 
     def apply_runtime_overrides(self, quark_cookie: str = "", pansou_base_url: str = "") -> None:
@@ -348,4 +378,7 @@ class AppConfig:
             "llm": f"enabled={self.llm.enabled} base_url={self.llm.base_url or '(未设置)'} "
                    f"model={self.llm.model or '(未设置)'} api_key={mask(self.llm.api_key, 4)} "
                    f"max_tool_rounds={self.llm.max_tool_rounds}",
+            "媒体源": f"douban_cookie={mask(self.media.douban_cookie, 6)} "
+                   f"tmdb_api_key={mask(self.media.tmdb_api_key, 4)} "
+                   f"wish_users={self.media.douban_wish_users}",
         }

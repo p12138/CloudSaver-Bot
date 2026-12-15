@@ -64,15 +64,44 @@ def clean_title(raw: str) -> str:
 
 
 class DoubanClient:
-    def __init__(self, timeout: int = 15) -> None:
+    def __init__(self, timeout: int = 15, cookie: str = "") -> None:
         self.timeout = timeout
+        self.cookie = (cookie or "").strip()
+
+    def _headers(self) -> dict[str, str]:
+        headers = dict(_HEADERS)
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        return headers
+
+    def login(self, username: str, password: str) -> dict:
+        """账号密码换 Cookie。豆瓣风控严格，多数情况要验证码，由上层切粘贴引导。"""
+        try:
+            session = requests.Session()
+            payload = {
+                "name": username, "password": password,
+                "remember": "true", "ticket": "", "random": "",
+            }
+            response = session.post(
+                "https://accounts.douban.com/j/mobile/login/basic",
+                data=payload, headers=_HEADERS, timeout=self.timeout, allow_redirects=True,
+            )
+            data = response.json()
+            if data.get("status") == "success":
+                cookie = "; ".join(f"{k}={v}" for k, v in session.cookies.items())
+                return {"ok": True, "cookie": cookie, "message": "登录成功"}
+            msg = str(data.get("description") or data.get("message") or "登录失败")
+            need_captcha = "captcha" in msg.lower() or "验证" in msg
+            return {"ok": False, "need_captcha": need_captcha, "message": msg}
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            return {"ok": False, "message": f"登录失败：{exc}"}
 
     def search(self, keyword: str, limit: int = 5) -> list[dict]:
         try:
             response = requests.get(
                 "https://movie.douban.com/j/subject_suggest",
                 params={"q": keyword},
-                headers=_HEADERS,
+                headers=self._headers(),
                 timeout=self.timeout,
             )
             if response.status_code != 200:
@@ -118,7 +147,7 @@ class DoubanClient:
             candidates = poster_variants(url)
             for candidate in candidates:
                 try:
-                    response = requests.get(candidate, headers=_HEADERS, timeout=self.timeout)
+                    response = requests.get(candidate, headers=self._headers(), timeout=self.timeout)
                     content_type = response.headers.get("Content-Type", "")
                     data = response.content
                     if (response.status_code == 200 and content_type.startswith("image/")
@@ -133,12 +162,81 @@ class DoubanClient:
             logger.warning("豆瓣海报下载失败：%s", exc)
             return None
 
+    def wish_list(self, user_id: str, limit: int = 30) -> list[dict]:
+        """抓公开「想看」清单，返回片名+海报+条目ID。免登录，用户ID为纯数字。"""
+        uid = str(user_id or "").strip()
+        if not uid.isdigit():
+            return []
+        try:
+            response = requests.get(
+                f"https://movie.douban.com/people/{uid}/wish",
+                params={"start": 0, "count": max(limit, 30)},
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                logger.warning("豆瓣想看页返回 HTTP %s (uid=%s)", response.status_code, uid)
+                return []
+            html = response.text
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("豆瓣想看页抓取失败 (uid=%s)：%s", uid, exc)
+            return []
+
+        # 每条：<div class="item comment-item" ...> 里的 <a title="片名" href=".../subject/ID/">
+        #       和 <img ... src="海报">
+        blocks = re.split(r'<div class="item comment-item"', html)[1:]
+        out: list[dict] = []
+        for block in blocks:
+            title_m = re.search(r'<a[^>]*title="([^"]+)"[^>]*class="nbg"', block)
+            img_m = re.search(r'<img[^>]+src="([^"]+)"', block)
+            href_m = re.search(r'href="https://movie\.douban\.com/subject/(\d+)/"', block)
+            if not (title_m and img_m):
+                continue
+            out.append({
+                "title": clean_title(title_m.group(1)),
+                "img": img_m.group(1),
+                "id": href_m.group(1) if href_m else "",
+            })
+            if len(out) >= limit:
+                break
+        return out
+
+    def daily_recommend(self, tag: str = "热门", limit: int = 30) -> list[dict]:
+        """抓公开榜单（每日推荐），免登录。tag 支持 热门/最新/经典/冷门佳片。"""
+        try:
+            response = requests.get(
+                "https://movie.douban.com/j/search_subjects",
+                params={"type": "movie", "tag": tag, "sort": "recommend",
+                        "page_limit": max(limit, 30), "page_start": 0},
+                headers=self._headers(), timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                logger.warning("豆瓣榜单返回 HTTP %s", response.status_code)
+                return []
+            subjects = (response.json() or {}).get("subjects") or []
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logger.warning("豆瓣榜单抓取失败：%s", exc)
+            return []
+        out: list[dict] = []
+        for row in subjects:
+            img = str(row.get("cover") or "")
+            if not img:
+                continue
+            out.append({
+                "title": clean_title(str(row.get("title") or "")),
+                "img": img, "id": str(row.get("id") or ""),
+                "rate": str(row.get("rate") or ""), "year": "",
+            })
+            if len(out) >= limit:
+                break
+        return out
+
     def detail(self, subject_id: str) -> dict | None:
         try:
             response = requests.get(
                 "https://movie.douban.com/j/subject_abstract",
                 params={"subject_id": subject_id},
-                headers=_HEADERS,
+                headers=self._headers(),
                 timeout=self.timeout,
             )
             if response.status_code != 200:

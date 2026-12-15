@@ -125,6 +125,27 @@ class Api {
     return (await res.json()) as T;
   }
 
+  /** 媒体源凭证（豆瓣登录态 / TMDB Key / 想看用户ID） */
+  getMediaSettings() { return this.get<any>('/api/settings/media'); }
+  saveMediaSettings(body: {douban_cookie?: string; tmdb_api_key?: string; douban_wish_users?: string[]}) {
+    return this.post('/api/settings/media', body);
+  }
+  doubanLogin(username: string, password: string) {
+    return this.post<any>('/api/douban/login', {username, password});
+  }
+  getPosterWall(keyword: string) {
+    return this.get<any>('/api/poster-wall', {keyword});
+  }
+  getDoubanWish(limit = 30) {
+    return this.get<any>('/api/douban/wish', {limit: String(limit)});
+  }
+  checkConnections() {
+    return this.get<any>('/api/connections/check');
+  }
+  getDoubanDaily(tag = '热门', limit = 30) {
+    return this.get<any>('/api/douban/daily', {tag, limit: String(limit)});
+  }
+
   get<T = any>(p: string, query?: Record<string, string>) {
     if (query) {
       const qs = Object.entries(query).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');

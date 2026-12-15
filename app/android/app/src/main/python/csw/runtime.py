@@ -26,6 +26,9 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     utils = importlib.import_module("csw.utils")
     manifest = importlib.import_module("csw.manifest")
     managelog = importlib.import_module("csw.managelog")
+    tmdb = importlib.import_module("csw.tmdb")
+    generic_source = importlib.import_module("csw.generic_source")
+    link_validity = importlib.import_module("csw.link_validity")
     mods = {
         "AppConfig": importlib.import_module("csw.config").AppConfig,
         "PanSouClient": pansou.PanSouClient, "PanSouError": pansou.PanSouError,
@@ -33,6 +36,10 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
         "quark_cookie": search_service.quark_cookie,
         "CloudSaverClient": cloudsaver.CloudSaverClient, "CloudSaverError": cloudsaver.CloudSaverError,
         "DoubanClient": douban.DoubanClient, "rank_items": rank.rank_items, "score_title": rank.score_title,
+        "TMDBClient": tmdb.TMDBClient, "TMDBError": tmdb.TMDBError,
+        "GenericSourceClient": generic_source.GenericSourceClient,
+        "GenericSourceError": generic_source.GenericSourceError,
+        "link_validity": link_validity,
         "QuarkShareProbe": quark_share.QuarkShareProbe, "ShareInfo": quark_share.ShareInfo,
         "QuarkSaver": quark_save.QuarkSaver, "SaveError": quark_save.SaveError,
         "SaveResult": quark_save.SaveResult,

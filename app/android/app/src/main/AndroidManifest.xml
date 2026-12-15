@@ -19,14 +19,14 @@
         android:windowSoftInputMode="adjustResize"
         android:exported="true" />
 
-      <!-- 桌面图标切换：4 个别名指向同一 MainActivity，仅一个 enabled。
-           targetActivity 需与 alias 同名属性；切换由 IconSwitchModule 控制。 -->
+      <!-- 桌面图标切换：4 个黑底流光白云别名指向同一 MainActivity，仅一个 enabled。
+           targetActivity 需与 alias 同名属性；切换由 IconSwitchModule 控制，冷启动时生效。 -->
       <activity-alias
-        android:name=".AliasNest"
+        android:name=".AliasFlux"
         android:targetActivity=".MainActivity"
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher_nest"
-        android:roundIcon="@mipmap/ic_launcher_nest_round"
+        android:icon="@mipmap/ic_launcher_flux"
+        android:roundIcon="@mipmap/ic_launcher_flux_round"
         android:enabled="true"
         android:exported="true">
         <intent-filter>
@@ -35,11 +35,11 @@
         </intent-filter>
       </activity-alias>
       <activity-alias
-        android:name=".AliasBookmark"
+        android:name=".AliasAurora"
         android:targetActivity=".MainActivity"
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher_bookmark"
-        android:roundIcon="@mipmap/ic_launcher_bookmark_round"
+        android:icon="@mipmap/ic_launcher_aurora"
+        android:roundIcon="@mipmap/ic_launcher_aurora_round"
         android:enabled="false"
         android:exported="true">
         <intent-filter>
@@ -48,11 +48,11 @@
         </intent-filter>
       </activity-alias>
       <activity-alias
-        android:name=".AliasCup"
+        android:name=".AliasEmber"
         android:targetActivity=".MainActivity"
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher_cup"
-        android:roundIcon="@mipmap/ic_launcher_cup_round"
+        android:icon="@mipmap/ic_launcher_ember"
+        android:roundIcon="@mipmap/ic_launcher_ember_round"
         android:enabled="false"
         android:exported="true">
         <intent-filter>
@@ -61,11 +61,11 @@
         </intent-filter>
       </activity-alias>
       <activity-alias
-        android:name=".AliasReel"
+        android:name=".AliasGlacier"
         android:targetActivity=".MainActivity"
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher_reel"
-        android:roundIcon="@mipmap/ic_launcher_reel_round"
+        android:icon="@mipmap/ic_launcher_glacier"
+        android:roundIcon="@mipmap/ic_launcher_glacier_round"
         android:enabled="false"
         android:exported="true">
         <intent-filter>

@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from csw.commands.search import search_items
-from csw.config import AppConfig, LlmConfig, SearchConfig, WatchItem
+from csw.config import AppConfig, LlmConfig, MediaConfig, SearchConfig, WatchItem
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
@@ -93,6 +93,7 @@ class SearchPayload(BaseModel):
 
 class SearchSettingsPayload(BaseModel):
     sources: list[str] = []
+    external_sources: list[dict] = []
     pansou_base_url: str = ""
     pansou_timeout: int = 20
     pansou_refresh: bool = False
@@ -101,6 +102,17 @@ class SearchSettingsPayload(BaseModel):
     cloudsaver_base_url: str = ""
     cloudsaver_username: str = ""
     cloudsaver_password: str = ""
+
+class MediaSettingsPayload(BaseModel):
+    douban_cookie: str = ""
+    tmdb_api_key: str = ""
+    douban_wish_users: list[str] = []
+
+
+class DoubanLoginPayload(BaseModel):
+    username: str = ""
+    password: str = ""
+
 
 class SavePayload(BaseModel):
     keyword: str
@@ -305,12 +317,24 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
     )
 
+    def media_settings_dict() -> dict:
+        cfg = state.config
+        media = getattr(cfg, "media", None)
+        return {
+            "douban_cookie": _mask(media.douban_cookie, 6) if media and media.douban_cookie else "",
+            "douban_configured": bool(media and media.douban_cookie),
+            "tmdb_api_key": _mask(media.tmdb_api_key, 4) if media and media.tmdb_api_key else "",
+            "tmdb_configured": bool(media and media.tmdb_api_key),
+            "douban_wish_users": list(getattr(media, "douban_wish_users", []) or []) if media else [],
+        }
+
     def search_settings_dict() -> dict:
         cfg = state.config
         cookie = cfg.search.quark_cookie
         return {
             "sources": [s for s in cfg.search.sources if s in SEARCH_SOURCE_OPTIONS],
             "available_sources": list(SEARCH_SOURCE_OPTIONS),
+            "external_sources": list(getattr(cfg.search, "external_sources", []) or []),
             "deprecated_sources": [s for s in cfg.search.sources if s not in SEARCH_SOURCE_OPTIONS],
             "pansou": {
                 "base_url": cfg.search.pansou_base_url,
@@ -500,6 +524,258 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         except Exception as exc:
             raise ApiError(f"连接失败：{exc}") from exc
 
+    @app.get("/api/settings/media")
+    async def get_media_settings():
+        return media_settings_dict()
+
+    @app.post("/api/settings/media")
+    async def post_media_settings(payload: MediaSettingsPayload):
+        cfg = state.config
+        if not hasattr(cfg, "media"):
+            raise ApiError("当前后端版本不支持媒体源配置")
+        media = cfg.media
+        provided = getattr(payload, "model_fields_set", None)
+        if provided is None:
+            provided = getattr(payload, "__fields_set__", set())
+        if "douban_cookie" in provided:
+            media.douban_cookie = payload.douban_cookie.strip()
+        if "tmdb_api_key" in provided:
+            media.tmdb_api_key = payload.tmdb_api_key.strip()
+        if "douban_wish_users" in provided:
+            media.douban_wish_users = [
+                str(uid).strip() for uid in (payload.douban_wish_users or [])
+                if str(uid).strip().isdigit()
+            ]
+        state.save_config()
+        return media_settings_dict()
+
+    @app.post("/api/douban/login")
+    async def douban_login(payload: DoubanLoginPayload):
+        client = state.active_mods()["DoubanClient"]()
+        result = await asyncio.to_thread(
+            client.login, payload.username.strip(), payload.password.strip()
+        )
+        if result.get("ok"):
+            cfg = state.config
+            if hasattr(cfg, "media"):
+                cfg.media.douban_cookie = result.get("cookie", "")
+                state.save_config()
+        return result
+
+    @app.get("/api/poster-wall")
+    async def poster_wall(keyword: str = ""):
+        kw = (keyword or "").strip()
+        if not kw:
+            raise ApiError("keyword 不能为空")
+        mods = state.active_mods()
+        cfg = state.config
+        media = getattr(cfg, "media", None)
+        api_key = getattr(media, "tmdb_api_key", "") if media else ""
+        errors: dict[str, str] = {}
+
+        def douban_task() -> list[dict]:
+            dc = mods["DoubanClient"](
+                timeout=8,
+                cookie=getattr(media, "douban_cookie", "") if media else "",
+            )
+            out = []
+            for row in dc.search(kw, 12):
+                if not row.get("img"):
+                    continue
+                out.append({
+                    "title": row.get("title", ""), "year": row.get("year", ""),
+                    "poster": row.get("img", ""), "id": row.get("id", ""),
+                    "source": "douban", "rate": "",
+                })
+            return out
+
+        def tmdb_task() -> list[dict]:
+            tc = mods["TMDBClient"](api_key, timeout=6)
+            out = []
+            for row in tc.search(kw, 8):
+                if not row.get("img"):
+                    continue
+                out.append({
+                    "title": row.get("title", ""), "year": row.get("year", ""),
+                    "poster": row.get("img", ""), "id": row.get("id", ""),
+                    "source": "tmdb", "rate": row.get("rate", ""),
+                })
+            return out
+
+        async def gather_one(name, fn):
+            try:
+                return await asyncio.to_thread(fn), None
+            except Exception as exc:  # noqa: BLE001
+                return [], str(exc)[:80]
+
+        tasks = [asyncio.create_task(gather_one("douban", douban_task))]
+        if api_key:
+            tasks.append(asyncio.create_task(gather_one("tmdb", tmdb_task)))
+        else:
+            errors["tmdb"] = "未配置 API Key"
+        gathered = await asyncio.gather(*tasks)
+        items: list[dict] = []
+        for (rows, err), name in zip(gathered, ["douban", "tmdb"] if api_key else ["douban"]):
+            items.extend(rows)
+            if err:
+                errors[name] = err
+        for it in items:
+            it["poster_url"] = _proxy_url(it["poster"])
+        return {
+            "items": items, "keyword": kw, "errors": errors,
+            "configured": bool(getattr(media, "douban_cookie", "") or api_key),
+        }
+
+    @app.get("/api/douban/wish")
+    async def douban_wish(limit: int = 30):
+        """聚合已订阅的豆瓣想看清单为海报墙条目（免登录）。"""
+        mods = state.active_mods()
+        cfg = state.config
+        media = getattr(cfg, "media", None)
+        users = list(getattr(media, "douban_wish_users", []) or []) if media else []
+        if not users:
+            raise ApiError("还没有配置豆瓣想看用户ID，请在设置 → 媒体源里添加")
+        cookie = getattr(media, "douban_cookie", "") if media else ""
+
+        def load_one(uid: str):
+            dc = mods["DoubanClient"](timeout=8, cookie=cookie)
+            out = []
+            for row in dc.wish_list(uid, limit):
+                if not row.get("img"):
+                    continue
+                out.append({
+                    "title": row.get("title", ""), "year": "",
+                    "poster": row.get("img", ""), "id": row.get("id", "") or uid,
+                    "source": "douban-wish", "rate": "",
+                })
+            return out
+
+        async def gather_one(uid):
+            try:
+                return await asyncio.to_thread(load_one, uid), None
+            except Exception as exc:  # noqa: BLE001
+                return [], str(exc)[:80]
+
+        tasks = [asyncio.create_task(gather_one(uid)) for uid in users[:5]]
+        gathered = await asyncio.gather(*tasks)
+        items: list[dict] = []
+        errors: dict[str, str] = {}
+        seen: set[str] = set()
+        for (rows, err), uid in zip(gathered, users[:5]):
+            if err:
+                errors[uid] = err
+            for it in rows:
+                key = it["title"]
+                if key in seen:
+                    continue
+                seen.add(key)
+                it["poster_url"] = _proxy_url(it["poster"])
+                items.append(it)
+        return {
+            "items": items, "users": users[:5], "errors": errors,
+            "configured": True,
+        }
+
+    @app.get("/api/douban/daily")
+    async def douban_daily(tag: str = "热门", limit: int = 30):
+        """每日推荐：豆瓣公开榜单（免登录），统一海报墙条目格式。"""
+        mods = state.active_mods()
+        media = getattr(state.config, "media", None)
+        cookie = getattr(media, "douban_cookie", "") if media else ""
+
+        def load():
+            dc = mods["DoubanClient"](timeout=8, cookie=cookie)
+            out = []
+            for row in dc.daily_recommend(tag, limit):
+                if not row.get("img"):
+                    continue
+                out.append({
+                    "title": row.get("title", ""), "year": row.get("year", ""),
+                    "poster": row.get("img", ""), "id": row.get("id", ""),
+                    "source": "douban-daily", "rate": row.get("rate", ""),
+                })
+            return out
+
+        try:
+            rows = await asyncio.to_thread(load)
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"每日推荐加载失败：{exc}") from exc
+        for it in rows:
+            it["poster_url"] = _proxy_url(it["poster"])
+        return {"items": rows, "tag": tag, "configured": True}
+
+    @app.get("/api/connections/check")
+    async def check_connections():
+        """并发检测 PanSou / 豆瓣 / TMDB / 夸克 Cookie 的连通性。
+        区分「网络不通」与「服务不可达」，每项返回 ok / latency_ms / message。"""
+        cfg = state.config
+        media = getattr(cfg, "media", None)
+
+        def probe(name: str, url: str, *, method: str = "GET",
+                  timeout: float = 6.0) -> dict:
+            start = time.monotonic()
+            try:
+                resp = httpx.request(method, url, timeout=timeout, follow_redirects=True)
+                ms = int((time.monotonic() - start) * 1000)
+                if 200 <= resp.status_code < 400:
+                    return {"name": name, "ok": True, "latency_ms": ms,
+                            "message": f"HTTP {resp.status_code}"}
+                if resp.status_code in (401, 403, 418):
+                    return {"name": name, "ok": True, "latency_ms": ms,
+                            "message": f"HTTP {resp.status_code}（可达·疑似反爬）"}
+                return {"name": name, "ok": False, "latency_ms": ms,
+                        "message": f"服务返回 HTTP {resp.status_code}"}
+            except httpx.TimeoutException:
+                ms = int((time.monotonic() - start) * 1000)
+                return {"name": name, "ok": False, "latency_ms": ms,
+                        "message": "超时：网络不通或服务不可达"}
+            except Exception as exc:  # noqa: BLE001
+                ms = int((time.monotonic() - start) * 1000)
+                return {"name": name, "ok": False, "latency_ms": ms,
+                        "message": f"连接失败：{str(exc)[:60]}"}
+
+        pansou = (cfg.search.pansou_base_url or "").rstrip("/")
+        api_key = getattr(media, "tmdb_api_key", "") if media else ""
+        checks = {
+            "pansou": (f"{pansou}/api/search?kw=test",) if pansou else None,
+            "douban": ("https://movie.douban.com/j/subject_suggest?q=test",),
+            "tmdb": (f"https://api.themoviedb.org/3/movie/popular?api_key={api_key}",) if api_key else None,
+        }
+        tasks = []
+        names = []
+        for name, args in checks.items():
+            if args is None:
+                continue
+            tasks.append(asyncio.create_task(asyncio.to_thread(probe, name, args[0])))
+            names.append(name)
+        # 夸克 cookie：用现有 drive list 探测，单独处理
+        quark_cookie = cfg.search.quark_cookie or ""
+        if quark_cookie:
+            async def quark_probe():
+                start = time.monotonic()
+                try:
+                    mods = state.active_mods()
+                    cookie = await asyncio.to_thread(mods["quark_cookie"], cfg, mods)
+                    if not cookie:
+                        return {"name": "quark", "ok": False, "latency_ms": 0, "message": "Cookie 已失效"}
+                    return {"name": "quark", "ok": True,
+                            "latency_ms": int((time.monotonic() - start) * 1000), "message": "Cookie 可用"}
+                except Exception as exc:  # noqa: BLE001
+                    return {"name": "quark", "ok": False, "latency_ms": 0,
+                            "message": f"校验失败：{str(exc)[:60]}"}
+            tasks.append(asyncio.create_task(quark_probe()))
+            names.append("quark")
+        results = await asyncio.gather(*tasks) if tasks else []
+        items = list(results)
+        for name, args in checks.items():
+            if args is None:
+                items.append({"name": name, "ok": False, "latency_ms": 0, "message": "未配置"})
+        if not quark_cookie:
+            items.append({"name": "quark", "ok": False, "latency_ms": 0, "message": "未配置 Cookie"})
+        order = {"pansou": 0, "douban": 1, "tmdb": 2, "quark": 3}
+        items.sort(key=lambda x: order.get(x.get("name"), 9))
+        return {"items": items, "all_ok": all(x["ok"] for x in items)}
+
     @app.get("/api/settings/search")
     async def get_search_settings():
         return search_settings_dict()
@@ -522,7 +798,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             for source in sources:
                 if source == "cloudsaver":
                     raise ApiError("CloudSaver 已从设置页下线，目前只支持 pansou 搜索源")
-                if source not in available:
+                if source not in available and not source.startswith("ext:"):
                     raise ApiError(f"未知搜索源：{source}")
         else:
             sources = list(old_search.sources)
@@ -550,6 +826,12 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         )
 
         quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
+        external_sources = (
+            [s for s in payload.external_sources
+             if isinstance(s, dict) and "{keyword}" in str(s.get("url_template") or "")]
+            if "external_sources" in provided
+            else list(getattr(old_search, "external_sources", []) or [])
+        )
         state.config.search = SearchConfig(
             sources=sources,
             pansou_base_url=pansou_base_url,
@@ -557,6 +839,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             pansou_refresh=pansou_refresh,
             quark_cookie=quark_cookie,
             reply_style=old_search.reply_style,
+            external_sources=external_sources,
         )
         state.save_config()
         return search_settings_dict()
@@ -837,6 +1120,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         try:
             data = await search_items(state.active_mods(), state.config, keyword)
             data["poster_url"] = _proxy_url(data.get("poster_url", ""))
+            lv = state.active_mods().get("link_validity")
+            if lv and data.get("results"):
+                lv.update(data["results"])
+                data["results"] = lv.annotate(data["results"])
             return data
         except Exception as exc:
             raise ApiError(f"搜索失败：{exc}") from exc
@@ -853,8 +1140,6 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         mods = state.active_mods()
         config = state.config
         try:
-            if config.save.engine != "quark":
-                raise ApiError("当前保存引擎不是 quark，网页转存暂不可用")
             cookie = await asyncio.to_thread(mods["quark_cookie"], config, mods)
             if not cookie:
                 raise ApiError("没有可用的夸克 cookie")
@@ -1071,8 +1356,9 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             raise ApiError("无效海报地址")
         import requests
         try:
+            referer = "https://www.themoviedb.org/" if "tmdb" in url else "https://movie.douban.com/"
             response = await asyncio.to_thread(
-                requests.get, url, headers={"Referer": "https://movie.douban.com/"}, timeout=15,
+                requests.get, url, headers={"Referer": referer}, timeout=15,
             )
             response.raise_for_status()
             return Response(response.content, media_type=response.headers.get("content-type", "image/jpeg"))

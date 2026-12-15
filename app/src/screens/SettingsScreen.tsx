@@ -21,12 +21,37 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [timeout, setTimeout_] = useState('20');
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
-  const [sheet, setSheet] = useState<'conn' | 'search' | null>(null);
+  const [sheet, setSheet] = useState<'conn' | 'search' | 'media' | null>(null);
+  const [doubanUser, setDoubanUser] = useState('');
+  const [doubanPass, setDoubanPass] = useState('');
+  const [doubanCookie, setDoubanCookie] = useState('');
+  const [tmdbKey, setTmdbKey] = useState('');
+  const [mediaState, setMediaState] = useState({douban: '', tmdb: '', wish: ''});
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [showCookie, setShowCookie] = useState(false);
+  const [wishUsers, setWishUsers] = useState('');
+  const [connItems, setConnItems] = useState<any[] | null>(null);
+  const [connBusy, setConnBusy] = useState(false);
+  const [extSources, setExtSources] = useState<Array<{name: string; url_template: string; enabled: boolean}>>([]);
+  const [extName, setExtName] = useState('');
+  const [extTpl, setExtTpl] = useState('');
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
       setPansou(d.pansou?.base_url || d.pansou_base_url || '');
       setTimeout_(String(d.pansou?.timeout ?? d.pansou_timeout ?? 20));
+      setExtSources((d.external_sources || []).map((x: any) => ({
+        name: String(x.name || ''), url_template: String(x.url_template || ''), enabled: x.enabled !== false,
+      })));
+    }).catch(() => {});
+    api.getMediaSettings().then((d: any) => {
+      const us = d.douban_wish_users || [];
+      setWishUsers(us.join(', '));
+      setMediaState({
+        douban: d.douban_configured ? '已配置' : '未配置',
+        tmdb: d.tmdb_configured ? '已配置' : '未配置',
+        wish: us.length ? `${us.length} 位用户` : '未配置',
+      });
     }).catch(() => {});
   }, []);
 
@@ -41,7 +66,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       <Card glow>
         <BrandSwitcher />
         <Text style={[s.hintCenter, {color: t.muted}]}>当前：{BRAND_ICONS[icon].name} · {BRAND_ICONS[icon].sub}</Text>
-        <Text style={[s.hintCenter, {color: t.muted}]}>{Platform.OS === 'android' ? '点按即切换手机桌面图标，部分桌面需稍等或重启桌面生效' : 'iOS 不支持更换桌面图标，此处仅切换应用内徽标'}</Text>
+        <Text style={[s.hintCenter, {color: t.muted}]}>{Platform.OS === 'android' ? '点按立即预览应用内图标，桌面图标下次重启 App 后生效' : 'iOS 不支持更换桌面图标，此处仅切换应用内徽标'}</Text>
       </Card>
 
       <SectionTitle>主题 · 浅色 / 深色 / 跟随系统</SectionTitle>
@@ -77,15 +102,39 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         <Row label="访问令牌" value={token ? '••••••' : '未设置'} />
         <View style={s.btnRow}>
           <Btn title="编辑连接" kind="glass" onPress={() => setSheet('conn')} />
+          <Btn title={connBusy ? '检测中…' : '检测连接'} kind="glass" loading={connBusy} onPress={async () => {
+            if (connBusy) return;
+            setConnBusy(true); setConnItems(null);
+            try {
+              const d = await api.checkConnections();
+              setConnItems(d.items || []);
+              flash(d.all_ok ? '全部连接正常' : '部分连接不可用，详见下方检测结果', d.all_ok ? 'ok' : 'err');
+            } catch (e: any) { flash(e.message || String(e), 'err'); }
+            finally { setConnBusy(false); }
+          }} />
         </View>
+        {connItems ? connItems.map((it: any, i: number) => (
+          <Row key={i} label={it.name} value={`${it.ok ? '正常' : '不可用'} · ${it.latency_ms}ms · ${it.message}`} />
+        )) : null}
       </Card>
 
       <SectionTitle>搜索源</SectionTitle>
       <Card>
         <Row label="PanSou" value={pansou || '默认'} />
         <Row label="超时" value={`${timeout} 秒`} />
+        <Row label="自定义站点" value={extSources.length ? `${extSources.length} 个（${extSources.filter(x => x.enabled).length} 启用）` : '未配置'} />
         <View style={s.btnRow}>
           <Btn title="编辑搜索源" kind="glass" onPress={() => setSheet('search')} />
+        </View>
+      </Card>
+
+      <SectionTitle>媒体源 · 豆瓣 / TMDB（用于海报墙高清海报）</SectionTitle>
+      <Card>
+        <Row label="豆瓣账号" value={mediaState.douban} />
+        <Row label="TMDB API Key" value={mediaState.tmdb} />
+        <Row label="想看清单" value={mediaState.wish} />
+        <View style={s.btnRow}>
+          <Btn title="编辑媒体源" kind="glass" onPress={() => setSheet('media')} />
         </View>
       </Card>
 
@@ -111,13 +160,83 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
       <CompactSheet visible={sheet === 'search'} title="编辑搜索源" onClose={() => setSheet(null)}>
         <Field label="PanSou 地址" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
         <Field label="超时（秒）" value={timeout} onChange={setTimeout_} placeholder="20" />
+        <Text style={[s.hintCenter, {color: t.muted, marginTop: 12}]}>
+          自定义资源站 · URL 模板用 {'{keyword}'} 占位关键词，需返回 JSON
+        </Text>
+        {extSources.map((x, i) => (
+          <View key={i} style={s.btnRow}>
+            <View style={{flex: 1}}>
+              <Row label={x.name || `站点${i + 1}`} value={x.enabled ? '启用' : '停用'} />
+            </View>
+            <Btn title={x.enabled ? '停用' : '启用'} kind="glass" onPress={() =>
+              setExtSources(prev => prev.map((y, j) => j === i ? {...y, enabled: !y.enabled} : y))} />
+            <Btn title="删除" kind="danger" onPress={() =>
+              setExtSources(prev => prev.filter((_, j) => j !== i))} />
+          </View>
+        ))}
+        <Field label="站点名称" value={extName} onChange={setExtName} placeholder="如：海搜" />
+        <Field label="URL 模板" value={extTpl} onChange={setExtTpl} placeholder="https://site.com/api?q={keyword}" multiline />
+        <Btn title="添加站点" kind="glass" onPress={() => {
+          const n = extName.trim(), tpl = extTpl.trim();
+          if (!n || !tpl || !tpl.includes('{keyword}')) { flash('站点名必填，URL 模板须含 {keyword}', 'err'); return; }
+          setExtSources(prev => [...prev, {name: n, url_template: tpl, enabled: true}]);
+          setExtName(''); setExtTpl(''); flash('已添加站点（记得点保存）', 'ok');
+        }} />
         <Btn title="保存" kind="primary" onPress={async () => {
           try {
             await api.post('/api/settings/search', {
               sources: ['pansou'],
               pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
+              external_sources: extSources.filter(x => x.name.trim() && x.url_template.includes('{keyword}')),
             });
             setSheet(null); flash('搜索源已保存');
+          } catch (e: any) { flash(e.message || String(e), 'err'); }
+        }} />
+      </CompactSheet>
+      <CompactSheet visible={sheet === 'media'} title="媒体源设置" onClose={() => setSheet(null)}>
+        <Text style={[s.hintCenter, {color: t.muted, marginBottom: 8}]}>
+          豆瓣：账号密码登录；若触发验证码，自动改用浏览器登录后粘贴 Cookie。
+        </Text>
+        <Field label="豆瓣账号" value={doubanUser} onChange={setDoubanUser} placeholder="你的豆瓣手机号/邮箱" />
+        <Field label="豆瓣密码" value={doubanPass} onChange={setDoubanPass} placeholder="登录密码" secure />
+        <Btn title={loginBusy ? '登录中…' : '登录豆瓣'} kind="primary" loading={loginBusy}
+          onPress={async () => {
+            if (loginBusy) return;
+            if (!doubanUser.trim() || !doubanPass.trim()) { flash('请填写豆瓣账号和密码', 'err'); return; }
+            setLoginBusy(true);
+            try {
+              const r = await api.doubanLogin(doubanUser.trim(), doubanPass.trim());
+              if (r.ok) { flash('豆瓣登录成功，Cookie 已保存', 'ok'); setShowCookie(false); setMediaState(p => ({...p, douban: '已配置'})); }
+              else {
+                setShowCookie(true);
+                flash(r.need_captcha ? '需要验证码，请改用浏览器登录并粘贴 Cookie' : (r.message || '登录失败，请粘贴 Cookie'), 'err');
+              }
+            } catch (e: any) { setShowCookie(true); flash(e.message || String(e), 'err'); }
+            finally { setLoginBusy(false); }
+          }} />
+        {showCookie ? (
+          <Field label="豆瓣 Cookie（浏览器登录后从开发者工具复制，填 dbcl2=…）"
+            value={doubanCookie} onChange={setDoubanCookie} placeholder="dbcl2=xxxxx; …" multiline />
+        ) : null}
+        <Field label="TMDB API Key（v3，设置→API）" value={tmdbKey} onChange={setTmdbKey} placeholder="32 位 API Key" />
+        <Field label="豆瓣想看用户ID（纯数字，多个用逗号分隔，免登录）"
+          value={wishUsers} onChange={setWishUsers} placeholder="如 1000001, 12345678" multiline />
+        <Btn title="保存凭证" kind="primary" onPress={async () => {
+          try {
+            const body: any = {
+              tmdb_api_key: tmdbKey.trim(),
+              douban_wish_users: wishUsers.split(/[,，\s]+/).map(x => x.trim()).filter(x => /^\d+$/.test(x)),
+            };
+            if (showCookie && doubanCookie.trim()) body.douban_cookie = doubanCookie.trim();
+            const d = await api.saveMediaSettings(body);
+            const us = d.douban_wish_users || [];
+            setWishUsers(us.join(', '));
+            setMediaState({
+              douban: d.douban_configured ? '已配置' : '未配置',
+              tmdb: d.tmdb_configured ? '已配置' : '未配置',
+              wish: us.length ? `${us.length} 位用户` : '未配置',
+            });
+            setSheet(null); flash('媒体源凭证已保存');
           } catch (e: any) { flash(e.message || String(e), 'err'); }
         }} />
       </CompactSheet>

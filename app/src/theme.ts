@@ -31,23 +31,23 @@ export interface Theme {
 
 const night: Theme = {
   name: 'night', label: '深色', dark: true,
-  bg: '#100E0B', bg2: '#191510', text: '#F0EBE3', textDim: '#D0C8BC', muted: '#9A9083',
-  accent: '#B9B0A3', accentDeep: '#8A8175', gold: '#E0A85C', panel: 'rgba(30,26,21,0.85)',
-  inputBg: 'rgba(0,0,0,0.30)', line: 'rgba(255,255,255,0.10)', danger: '#D96056', onAccent: '#16120E',
-  glassBorder: 'rgba(185,176,163,0.24)', hi: 'rgba(255,255,255,0.12)',
-  glow: 'rgba(224,168,92,0.22)', overlay: 'rgba(224,168,92,0.08)',
+  bg: '#000000', bg2: '#121212', text: '#FFFFFF', textDim: '#CCCCCC', muted: '#999999',
+  accent: '#BFBFBF', accentDeep: '#8A8A8A', gold: '#B8B8B8', panel: 'rgba(24,24,24,0.85)',
+  inputBg: 'rgba(0,0,0,0.30)', line: 'rgba(255,255,255,0.10)', danger: '#D96056', onAccent: '#000000',
+  glassBorder: 'rgba(200,200,200,0.24)', hi: 'rgba(255,255,255,0.12)',
+  glow: 'rgba(180,180,180,0.22)', overlay: 'rgba(180,180,180,0.08)',
   ok: '#6FB994', ghost: 'rgba(255,255,255,0.04)',
 };
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
   // 纯净白毛玻璃底：纯白背景 + 真 BlurView 导航模糊 + 半透明白面板 + 细亮边，无任何彩色光斑。
-  bg: '#FFFFFF', bg2: '#F7F7F7', text: '#2B2723', textDim: '#4A443C', muted: '#6B645A',
-  accent: '#5C554C', accentDeep: '#413B34', gold: '#B4762F', panel: 'rgba(255,255,255,0.75)',
-  inputBg: 'rgba(43,39,35,0.06)', line: 'rgba(43,39,35,0.14)', danger: '#B4483F', onAccent: '#FFFFFF',
+  bg: '#FFFFFF', bg2: '#F7F7F7', text: '#000000', textDim: '#333333', muted: '#666666',
+  accent: '#3A3A3A', accentDeep: '#2A2A2A', gold: '#3A3A3A', panel: 'rgba(255,255,255,0.75)',
+  inputBg: 'rgba(0,0,0,0.06)', line: 'rgba(0,0,0,0.14)', danger: '#B4483F', onAccent: '#FFFFFF',
   glassBorder: 'rgba(255,255,255,0.90)', hi: 'rgba(255,255,255,0.60)',
-  glow: 'rgba(43,39,35,0.10)', overlay: 'rgba(43,39,35,0.035)',
-  ok: '#4A8C6B', ghost: 'rgba(43,39,35,0.07)',
+  glow: 'rgba(0,0,0,0.10)', overlay: 'rgba(0,0,0,0.035)',
+  ok: '#4A8C6B', ghost: 'rgba(0,0,0,0.07)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

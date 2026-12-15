@@ -214,7 +214,7 @@ export function Btn({title, onPress, kind = 'default', loading, disabled}: {
   const amber = kind === 'amber';
   // default / glass 统一为「透明底 + 青色描边 + 青字」，彻底去掉浅灰白底（白条根源）
   const bg = primary ? t.accent : danger ? t.danger
-    : amber ? (t.dark ? 'rgba(246,173,85,.16)' : 'rgba(217,130,43,.12)')
+    : amber ? (t.dark ? 'rgba(200,200,200,.16)' : 'rgba(0,0,0,.12)')
     : 'transparent';
   const color = primary || danger ? t.onAccent : amber ? t.gold : t.accent;
   const border = primary ? t.accent : danger ? t.danger : amber ? t.gold : t.accent;

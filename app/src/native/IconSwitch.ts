@@ -8,7 +8,7 @@ const available = Platform.OS === 'android' && !!Native;
 const unavailable = (): Promise<boolean> => Promise.resolve(false);
 
 export const IconSwitch = {
-  /** 切换桌面图标。key: nest | bookmark | cup | reel。成功 resolve(true)。 */
-  setIcon: (key: 'nest' | 'bookmark' | 'cup' | 'reel'): Promise<boolean> =>
+  /** 切换桌面图标。key: flux | aurora | ember | glacier。成功 resolve(true)。 */
+  setIcon: (key: 'flux' | 'aurora' | 'ember' | 'glacier'): Promise<boolean> =>
     available ? Native.setIcon(key) : unavailable(),
 };

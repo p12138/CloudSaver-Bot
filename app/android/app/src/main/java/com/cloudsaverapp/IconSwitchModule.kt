@@ -15,10 +15,10 @@ class IconSwitchModule(reactContext: ReactApplicationContext) :
     override fun getName(): String = "IconSwitch"
 
     private fun aliasName(key: String): String? = when (key.lowercase()) {
-        "nest" -> "AliasNest"
-        "bookmark" -> "AliasBookmark"
-        "cup" -> "AliasCup"
-        "reel" -> "AliasReel"
+        "flux" -> "AliasFlux"
+        "aurora" -> "AliasAurora"
+        "ember" -> "AliasEmber"
+        "glacier" -> "AliasGlacier"
         else -> null
     }
 
@@ -29,7 +29,7 @@ class IconSwitchModule(reactContext: ReactApplicationContext) :
             val pm = reactApplicationContext.packageManager
             val target = aliasName(key)
                 ?: run { promise.reject("BAD_KEY", "unknown icon key: $key"); return }
-            val all = arrayOf("AliasNest", "AliasBookmark", "AliasCup", "AliasReel")
+            val all = arrayOf("AliasFlux", "AliasAurora", "AliasEmber", "AliasGlacier")
 
             // 先启用目标别名，确保任一时刻都至少有一个 launcher 入口
             pm.setComponentEnabledSetting(
