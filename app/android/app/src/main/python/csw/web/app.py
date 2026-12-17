@@ -142,6 +142,15 @@ class UnbindPayload(BaseModel):
     all: bool = False
 
 
+class BindPayload(BaseModel):
+    note: str = ""
+
+
+class AccountNotePayload(BaseModel):
+    bot_id: str
+    note: str = ""
+
+
 def _normalize_base_url(url: str) -> str:
     u = url.strip().rstrip("/")
     if not u:
@@ -352,6 +361,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
                 "length": len(cookie),
                 "source": "config" if cookie else "",
             },
+            "allowed_roots": [str(r) for r in cfg.manage.roots],
         }
 
     @app.middleware("http")
@@ -451,7 +461,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.22"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.23"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -879,7 +889,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             token = str(members.get("token") or "").strip()
             if not token:
                 raise RuntimeError("响应缺少 token")
-            qr_url = f"https://su.quark.cn/4_eMHBJ?token={token}"
+            qr_url = (
+                f"https://su.quark.cn/4_eMHBJ?token={token}"
+                "&client_id=532&ssb=weblogin&uc_param_str="
+                "&uc_biz_str=S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0"
+            )
             png = await asyncio.to_thread(qr_png_bytes, qr_url)
             if not png:
                 raise RuntimeError("二维码生成失败")
@@ -903,7 +917,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         login = state.quark_login
         if not login:
             return {"ok": False, "status": "idle"}
-        if time.time() - float(login.get("created_at", 0)) > 300:
+        if time.time() - float(login.get("created_at", 0)) > 180:
             state.quark_login = {}
             return {"ok": False, "status": "expired"}
 
@@ -930,7 +944,15 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
                 timeout=15,
             )
             data = response.json()
-            if data.get("status") != 2000000:
+            st = data.get("status")
+            if st != 2000000:
+                if st == 50004002:
+                    state.quark_login = {}
+                    return {"ok": False, "status": "expired",
+                            "message": "登录请求已过期，请重新扫码（需在夸克 App 内扫码并确认）"}
+                if st == 50004004:
+                    state.quark_login = {}
+                    return {"ok": False, "status": "canceled", "message": "已取消登录"}
                 return {"ok": True, "status": "waiting"}
 
             members = (data.get("data") or {}).get("members") or {}
@@ -1004,6 +1026,15 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "last_active_ms": account.last_active_ms,
         } for account in state.store.load()]
 
+    @app.post("/api/accounts/note")
+    async def account_note(payload: AccountNotePayload):
+        bot_id = payload.bot_id.strip()
+        if not bot_id:
+            raise ApiError("bot_id 不能为空")
+        if not state.store.set_note(bot_id, payload.note.strip()):
+            raise ApiError("未找到账号", status=404)
+        return {"ok": True}
+
     async def bind_prompt(_prompt: str) -> str:
         future = state.bind.get("future")
         if future is None:
@@ -1036,15 +1067,16 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             state.bind.update({"status": "error", "error": str(exc), "qrcode_url": "", "qr_png": ""})
 
     @app.post("/api/bind/start")
-    async def bind_start():
+    async def bind_start(payload: BindPayload | None = None):
         if state.bind.get("status") in ("starting", "waiting", "need_verifycode"):
             raise ApiError("已有绑定任务进行中", status=409)
+        note = (payload.note if payload else "").strip()
         state.bind = {
             "status": "starting", "bot_id": "", "qrcode_url": "", "qr_png": "",
-            "error": "", "task": None, "future": None,
+            "error": "", "task": None, "future": None, "note": note,
         }
         state.bind["future"] = asyncio.get_running_loop().create_future()
-        state.bind["task"] = asyncio.create_task(run_bind())
+        state.bind["task"] = asyncio.create_task(run_bind(note))
         for _ in range(200):
             if state.bind["qrcode_url"] or state.bind["status"] in ("error", "confirmed"):
                 break
@@ -1376,6 +1408,14 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     @app.get("/styles.css")
     async def styles_css():
         return Response((STATIC_DIR / "styles.css").read_text(encoding="utf-8"), media_type="text/css", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+    @app.get("/liquid-glass.css")
+    async def liquid_glass_css():
+        return Response((STATIC_DIR / "liquid-glass.css").read_text(encoding="utf-8"), media_type="text/css", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+    @app.get("/liquid-glass.js")
+    async def liquid_glass_js():
+        return Response((STATIC_DIR / "liquid-glass.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
     return app
 

@@ -27,7 +27,10 @@ async function api(path, options = {}) {
   let data;
   try { data = JSON.parse(text); } catch { data = text; }
   if (!response.ok) {
-    const error = new Error((data && data.detail) || text || response.status);
+    let msg = (data && data.detail) || text || response.status;
+    if (data && Array.isArray(data.allowed_roots) && data.allowed_roots.length)
+      msg += "（可用根目录：" + data.allowed_roots.join("、") + "）";
+    const error = new Error(msg);
     error.status = response.status;
     throw error;
   }
@@ -44,14 +47,163 @@ function showSkeleton(containerId, n = 3) {
   container.innerHTML = Array.from({ length: n }, () => '<div class="skeleton"></div>').join("");
 }
 
-function moveTabIndicator() {
+/* 液态水滴指示器：弹簧驱动位置(x)/宽度(w)，速度越快横向拉伸、纵向压扁，落位回弹收稳 */
+const indState = { x: 0, w: 0, vx: 0, vw: 0, tx: 0, tw: 0, raf: 0, last: 0, shown: false };
+function indPaint() {
+  const el = $("tab-indicator");
+  if (!el) return;
+  el.style.left = indState.x.toFixed(2) + "px";
+  el.style.width = Math.max(1, indState.w).toFixed(2) + "px";
+  const sp = Math.sqrt(indState.vx * indState.vx + indState.vw * indState.vw);
+  const stretch = Math.min(0.26, sp * 0.00032);
+  const squash = Math.min(0.16, sp * 0.00022);
+  el.style.transform = "scale(" + (1 + stretch).toFixed(4) + "," + (1 - squash).toFixed(4) + ")";
+  dropRefractSync(false);
+}
+function indStep(ts) {
+  indState.raf = 0;
+  const dt = Math.min(0.033, Math.max(0.001, (ts - indState.last) / 1000 || 0.016));
+  indState.last = ts;
+  const K = 460, C = 28;
+  indState.vx += (-K * (indState.x - indState.tx) - C * indState.vx) * dt;
+  indState.x += indState.vx * dt;
+  indState.vw += (-K * (indState.w - indState.tw) - C * indState.vw) * dt;
+  indState.w += indState.vw * dt;
+  const done = Math.abs(indState.x - indState.tx) < 0.08 && Math.abs(indState.vx) < 0.6
+    && Math.abs(indState.w - indState.tw) < 0.08 && Math.abs(indState.vw) < 0.6;
+  if (done) {
+    indState.x = indState.tx; indState.w = indState.tw; indState.vx = indState.vw = 0;
+    indPaint();
+    dropRefractSync(true);
+    return;
+  }
+  indPaint();
+  indState.raf = requestAnimationFrame(indStep);
+}
+function moveTabIndicator(instant) {
   const nav = document.querySelector("nav");
   const active = nav && nav.querySelector("button.active");
   const indicator = $("tab-indicator");
   if (!nav || !active || !indicator) return;
-  indicator.style.left = active.offsetLeft + "px";
-  indicator.style.width = active.offsetWidth + "px";
+  const nr = nav.getBoundingClientRect();
+  const ar = active.getBoundingClientRect();
+  const x = ar.left - nr.left + nav.scrollLeft;
+  const w = ar.width;
+  indicator.style.top = (ar.top - nr.top + nav.scrollTop + 2) + "px";
+  indicator.style.height = Math.max(1, ar.height - 4) + "px";
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (instant || !indState.shown || reduce) {
+    indState.x = indState.tx = x; indState.w = indState.tw = w; indState.vx = indState.vw = 0;
+    indState.shown = true;
+    indicator.style.left = x.toFixed(2) + "px";
+    indicator.style.width = w.toFixed(2) + "px";
+    indicator.style.transform = "scale(1,1)";
+    indicator.style.opacity = "1";
+    dropRefractSync(true);
+    return;
+  }
+  indState.tx = x; indState.tw = w;
+  indicator.style.opacity = "1";
+  if (!indState.raf) {
+    indState.last = performance.now();
+    indState.raf = requestAnimationFrame(indStep);
+  }
 }
+
+/* B2 真折射：给水滴胶囊挂 SVG feDisplacementMap 位移滤镜（与 liquid-glass 同原理）。
+   位移图按胶囊当前宽高生成（胶囊很小 ~50×31，成本低）；宽度变化时 80ms 节流重建，落位精确重建。 */
+const dropRefract = { w: 0, h: 0, t: 0, timer: 0, scale: 14, svg: null, mapEl: null, dispEl: null, layer: null };
+function dropMapCanvas(w, h) {
+  const cw = Math.max(1, Math.round(w)), ch = Math.max(1, Math.round(h));
+  const canvas = document.createElement("canvas");
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(cw, ch), data = img.data;
+  const halfW = cw / 2, halfH = ch / 2;
+  const radius = Math.min(halfW, halfH);
+  const edgeWidth = Math.max(6, Math.min(16, ch * 0.36));
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const px = x + 0.5 - halfW, py = y + 0.5 - halfH;
+      const qx = Math.abs(px) - (halfW - radius);
+      const qy = Math.abs(py) - (halfH - radius);
+      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
+      const inside = Math.min(Math.max(qx, qy), 0);
+      const sdf = outside + inside - radius;
+      let nx = 0, ny = 0;
+      if (qx > 0 && qy > 0) { const len = Math.hypot(qx, qy) || 1; nx = Math.sign(px) * qx / len; ny = Math.sign(py) * qy / len; }
+      else if (qx > 0) nx = Math.sign(px) || 1;
+      else if (qy > 0) ny = Math.sign(py) || 1;
+      const depth = Math.max(-sdf, 0);
+      let t = 1 - Math.min(depth / edgeWidth, 1);
+      t = t * t * (3 - 2 * t);
+      t *= Math.max(0, 1 - Math.max(sdf, 0) / 2);
+      const mag = t * 127, i = (y * cw + x) * 4;
+      data[i] = 128 + nx * mag; data[i + 1] = 128 + ny * mag; data[i + 2] = 128; data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+function dropRefractBuild(w, h) {
+  const NS = "http://www.w3.org/2000/svg";
+  if (!dropRefract.svg) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "drop-svg-defs");
+    svg.setAttribute("width", "0"); svg.setAttribute("height", "0"); svg.setAttribute("aria-hidden", "true");
+    const defs = document.createElementNS(NS, "defs");
+    const filter = document.createElementNS(NS, "filter");
+    filter.setAttribute("id", "nav-drop-refract");
+    filter.setAttribute("x", "0"); filter.setAttribute("y", "0");
+    filter.setAttribute("width", "100%"); filter.setAttribute("height", "100%");
+    filter.setAttribute("color-interpolation-filters", "sRGB");
+    const feImg = document.createElementNS(NS, "feImage");
+    feImg.setAttribute("x", "0"); feImg.setAttribute("y", "0"); feImg.setAttribute("result", "map");
+    feImg.setAttribute("preserveAspectRatio", "none");
+    const disp = document.createElementNS(NS, "feDisplacementMap");
+    disp.setAttribute("in", "SourceGraphic"); disp.setAttribute("in2", "map");
+    disp.setAttribute("xChannelSelector", "R"); disp.setAttribute("yChannelSelector", "G");
+    filter.appendChild(feImg); filter.appendChild(disp);
+    defs.appendChild(filter); svg.appendChild(defs); document.body.appendChild(svg);
+    dropRefract.svg = svg; dropRefract.mapEl = feImg; dropRefract.dispEl = disp;
+  }
+  const cw = Math.max(1, Math.round(w)), ch = Math.max(1, Math.round(h));
+  dropRefract.mapEl.setAttribute("href", dropMapCanvas(cw, ch).toDataURL("image/png"));
+  dropRefract.mapEl.setAttribute("width", cw); dropRefract.mapEl.setAttribute("height", ch);
+  dropRefract.dispEl.setAttribute("scale", String(dropRefract.scale));
+  dropRefract.w = cw; dropRefract.h = ch;
+}
+function dropRefractSync(force) {
+  const ind = $("tab-indicator");
+  if (!ind) return;
+  if (!dropRefract.layer) dropRefract.layer = ind.querySelector(".drop-refract");
+  if (!dropRefract.layer) return;
+  const w = Math.max(1, indState.w || parseFloat(ind.style.width) || 1);
+  const h = Math.max(1, parseFloat(ind.style.height) || ind.offsetHeight || 1);
+  if (!force && dropRefract.w && Math.abs(w - dropRefract.w) < 1.5 && Math.abs(h - dropRefract.h) < 1.5) return;
+  const now = performance.now();
+  if (!force && now - dropRefract.t < 80) {
+    if (!dropRefract.timer) dropRefract.timer = setTimeout(() => { dropRefract.timer = 0; dropRefractSync(true); }, 90);
+    return;
+  }
+  dropRefract.t = now;
+  dropRefractBuild(w, h);
+}
+(function initDropRefract() {
+  const ind = $("tab-indicator");
+  if (!ind) return;
+  let layer = ind.querySelector(".drop-refract");
+  if (!layer) {
+    layer = document.createElement("i");
+    layer.className = "drop-refract";
+    ind.insertBefore(layer, ind.firstChild);
+  }
+  dropRefract.layer = layer;
+  let ok = false;
+  try { ok = CSS.supports("backdrop-filter", "url(#f)") || CSS.supports("-webkit-backdrop-filter", "url(#f)"); } catch (e) {}
+  if (!ok) { document.documentElement.classList.add("no-svg-drop-filter"); return; }
+  dropRefractSync(true);
+})();
 
 document.addEventListener("pointermove", (event) => {
   const button = event.target.closest && event.target.closest("button");
@@ -60,7 +212,7 @@ document.addEventListener("pointermove", (event) => {
   button.style.setProperty("--mx", ((event.clientX - rect.left) / rect.width * 100) + "%");
   button.style.setProperty("--my", ((event.clientY - rect.top) / rect.height * 100) + "%");
 });
-window.addEventListener("resize", moveTabIndicator);
+window.addEventListener("resize", () => moveTabIndicator(true));
 
 $("search-toggle").onclick = () => {
   const scrollY = window.scrollY;
@@ -118,7 +270,7 @@ function enterApp(username) {
   loadWatch();
   loadSettings();
   loadQuarkCookie();
-  requestAnimationFrame(moveTabIndicator);
+  requestAnimationFrame(() => moveTabIndicator(true));
 }
 
 async function startApp() {
@@ -140,17 +292,251 @@ async function startApp() {
   showLogin("");
 }
 
+function activateTabButton(button) {
+  if (!button) return;
+  stopQuarkLogin(true);
+  document.querySelectorAll("nav button").forEach((item) => item.classList.remove("active"));
+  document.querySelectorAll("section").forEach((item) => item.classList.remove("active"));
+  button.classList.add("active");
+  $("tab-" + button.dataset.tab).classList.add("active");
+  moveTabIndicator();
+  if (button.dataset.tab === "drive") loadQuarkCookie();
+  if (button.dataset.tab === "poster") posterInit();
+}
 document.querySelectorAll("nav button").forEach((button) => {
-  button.onclick = () => {
-    stopQuarkLogin(true);
-    document.querySelectorAll("nav button").forEach((item) => item.classList.remove("active"));
-    document.querySelectorAll("section").forEach((item) => item.classList.remove("active"));
-    button.classList.add("active");
-    $("tab-" + button.dataset.tab).classList.add("active");
-    moveTabIndicator();
-    if (button.dataset.tab === "drive") loadQuarkCookie();
-  };
+  button.onclick = () => activateTabButton(button);
 });
+
+/* B1 手势：导航栏上左右拖动 —— 水滴跟手走、所过 tab 实时高亮，松手吸附最近或按甩动方向切 tab */
+(function bindNavSwipe() {
+  const nav = document.querySelector("nav");
+  if (!nav || !window.PointerEvent) return;
+  let drag = null;
+  let suppressClick = false;
+
+  function metrics() {
+    const nr = nav.getBoundingClientRect();
+    const sl = nav.scrollLeft;
+    return Array.from(nav.querySelectorAll("button")).map((b) => {
+      const r = b.getBoundingClientRect();
+      return { b: b, left: r.left - nr.left + sl, width: r.width, cx: r.left - nr.left + sl + r.width / 2 };
+    });
+  }
+  function nearestIdx(m, cx) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < m.length; i++) {
+      const d = Math.abs(m[i].cx - cx);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function follow(clientX, vx) {
+    const m = metrics();
+    if (!m.length) return;
+    const nr = nav.getBoundingClientRect();
+    const px = clientX - nr.left + nav.scrollLeft;
+    const cx = Math.max(m[0].cx, Math.min(m[m.length - 1].cx, px));
+    let x = m[0].left, w = m[0].width;
+    for (let i = 0; i < m.length - 1; i++) {
+      if (cx <= m[i + 1].cx) {
+        const t = (cx - m[i].cx) / Math.max(1, m[i + 1].cx - m[i].cx);
+        x = m[i].left + (m[i + 1].left - m[i].left) * t;
+        w = m[i].width + (m[i + 1].width - m[i].width) * t;
+        break;
+      }
+      x = m[i + 1].left; w = m[i + 1].width;
+    }
+    indState.x = cx - w / 2; indState.w = w;
+    indState.tx = indState.x; indState.tw = w;
+    indState.vx = vx; indState.vw = 0;
+    indPaint();
+    const near = nearestIdx(m, cx);
+    m.forEach((it, i) => it.b.classList.toggle("active", i === near));
+  }
+  function idleDecay(ts) {
+    if (!drag || !drag.active) return;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - drag.lastIdle) / 1000 || 0.016));
+    drag.lastIdle = ts;
+    drag.vx *= Math.exp(-dt * 14);
+    indState.vx = drag.vx;
+    indPaint();
+    drag.idleRaf = requestAnimationFrame(idleDecay);
+  }
+  function finish(e, cancelled) {
+    if (!drag) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    nav.classList.remove("nav-dragging");
+    if (d.idleRaf) cancelAnimationFrame(d.idleRaf);
+    if (!d.active) return;
+    const m = metrics();
+    if (!m.length) return;
+    let idx = nearestIdx(m, indState.x + indState.w / 2);
+    if (!cancelled && Math.abs(d.vx) > 650 && m.length > 1) {
+      const originIdx = m.findIndex((it) => it.b === d.origin);
+      if (idx === originIdx) idx = Math.max(0, Math.min(m.length - 1, idx + (d.vx > 0 ? 1 : -1)));
+    }
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 360);
+    activateTabButton(m[idx].b);
+  }
+
+  nav.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || drag) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastT: performance.now(),
+      vx: 0, active: false, origin: nav.querySelector("button.active"), idleRaf: 0, lastIdle: 0 };
+  });
+  nav.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (!drag.active) {
+      if (Math.abs(dx) < 7) return;
+      if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+      drag.active = true;
+      nav.classList.add("nav-dragging");
+      try { nav.setPointerCapture(e.pointerId); } catch (err) {}
+      if (!indState.shown) moveTabIndicator(true);
+      if (indState.raf) { cancelAnimationFrame(indState.raf); indState.raf = 0; }
+      drag.lastIdle = performance.now();
+      drag.idleRaf = requestAnimationFrame(idleDecay);
+    }
+    e.preventDefault();
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastT);
+    const v = (e.clientX - drag.lastX) / dt * 1000;
+    drag.vx = drag.vx * 0.55 + v * 0.45;
+    drag.lastX = e.clientX; drag.lastT = now;
+    follow(e.clientX, drag.vx);
+  });
+  nav.addEventListener("pointerup", (e) => finish(e, false));
+  nav.addEventListener("pointercancel", (e) => finish(e, true));
+  nav.addEventListener("click", (e) => {
+    if (!suppressClick) return;
+    suppressClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+})();
+
+/* ---------- 海报墙 ---------- */
+const POSTER_TAGS = ["热门", "最新", "豆瓣高分", "经典", "冷门佳片"];
+let posterSrc = "search", posterItems = [], posterTag = "热门", posterLoading = false;
+function posterTier(rate) {
+  const v = parseFloat(rate);
+  if (isNaN(v)) return null;
+  if (v >= 9) return {label: "神作", cls: "tier-gold"};
+  if (v >= 8) return {label: "口碑极佳", cls: "tier-accent"};
+  if (v >= 7) return {label: "高分推荐", cls: "tier-accent"};
+  if (v >= 6) return {label: "整体稳定", cls: "tier-ok"};
+  return {label: "分数偏低", cls: "tier-low"};
+}
+function posterEsc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function posterInit() {
+  if (!$("poster-tags").children.length)
+    $("poster-tags").innerHTML = POSTER_TAGS.map((t) => `<button type="button" class="ptag${t === posterTag ? " active" : ""}" data-ptag="${posterEsc(t)}">${posterEsc(t)}</button>`).join("");
+  posterColsInit();
+}
+let posterCols = 0;
+function posterColsApply() {
+  const grid = $("poster-grid");
+  if (!grid) return;
+  grid.classList.toggle("cols-2", posterCols === 2);
+  grid.classList.toggle("cols-3", posterCols === 3);
+  document.querySelectorAll("#poster-colseg button").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.pcols) === posterCols);
+  });
+}
+function posterColsInit() {
+  let saved = 0;
+  try { const st = window.localStorage; if (st) saved = Number(st.getItem("csw-poster-cols")); } catch (e) {}
+  if (saved !== 2 && saved !== 3) saved = window.innerWidth <= 480 ? 2 : 3;
+  posterCols = saved;
+  posterColsApply();
+}
+function posterColsSet(value) {
+  posterCols = value === 2 ? 2 : 3;
+  try { const st = window.localStorage; if (st) st.setItem("csw-poster-cols", String(posterCols)); } catch (e) {}
+  posterColsApply();
+}
+function posterRender() {
+  const grid = $("poster-grid");
+  if (!posterItems.length) { grid.innerHTML = `<p class="muted" style="grid-column:1/-1">暂无海报，换个关键词或数据源试试</p>`; return; }
+  grid.innerHTML = posterItems.map((it, i) => {
+    const tier = posterTier(it.rate);
+    const srcLabel = it.source === "tmdb" ? "TMDB" : (it.source || "豆瓣").startsWith("douban") ? "豆瓣" : it.source;
+    return `<div class="poster-card">
+      ${it.poster_url ? `<img class="poster-cover" src="${posterEsc(it.poster_url)}" alt="${posterEsc(it.title)}" loading="lazy">` : `<div class="poster-cover poster-nocover">无海报</div>`}
+      ${tier ? `<span class="poster-badge ${tier.cls}">${tier.label} ${posterEsc(it.rate)}</span>` : ""}
+      <div class="poster-meta"><b title="${posterEsc(it.title)}">${posterEsc(it.title)}</b><small>${[it.year, srcLabel].filter(Boolean).map(posterEsc).join(" · ")}</small></div>
+      <div class="poster-acts"><button type="button" onclick="posterSave(${i})">保存</button><button type="button" onclick="posterWatch(${i})">追更</button></div>
+    </div>`;
+  }).join("");
+}
+async function posterLoad() {
+  if (posterLoading) return;
+  posterLoading = true;
+  const grid = $("poster-grid");
+  showSkeleton("poster-grid", 6);
+  try {
+    let data;
+    if (posterSrc === "search") {
+      const kw = $("poster-keyword").value.trim();
+      if (!kw) { posterLoading = false; grid.innerHTML = ""; out("poster-out", "先输入片名"); return; }
+      data = await api("/api/poster-wall?keyword=" + encodeURIComponent(kw));
+    } else if (posterSrc === "wish") {
+      data = await api("/api/douban/wish?limit=30");
+    } else {
+      data = await api("/api/douban/daily?tag=" + encodeURIComponent(posterTag) + "&limit=30");
+    }
+    posterItems = data.items || [];
+    posterRender();
+    let note = "";
+    if (data.errors && Object.keys(data.errors).length) note = " · 部分源不可用（已显示成功项）";
+    if (!posterItems.length) note += " · 没有拿到海报，检查媒体源配置或换个关键词";
+    out("poster-out", (posterSrc === "daily" ? "每日推荐 · " + posterTag : posterSrc === "wish" ? "我的想看" : data.keyword || "") + " · " + posterItems.length + " 部" + note);
+  } catch (error) { grid.innerHTML = ""; showError("poster-out", error); }
+  finally { posterLoading = false; }
+}
+function posterSwitch(src) {
+  posterSrc = src;
+  document.querySelectorAll("#poster-seg button").forEach((b) => b.classList.toggle("active", b.dataset.psrc === src));
+  $("poster-search-row").hidden = src !== "search";
+  $("poster-daily-row").hidden = src !== "daily";
+  posterItems = []; $("poster-grid").innerHTML = ""; out("poster-out", "");
+  if (src !== "search") posterLoad();
+}
+window.posterSave = async (i) => {
+  const it = posterItems[i]; if (!it || posterLoading) return;
+  out("poster-out", "正在用片名搜资源并转存：" + it.title);
+  try { const d = await api("/api/save", {method: "POST", body: {keyword: it.title, index: 1}}); out("poster-out", d.message || "已加入转存：" + it.title); }
+  catch (error) { showError("poster-out", error); }
+};
+window.posterWatch = async (i) => {
+  const it = posterItems[i]; if (!it || posterLoading) return;
+  out("poster-out", "正在加入追更：" + it.title);
+  try { await api("/api/watch", {method: "POST", body: {keyword: it.title}}); out("poster-out", "已加入追更：" + it.title); }
+  catch (error) { showError("poster-out", error); }
+};
+$("poster-seg").addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("button[data-psrc]");
+  if (b) posterSwitch(b.dataset.psrc);
+});
+$("poster-tags").addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("button[data-ptag]");
+  if (!b) return;
+  posterTag = b.dataset.ptag;
+  document.querySelectorAll("#poster-tags .ptag").forEach((x) => x.classList.toggle("active", x === b));
+  posterLoad();
+});
+$("poster-colseg").addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("button[data-pcols]");
+  if (b) posterColsSet(Number(b.dataset.pcols));
+});
+$("poster-search-go").onclick = posterLoad;
+$("poster-keyword").addEventListener("keydown", (e) => { if (e.key === "Enter") posterLoad(); });
 
 async function loadLlm(data) {
   try {
@@ -208,6 +594,8 @@ async function loadQuarkCookie() {
     const data = await api("/api/settings/search");
     $("quark-cookie").value = "";
     $("quark-cookie").placeholder = data.quark.cookie || "未设置";
+    if (data.allowed_roots && data.allowed_roots.length && !$("drive-path").value)
+      $("drive-path").value = data.allowed_roots[0];
   } catch (error) { showError("quark-out", error); }
 }
 
@@ -244,9 +632,10 @@ async function pollQuarkLogin(generation) {
     }
     stopQuarkLogin(false);
     let message = data.message || "扫码登录失败，请重试";
-    if (data.status === "expired") message = "二维码已过期，请重新扫码登录";
+    if (data.status === "expired") message = data.message || "二维码已过期，请在夸克 App 内扫码后重新登录";
     else if (data.status === "no_cookie") message = "登录成功但未获取到有效 Cookie，请重试";
     else if (data.status === "idle") message = "登录状态已失效，请重新扫码登录";
+    else if (data.status === "canceled") message = "已取消登录，请重新扫码";
     showQuarkQrMessage(message);
     out("quark-out", message);
   } catch (error) {
@@ -306,11 +695,17 @@ $("quark-qr-login").onclick = async () => {
 async function loadAccounts() {
   try {
     const accounts = await api("/api/accounts");
-    $("accounts").innerHTML = accounts.map((a) => `<div class="item"><b>${a.bot_id}</b><br><small>备注：${a.note || "无"} · user：${a.user_id} · ${a.stale ? "需重绑" : "正常"}</small><br><button onclick="unbind('${a.bot_id}')">解绑</button></div>`).join("") || "暂无绑定账号";
+    $("accounts").innerHTML = accounts.map((a) => `<div class="item"><b>${a.bot_id}</b><br><small>备注：${a.note || "无"} · user：${a.user_id} · ${a.stale ? "需重绑" : "正常"}</small><br><button onclick="setNote('${a.bot_id}')">改备注</button> <button onclick="unbind('${a.bot_id}')">解绑</button></div>`).join("") || "暂无绑定账号";
   } catch (error) { showError("account-out", error); }
 }
 window.unbind = async (botId) => {
   try { out("account-out", await api("/api/unbind", { method: "POST", body: { bot_id: botId } })); await loadAccounts(); }
+  catch (error) { showError("account-out", error); }
+};
+window.setNote = async (botId) => {
+  const note = prompt("请输入新的账号备注（留空则清除）");
+  if (note === null) return;
+  try { out("account-out", await api("/api/accounts/note", { method: "POST", body: { bot_id: botId, note: note.trim() } })); await loadAccounts(); }
   catch (error) { showError("account-out", error); }
 };
 $("unbind-all").onclick = async () => {
@@ -320,7 +715,7 @@ $("unbind-all").onclick = async () => {
 };
 $("bind-start").onclick = async () => {
   try {
-    const data = await api("/api/bind/start", { method: "POST" });
+    const data = await api("/api/bind/start", { method: "POST", body: { note: $("bind-note") ? $("bind-note").value.trim() : "" } });
           const qr = qrSrc(data.qr_png);
       $("bind-qr").innerHTML = qr
         ? `<img class="qr" src="${qr}"><p class="muted">5 分钟内有效：${data.qrcode_url}</p>`
@@ -740,11 +1135,11 @@ function qrSrc(qr_png) {
   const menu = document.getElementById('theme-menu');
   const storage = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   function applyTheme(name) {
-    if (name && name !== 'night') root.setAttribute('data-theme', name);
-    else root.removeAttribute('data-theme');
-    try { if (storage) storage.setItem('csw-theme', name || 'night'); } catch (e) {}
+    var v = (name === 'night' || name === 'system') ? name : 'day';
+    root.setAttribute('data-theme', v);
+    try { if (storage) storage.setItem('csw-theme', v); } catch (e) {}
     if (menu) menu.querySelectorAll('button[data-theme-opt]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.themeOpt === (name || 'night'));
+      b.classList.toggle('active', b.dataset.themeOpt === v);
     });
   }
   let saved = null;
@@ -833,9 +1228,9 @@ function qrSrc(qr_png) {
         if (name === "system") {
           root.setAttribute("data-theme", "system");
         } else if (name === "night") {
-          root.removeAttribute("data-theme");
+          root.setAttribute("data-theme", "night");
         } else {
-          root.setAttribute("data-theme", name);
+          root.setAttribute("data-theme", "day");
         }
         try { if (storage) storage.setItem("csw-theme", name); } catch (e) {}
         themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
@@ -846,14 +1241,14 @@ function qrSrc(qr_png) {
     });
     // 初始化 active 态；旧版主题值（celadon/indigo/persimmon）归一到浅色/深色
     var LIGHT_LEGACY = { day: 1, celadon: 1, persimmon: 1 };
-    var savedTheme = "night";
-    try { savedTheme = storage ? (storage.getItem("csw-theme") || "night") : "night"; } catch (e) {}
+    var savedTheme = "day";
+    try { savedTheme = storage ? (storage.getItem("csw-theme") || "day") : "day"; } catch (e) {}
     if (LIGHT_LEGACY[savedTheme]) {
       document.documentElement.setAttribute("data-theme", "day");
       savedTheme = "day";
       try { if (storage) storage.setItem("csw-theme", "day"); } catch (e) {}
     } else if (savedTheme === "indigo") {
-      document.documentElement.removeAttribute("data-theme");
+      document.documentElement.setAttribute("data-theme", "night");
       savedTheme = "night";
       try { if (storage) storage.setItem("csw-theme", "night"); } catch (e) {}
     }

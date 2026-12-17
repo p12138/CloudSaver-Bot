@@ -929,8 +929,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             return asyncio.run(_run_service(config, store, args.bot))
         if args.command == "web":
+            # 忽略 unit 遗留的 --bot 单号限制：监听 im_accounts.json 内全部有效账号。
+            # 如需按账号隔离（避免同一 bot 被两进程拉取），改回 only_bots=args.bot。
             return asyncio.run(_run_web(config, store, host=args.host, port=args.port,
-                                        token=args.token, only_bots=args.bot))
+                                        token=args.token, only_bots=None))
     except (OSError, ValueError, ILinkError) as exc:
         logging.getLogger("csw.im").error("%s", exc)
         return 1

@@ -3,6 +3,7 @@ import {
   View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView, PanResponder,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
+import {LiquidGlassFill} from './liquid';
 import {CloudLoader, RexAtmosphere} from './rexui';
 export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail, EmptyState, Skeleton} from './rexui';
 export {ToastBridge, useToast, ToastProvider} from './toast';
@@ -180,6 +181,7 @@ export function Card({children, onPress, glow}: {
         elevation: glow ? 10 : 6,
       },
     ]}>
+      <LiquidGlassFill radius={14} />
       <View pointerEvents="none" style={[s.cardHi, {backgroundColor: t.hi}]} />
       <View pointerEvents="none" style={[s.cardRail, {backgroundColor: glow ? t.accent : t.glassBorder}]} />
       {children}

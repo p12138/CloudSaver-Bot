@@ -1,12 +1,14 @@
 import React, {useEffect, useRef} from 'react';
 import {View, Text, Animated, Modal, TouchableOpacity, StyleSheet} from 'react-native';
 import {useTheme} from './ThemeContext';
+import {LiquidBackdrop, LiquidGlassFill} from './liquid';
 
 /** Rex 风格氛围背景：三层柔光 + 轻微呼吸，纯 View 实现，无新依赖。 */
 export function RexAtmosphere({children, style}: {children: React.ReactNode; style?: any}) {
   const {theme: t} = useTheme();
   return (
     <View style={[s.atmosphere, {backgroundColor: t.bg}, style]}>
+      <LiquidBackdrop />
       <View pointerEvents="none" style={[s.grid, {borderColor: t.line}]} />
       {children}
     </View>
@@ -21,6 +23,7 @@ export function Plate({children, tone = 'accent', style, onPress}: {
   const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : tone === 'danger' ? t.danger : t.accent;
   const inner = (
     <View style={[s.plate, {backgroundColor: t.panel, borderColor: t.glassBorder}, style]}>
+      <LiquidGlassFill radius={14} />
       <View pointerEvents="none" style={[s.plateRail, {backgroundColor: c}]} />
       <View pointerEvents="none" style={[s.plateHi, {backgroundColor: t.hi}]} />
       {children}
@@ -98,7 +101,7 @@ export function FeatureCard({icon, title, desc, tone = 'accent', onPress}: {
   const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
   const inner = (
     <View style={[s.feature, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
-      <View pointerEvents="none" style={[s.featureGlow, {backgroundColor: c}]} />
+      <LiquidGlassFill radius={18} />
       <View style={[s.featureIcon, {backgroundColor: t.ghost}]}>
         <Text style={[s.featureIconText, {color: c}]}>{icon}</Text>
       </View>
@@ -158,6 +161,7 @@ export function MetricTile({label, value, sub, tone = 'accent'}: {
   const c = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
   return (
     <View style={[s.metric, {backgroundColor: t.panel, borderColor: t.glassBorder}]}>
+      <LiquidGlassFill radius={14} />
       <View pointerEvents="none" style={[s.metricRail, {backgroundColor: c}]} />
       <Text style={[s.metricLabel, {color: t.muted}]}>{label}</Text>
       <Text style={[s.metricValue, {color: c}]}>{value}</Text>
@@ -256,7 +260,6 @@ const s = StyleSheet.create({
   sheetHandle: {width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 12},
   sheetTitle: {fontSize: 16, fontWeight: '800', marginBottom: 12},
   feature: {borderWidth: 1, borderRadius: 18, padding: 14, minHeight: 104, overflow: 'hidden', position: 'relative', flex: 1},
-  featureGlow: {position: 'absolute', top: -30, right: -20, width: 90, height: 90, borderRadius: 45, opacity: 0.18},
   featureIcon: {width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 10},
   featureIconText: {fontSize: 22, fontWeight: '700'},
   featureTitle: {fontSize: 15, fontWeight: '800'},

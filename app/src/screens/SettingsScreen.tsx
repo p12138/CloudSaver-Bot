@@ -241,7 +241,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.22 (iOS)' : 'CloudSaver 0.3.22 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.23 (iOS)' : 'CloudSaver 0.3.23 (原生 · 内置服务)'} />
     </Screen>
   );
 }

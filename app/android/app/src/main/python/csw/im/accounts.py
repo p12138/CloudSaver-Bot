@@ -64,3 +64,13 @@ class AccountStore:
 
     def tokens(self) -> list[str]:
         return [account.token for account in self.load() if account.token][:10]
+
+    def set_note(self, bot_id: str, note: str) -> bool:
+        """更新指定账号的备注，返回是否命中该账号。"""
+        accounts = self.load()
+        for account in accounts:
+            if account.bot_id == bot_id:
+                account.note = note
+                self.save(accounts)
+                return True
+        return False

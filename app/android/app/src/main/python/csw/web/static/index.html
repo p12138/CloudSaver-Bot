@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CloudSaver-Bot 控制台</title>
-  <script>try{var t=localStorage.getItem('csw-theme');if(t&&t!=='night')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-  <link rel="stylesheet" href="/styles.css?v=20261214a">
+  <script>try{var t=localStorage.getItem('csw-theme');var v=(t||'day');document.documentElement.setAttribute('data-theme',v==='night'?'night':(v==='system'?'system':'day'));}catch(e){}</script>
+  <link rel="stylesheet" href="/styles.css?v=20261217g">
+  <link rel="stylesheet" href="/liquid-glass.css?v=20261217g">
 </head>
 <body>
-<header>
+<div class="lg-orbs" aria-hidden="true"><i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i><i class="lg-orb o4"></i><i class="lg-orb o5"></i><i class="lg-orb o6"></i></div>
+<header data-liquid-glass data-refraction="26" data-edge-width="24" data-blur="2" data-saturate="1.4">
   <div class="head">
     <div class="brand">
       <span class="brand-mark" id="brand-mark"></span>
@@ -22,7 +24,7 @@
   </div>
 </header>
 <div id="login">
-  <form id="login-form" class="login-card">
+  <form id="login-form" class="login-card" data-liquid-glass data-refraction="30" data-edge-width="26" data-blur="3" data-saturate="1.5">
     <h1 id="login-title">账号登录</h1>
     <p class="muted">首次使用请初始化管理员账号；之后使用账号密码登录。</p>
     <label for="login-user">用户名</label>
@@ -36,17 +38,18 @@
   </form>
 </div>
 <main id="app" hidden>
-  <nav>
+  <nav data-liquid-glass data-refraction="22" data-edge-width="20" data-blur="2" data-saturate="1.35">
     <span id="tab-indicator"></span>
     <button data-tab="llm" class="active">模型配置</button>
     <button data-tab="account">微信绑定</button>
     <button data-tab="search">搜索转存</button>
     <button data-tab="watch">追更</button>
     <button data-tab="drive">网盘管理</button>
+    <button data-tab="poster">海报墙</button>
     <button data-tab="settings">设置</button>
   </nav>
 
-  <section id="tab-llm" class="active">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-llm" class="active">
     <h2>模型配置</h2>
     <label>厂商预设</label>
     <select id="llm-preset"></select>
@@ -61,8 +64,10 @@
     <pre id="llm-out"></pre>
   </section>
 
-  <section id="tab-account">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-account">
     <h2>微信绑定 / 解绑</h2>
+    <label>账号备注（用于区分是谁的号，例如：我的微信 / 朋友A / 测试号）</label>
+    <input id="bind-note" placeholder="可不填">
     <div class="actions"><button class="primary glow" id="bind-start">开始绑定</button><button id="bind-status">刷新状态</button></div>
     <div id="bind-qr"></div>
     <label>配对码（状态为 need_verifycode 时填写）</label>
@@ -73,14 +78,14 @@
     <pre id="account-out"></pre>
   </section>
 
-  <section id="tab-search">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-search">
     <h2>搜索与转存</h2>
     <div class="search-box collapsed" id="search-box"><button id="search-toggle" type="button" aria-label="展开搜索">🔍</button><input id="search-keyword" placeholder="输入片名"><button class="primary glow" id="search-go">搜索</button></div>
     <div id="search-result"></div>
     <pre id="search-out"></pre>
   </section>
 
-  <section id="tab-watch">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-watch">
     <h2>追更配置</h2>
     <div class="row"><input id="watch-keyword" placeholder="关键词"><input id="watch-path" placeholder="保存路径（可空）"><input id="watch-max" type="number" value="3" min="0"></div>
 <div class="form-row">
@@ -98,7 +103,7 @@
     <div id="watch-list"></div><pre id="watch-out"></pre>
   </section>
 
-  <section id="tab-drive">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-drive">
     <h2>网盘管理</h2>
     <label>夸克 Cookie</label>
     <textarea id="quark-cookie" rows="4" placeholder="留空表示不修改" autocomplete="off"></textarea>
@@ -107,20 +112,10 @@
     <pre id="quark-out"></pre>
     <div class="row"><input id="drive-path" placeholder="目录路径，留空查看允许的根目录"><button class="primary glow" id="drive-list">列目录</button></div>
     <div id="drive-items"></div>
-    <div id="drive-fab">
-      <button id="drive-fab-toggle" type="button" aria-label="更多操作">+</button>
-      <div id="drive-fab-panel">
-        <label>操作路径</label><input id="drive-target-path">
-        <div class="actions"><button id="drive-share">分享</button><button id="drive-delete" class="danger">请求删除</button></div>
-        <div class="actions"><button id="delete-confirm" class="danger">确认删除</button><button id="delete-cancel">取消删除</button></div>
-        <label>移动目标目录</label><div class="row"><input id="drive-move-target" placeholder="移动目标目录"><button id="drive-move">移动</button></div>
-        <label>新名称</label><div class="row"><input id="drive-new-name" placeholder="新名称"><button id="drive-rename">重命名</button></div>
-      </div>
-    </div>
     <pre id="drive-out"></pre>
   </section>
 
-  <section id="tab-settings">
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-settings">
     <h2>设置</h2>
     <label>启用的搜索源</label>
     <div class="row">
@@ -132,7 +127,43 @@
     <div class="actions"><button class="primary glow" id="settings-save">保存设置</button></div>
     <pre id="settings-out"></pre>
   </section>
+
+  <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-poster">
+    <div class="ph-head">
+      <h2>海报墙</h2>
+      <div class="pcols" id="poster-colseg" role="group" aria-label="海报列数">
+        <button type="button" data-pcols="2">2列</button>
+        <button type="button" data-pcols="3">3列</button>
+      </div>
+    </div>
+    <p class="muted">豆瓣 / TMDB 高清海报，点保存转存到网盘，点追更加入监控。</p>
+    <div class="pseg" id="poster-seg">
+      <button data-psrc="search" class="active">片名搜索</button>
+      <button data-psrc="wish">我的想看</button>
+      <button data-psrc="daily">每日推荐</button>
+    </div>
+    <div id="poster-search-row" class="row">
+      <input id="poster-keyword" placeholder="输入片名，例如：盗梦空间">
+      <button class="primary glow" id="poster-search-go">搜海报</button>
+    </div>
+    <div id="poster-daily-row" class="row" hidden>
+      <div id="poster-tags" class="ptags"></div>
+    </div>
+    <div id="poster-grid" class="poster-grid"></div>
+    <pre id="poster-out"></pre>
+  </section>
+    <div id="drive-fab">
+      <button id="drive-fab-toggle" type="button" aria-label="更多操作">+</button>
+      <div id="drive-fab-panel">
+        <label>操作路径</label><input id="drive-target-path">
+        <div class="actions"><button id="drive-share">分享</button><button id="drive-delete" class="danger">请求删除</button></div>
+        <div class="actions"><button id="delete-confirm" class="danger">确认删除</button><button id="delete-cancel">取消删除</button></div>
+        <label>移动目标目录</label><div class="row"><input id="drive-move-target" placeholder="移动目标目录"><button id="drive-move">移动</button></div>
+        <label>新名称</label><div class="row"><input id="drive-new-name" placeholder="新名称"><button id="drive-rename">重命名</button></div>
+      </div>
+    </div>
 </main>
-<script src="/app.js?v=20261214a"></script>
+<script src="/liquid-glass.js?v=20261217g"></script>
+<script src="/app.js?v=20261217g"></script>
 </body>
 </html>

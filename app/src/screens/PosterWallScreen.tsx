@@ -159,15 +159,15 @@ export default function PosterWallScreen({embedded = false}: {embedded?: boolean
                           ) : <View style={[s.poster, {backgroundColor: '#1A1A1A'}]} />}
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => openDetail(it)} activeOpacity={0.7}>
-                          <Text style={{color: t.text, fontSize: 13, fontWeight: '700', marginTop: 6}} numberOfLines={2}>{it.title}</Text>
+                          <Text style={{color: t.text, fontSize: 13, fontWeight: '700', marginTop: 6, height: 36, lineHeight: 18}} numberOfLines={2}>{it.title}</Text>
                         </TouchableOpacity>
-                        <View style={{flexDirection: 'row', alignItems: 'center', marginTop: 2, flexWrap: 'wrap'}}>
+                        <View style={{flexDirection: 'row', alignItems: 'center', marginTop: 2, height: 16}}>
                           {(() => { const tier = rateTier(it.rate); return tier ? (
-                            <Text style={{color: tier.color, fontSize: 10, fontWeight: '700', marginRight: 6}}>
+                            <Text numberOfLines={1} style={{color: tier.color, fontSize: 10, fontWeight: '700', marginRight: 6}}>
                               {tier.label} {it.rate}
                             </Text>
                           ) : null; })()}
-                          <Text style={{color: t.muted, fontSize: 11}}>
+                          <Text numberOfLines={1} style={{color: t.muted, fontSize: 11, flexShrink: 1}}>
                             {[it.year, it.source === 'tmdb' ? 'TMDB' : '豆瓣'].filter(Boolean).join(' · ')}
                           </Text>
                         </View>

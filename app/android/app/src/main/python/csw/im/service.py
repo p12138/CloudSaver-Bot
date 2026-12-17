@@ -96,44 +96,74 @@ class ImService:
     async def run(
         self,
         stop: asyncio.Event,
-        idle_poll: float = 5.0,
+        idle_poll: float = 15.0,
         only_bots: Iterable[str] | None = None,
     ) -> None:
-        """常驻运行：没有账号就等着，账号任务全退了再看有没有新账号。
+        """常驻协调：每 ``idle_poll`` 秒重载账号列表，热接入新账号、停掉失效账号。
 
-        这样「先把服务起起来、再拿手机扫码绑定」也能生效，不用重开进程——
-        扫码成功后 ``im_accounts.json`` 一落盘，下一轮轮询就会把账号接起来。
+        旧实现用 ``gather(*all_tasks)`` 等全部账号任务退出才重新读账号文件；
+        只要有一个有效账号长期在线（正常情况就是这样），新绑定的账号就永远
+        不会被接入，必须重启进程。现在改为协调器模型：账号任务各自常驻，
+        协调循环只负责按账号文件增删/更新任务，新绑账号 15 秒内自动接入。
 
         ``only_bots`` 用于限定只跑哪些账号：同一个 bot 被两个进程拉消息会
         互相抢游标，所以在 AstrBot 还占着主号时必须把范围收窄。
         """
         wanted = {str(bot_id) for bot_id in (only_bots or ()) if bot_id}
-        while not stop.is_set():
-            accounts = [
-                account
-                for account in self.store.load()
-                if not account.stale and (not wanted or account.bot_id in wanted)
-            ]
-            if not accounts:
-                self.logger.info(
-                    "还没有可运行的微信账号，%.0f 秒后重试（期间可扫码绑定）", idle_poll
-                )
+        running: dict[str, tuple[asyncio.Task, tuple[str, str, str]]] = {}
+
+        def fingerprint(account: Account) -> tuple[str, str, str]:
+            # token 变化意味着重绑；base_url/user 变化也要重建连接
+            return (account.token, account.base_url, account.user_id)
+
+        def stop_task(bot_id: str) -> None:
+            entry = running.pop(bot_id, None)
+            if entry is not None and not entry[0].done():
+                entry[0].cancel()
+
+        try:
+            while not stop.is_set():
+                accounts = [
+                    account
+                    for account in self.store.load()
+                    if not account.stale and (not wanted or account.bot_id in wanted)
+                ]
+                current_bots = {account.bot_id for account in accounts}
+
+                # 已解绑 / 已 stale / 被范围排除的账号：停掉对应任务
+                for bot_id in list(running):
+                    if bot_id not in current_bots:
+                        stop_task(bot_id)
+                        self.logger.info("iLink 账号任务已停止（bot=%s）", bot_id)
+
+                # 新账号补建；token/base_url/user 变化（重绑）则重建
+                for account in accounts:
+                    fp = fingerprint(account)
+                    entry = running.get(account.bot_id)
+                    if entry is not None and entry[0].done():
+                        stop_task(account.bot_id)
+                        entry = None
+                    if entry is None or entry[1] != fp:
+                        if entry is not None:
+                            stop_task(account.bot_id)
+                        task = asyncio.create_task(self._safe_run_account(account, stop))
+                        running[account.bot_id] = (task, fp)
+                        self.logger.info("iLink 账号任务已接入（bot=%s）", account.bot_id)
+
+                if not accounts:
+                    self.logger.info(
+                        "还没有可运行的微信账号，%.0f 秒后重试（期间可扫码绑定）", idle_poll
+                    )
                 if await _sleep_or_stop(stop, idle_poll):
                     return
-                continue
-            tasks = [asyncio.create_task(self._safe_run_account(account, stop)) for account in accounts]
-            try:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            finally:
-                for task in tasks:
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-            if stop.is_set():
-                return
-            # 账号任务全部退出（令牌失效等）：稍等再重新加载账号列表
-            if await _sleep_or_stop(stop, idle_poll):
-                return
+        finally:
+            # 进程退出：取消所有账号任务并等待结束
+            pending = [entry[0] for entry in running.values()]
+            for task in pending:
+                if not task.done():
+                    task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def _safe_run_account(self, account: Account, stop: asyncio.Event) -> None:
         try:

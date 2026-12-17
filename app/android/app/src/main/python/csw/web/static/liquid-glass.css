@@ -1,0 +1,106 @@
+/* ============================================================
+   CloudSaver Web UI · iOS 26/27 Liquid Glass 液态玻璃层
+   基于 Pi-zzy/liquid-glass (MIT) 的 DOM 结构，纯增量样式。
+   依赖 liquid-glass.js：给 [data-liquid-glass] 元素注入 .lg-* 层。
+   浅色=白底折射，深色=暗底折射，跟随系统自动切换。
+   ============================================================ */
+
+/* ---------- 玻璃设计令牌（三套主题） ---------- */
+:root{
+  --glass-tint:rgba(255,255,255,.16);
+  --glass-edge:rgba(255,255,255,.85);
+  --glass-shadow:0 18px 44px -14px rgba(60,90,150,.28);
+  --orb-opacity:.62;
+  --orb-blend:normal;
+  --sheen-color:rgba(255,255,255,.42);
+}
+[data-theme="night"]{
+  --glass-tint:rgba(120,140,255,.10);
+  --glass-edge:rgba(255,255,255,.24);
+  --glass-shadow:0 20px 48px -12px rgba(0,0,0,.68);
+  --orb-opacity:.5;
+  --orb-blend:screen;
+  --sheen-color:rgba(255,255,255,.3);
+}
+@media (prefers-color-scheme:dark){
+  [data-theme="system"]{
+    --glass-tint:rgba(120,140,255,.10);
+    --glass-edge:rgba(255,255,255,.24);
+    --glass-shadow:0 20px 48px -12px rgba(0,0,0,.68);
+    --orb-opacity:.5;
+    --orb-blend:screen;
+    --sheen-color:rgba(255,255,255,.3);
+  }
+}
+
+/* ---------- 彩色漂移光斑背景（折射的“内容”来源） ---------- */
+/* 光斑动画已停：实测 6 光斑位移动画使 FPS 74→144，卡顿元凶；保留静态光斑视觉 */
+.lg-orbs{
+  position:fixed; inset:0; z-index:0; pointer-events:none;
+  opacity:var(--orb-opacity); mix-blend-mode:var(--orb-blend);
+  overflow:hidden;
+}
+.lg-orb{ position:absolute; border-radius:50%; filter:blur(56px); will-change:transform; }
+.lg-orb.o1{ width:38vmin;height:38vmin;left:8%;top:12%;background:radial-gradient(circle at 32% 32%,#ffb3cf,#ff5fa2 58%,transparent 73%); }
+.lg-orb.o2{ width:42vmin;height:42vmin;left:64%;top:8%;background:radial-gradient(circle at 40% 40%,#a8dcff,#4f8bff 58%,transparent 74%); }
+.lg-orb.o3{ width:34vmin;height:34vmin;left:38%;top:44%;background:radial-gradient(circle at 50% 40%,#ffe3a6,#ffb45c 58%,transparent 72%); }
+.lg-orb.o4{ width:36vmin;height:36vmin;left:78%;top:58%;background:radial-gradient(circle at 45% 45%,#b6ffdc,#2fd6a4 58%,transparent 72%); }
+.lg-orb.o5{ width:30vmin;height:30vmin;left:14%;top:66%;background:radial-gradient(circle at 45% 45%,#d6c0ff,#8f5cff 58%,transparent 72%); }
+.lg-orb.o6{ width:28vmin;height:28vmin;left:52%;top:76%;background:radial-gradient(circle at 45% 45%,#aadcff,#4aa8ff 58%,transparent 72%); }
+@keyframes lgd1{ from{transform:translate(0,0) scale(1)} to{transform:translate(9vw,7vh) scale(1.12)} }
+@keyframes lgd2{ from{transform:translate(0,0) scale(1.08)} to{transform:translate(-8vw,10vh) scale(.92)} }
+@keyframes lgd3{ from{transform:translate(0,0) scale(.95)} to{transform:translate(8vw,-9vh) scale(1.1)} }
+
+/* 内容层压在光斑之上；header 提权确保下拉菜单盖住 nav 玻璃层
+   注意：header 必须是 sticky 吸顶（tab 栏 nav 贴在其下方），
+   这里曾被写成 position:relative 覆盖了 styles.css 的 sticky，导致滚动后顶栏消失。
+   --header-h 供 nav 的 sticky top 引用，桌面 65px / 手机 55px（见 styles.css 媒体查询）。 */
+body > header, body > main, body > #login{ position:relative; z-index:1; }
+body > header{
+  position:sticky !important; top:0; z-index:20 !important;
+  /* 不再本地写死 --header-h:65px（会盖掉 :root 的手机 55px）；高度跟随 :root：桌面65/手机55 */
+  height:var(--header-h,65px); box-sizing:border-box;
+}
+#theme-menu{ z-index:30; }
+
+/* ---------- liquid-glass.js 依赖的 DOM 层 ---------- */
+.liquid-glass{ position:relative; isolation:isolate; }
+.lg-backdrop{ position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:-2; }
+.lg-tint{ position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:-1; }
+.lg-sheen{
+  position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:3;
+  opacity:0; transition:opacity .35s ease;
+  background:radial-gradient(460px circle at var(--lg-mx,50%) var(--lg-my,30%),
+    var(--sheen-color),rgba(255,255,255,.06) 45%,transparent 70%);
+}
+.lg-hover .lg-sheen{ opacity:1; }
+.liquid-glass{
+  box-shadow:
+    inset 0 1px .6px -.4px var(--glass-edge),
+    inset 0 -.6px .6px -.4px rgba(255,255,255,.28),
+    inset .6px 0 .6px -.4px rgba(255,255,255,.35),
+    inset -.6px 0 .6px -.4px rgba(255,255,255,.2),
+    var(--glass-shadow);
+}
+.lg-content{ display:contents; } /* flex/grid 宿主包裹后仍保持布局 */
+.lg-draggable{ cursor:grab; user-select:none; }
+.no-svg-backdrop-filter .lg-backdrop{
+  backdrop-filter:blur(12px) saturate(1.6) !important;
+  -webkit-backdrop-filter:blur(12px) saturate(1.6) !important;
+}
+.lg-svg-defs{ position:absolute; width:0; height:0; }
+
+/* ---------- 让玻璃卡片背景透出光斑：去掉实色底 ---------- */
+.liquid-glass{ background:transparent !important; }
+/* ---------- 网盘管理：超长列表会撑大 backdrop 采样区，关掉其 backdrop 折射（实测 3fps→131fps），玻璃观感靠边框/渐变/光斑保留 ---------- */
+#tab-drive .lg-backdrop{ backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
+/* 但表单可读性：输入/下拉/输出保持实底 */
+input.liquid-glass, select.liquid-glass, textarea.liquid-glass{ background:var(--input-bg) !important; }
+
+/* nav 吸顶：.liquid-glass 库默认 position:relative 会覆盖 nav 的 sticky，
+   用更高优先级选择器把 nav 钉在 header 下方（--header-h 定义在 :root，桌面65/手机55）。 */
+nav.liquid-glass{ position:sticky !important; top:var(--header-h,65px) !important; z-index:15 !important; }
+
+@media (prefers-reduced-motion:reduce){
+  .lg-orb{ animation-play-state:paused !important; }
+}
