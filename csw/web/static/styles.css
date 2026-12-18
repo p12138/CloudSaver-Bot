@@ -348,7 +348,10 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
 .login-card input{margin:14px 0 12px}
 .login-card button{width:100%;background:var(--btn-grad);border-color:rgba(var(--tint-phosphor),.5)}
 .login-error{margin:10px 0 0;color:var(--danger);font-size:13px}
-#login[hidden],#app[hidden],#logout[hidden],#login-error[hidden],#login-confirm[hidden],#login-confirm-label[hidden]{display:none}
+#login[hidden],#app[hidden],#logout[hidden],#login-error[hidden],#login-confirm[hidden],#login-confirm-label[hidden],#login-oldpass[hidden],#login-oldpass-label[hidden]{display:none}
+.login-mode{display:flex;gap:6px;margin:12px 0 6px}
+.login-mode button{flex:1;font:12px var(--mono);padding:8px 6px;border-radius:10px;background:var(--surface-2);border:1px solid var(--glass-line);color:var(--muted);letter-spacing:.02em}
+.login-mode button.active{background:var(--btn-grad);border-color:rgba(var(--tint-phosphor),.5);color:var(--phosphor-deep);font-weight:600}
 
 /* 设计标记区（保留兼容，产品界面不用） */
 .spec{margin:22px 0 60px;border-top:1px solid var(--line);padding-top:16px}
@@ -437,3 +440,78 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
 /* 纯白毛玻璃：浅色主题去背景彩色光斑，深色保留氛围层次 */
 [data-theme="night"] body{background-image:none}
 @media (prefers-color-scheme: light){[data-theme="system"] body{background-image:none}}
+
+/* 豆瓣想看用户管理 + 海报跳转 */
+.wish-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.wish-item{display:flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--glass-line);border-radius:10px;background:var(--surface-2)}
+.wish-item .wish-name{font-weight:600;color:var(--text)}
+.wish-item button{margin-left:auto;padding:4px 12px;font-size:12px}
+.poster-cover-link{display:block;text-decoration:none}
+.poster-meta b a{color:inherit;text-decoration:none;cursor:pointer}
+.poster-meta b a:hover{text-decoration:underline}
+
+
+/* ===== 扩展安装向导 + 状态徽章 ===== */
+.ext-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:650;border:1px solid var(--glass-line);white-space:nowrap}
+.ext-checking{color:var(--muted);background:var(--surface-2)}
+.ext-ok{color:#1a7f37;background:rgba(26,127,55,.10);border-color:rgba(26,127,55,.35)}
+:root[data-theme="night"] .ext-ok,.night .ext-ok{color:#4ade80;background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.35)}
+.ext-no{color:var(--amber);background:rgba(180,118,47,.10);border-color:rgba(180,118,47,.35)}
+.ext-dl-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:10px;background:var(--btn-grad);border:1px solid rgba(var(--tint-phosphor),.5);color:var(--text);font-weight:650;text-decoration:none;margin:2px 0 10px}
+.ext-steps{margin:4px 0 0;padding-left:20px;line-height:1.85;color:var(--muted);font-size:13px}
+.ext-steps code{background:rgba(127,127,127,.12);padding:1px 5px;border-radius:5px;font-size:12px}
+
+
+/* ===== 左侧可折叠侧边栏（2026-12-18 sidebar） ===== */
+/* main 给侧边栏让位 */
+body:has(#app:not([hidden])) main#app{padding-left:102px}
+body.nav-expanded main#app{padding-left:200px}
+/* 侧边栏本体：竖向、可折叠；高优先级压过 liquid-glass.css 的 sticky !important */
+body > main > nav[data-liquid-glass]{
+  position:fixed !important; top:0 !important; left:10px;
+  display:flex; flex-direction:column; align-items:stretch; gap:6px;
+  width:75px; height:100vh; max-height:none; overflow-y:auto; overflow-x:hidden;
+  padding:10px 0; margin:0; z-index:16; scrollbar-width:none;
+  background:var(--panel); backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid var(--glass-line); border-radius:14px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),var(--shadow);
+  transition:width .28s var(--ease-spring),padding .28s var(--ease-spring)}
+body > main > nav[data-liquid-glass]::-webkit-scrollbar{display:none}
+body.nav-expanded > main > nav[data-liquid-glass]{width:176px;padding:10px 8px}
+/* ☰ 开关 */
+#nav-toggle{flex:0 0 auto;height:32px;min-height:32px;padding:0;margin:0 3px 4px;
+  display:flex;align-items:center;justify-content:center;
+  font:600 15px/1 var(--sans);color:var(--phosphor);cursor:pointer;
+  background:rgba(var(--tint-phosphor),.12);border:1px solid var(--glass-line);
+  border-radius:10px;backdrop-filter:blur(12px) saturate(150%);
+  transition:transform .2s var(--ease-spring),background .2s,border-color .2s}
+#nav-toggle:hover{transform:scale(1.08);background:rgba(var(--tint-phosphor),.22);border-color:rgba(var(--tint-phosphor),.45)}
+/* 每个 tab = 清透明玻璃卡片；收起态只显图标，展开态显全文 */
+body > main > nav button[data-tab]{flex:0 0 auto;width:auto;min-height:40px;padding:0;margin:0 3px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:0;color:var(--muted);text-align:center;white-space:nowrap;
+  background:rgba(var(--tint-text),.05);border:1px solid var(--glass-line);border-radius:11px;
+  backdrop-filter:blur(14px) saturate(150%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4);
+  transition:transform .22s var(--ease-spring),background .2s,border-color .2s,color .2s}
+body > main > nav button[data-tab]::before{content:attr(data-ico);font:600 14px/1 var(--sans);font-size:14px}
+body.nav-expanded > main > nav button[data-tab]{justify-content:flex-start;width:100%;padding:0 12px;font-size:13px}
+body.nav-expanded > main > nav button[data-tab]::before{font-size:0;width:16px}
+/* 悬停放大 */
+body > main > nav button[data-tab]:hover{transform:scale(1.09);color:var(--text);
+  background:rgba(var(--tint-phosphor),.14);border-color:rgba(var(--tint-phosphor),.4)}
+/* 选中态：玻璃高亮 + 强调色（水滴指示器已隐藏，靠自身承载） */
+body > main > nav button[data-tab].active,
+body > main > nav button[data-tab].active:hover{color:var(--phosphor);
+  background:rgba(var(--tint-phosphor),.18);border-color:rgba(var(--tint-phosphor),.55);
+  font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 14px rgba(var(--tint-text),.12)}
+/* 旧水滴指示器 & 手势态：隐藏 */
+#tab-indicator{display:none !important}
+nav.nav-dragging{cursor:default}
+/* 手机端：侧边栏更贴边，内容让位缩小 */
+@media(max-width:480px){
+  body:has(#app:not([hidden])) main#app{padding-left:94px}
+  body.nav-expanded main#app{padding-left:186px}
+  body > main > nav[data-liquid-glass]{left:6px}
+}
+/* ===== /左侧可折叠侧边栏 ===== */

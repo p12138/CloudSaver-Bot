@@ -3,6 +3,7 @@ import {View, Text, Image, ScrollView, TouchableOpacity, StyleSheet, Dimensions}
 import {useNavigation, useRoute} from '@react-navigation/native';
 import {BlurView} from '@react-native-community/blur';
 import {api} from '../api';
+import {tick} from '../haptics';
 import {useToast} from '../toast';
 
 const H = Dimensions.get('window').height;
@@ -58,7 +59,7 @@ export default function HeroScreen() {
         ))}
       </View>
 
-      <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.goBack()}
+      <TouchableOpacity activeOpacity={0.8} onPressIn={() => tick(8)} onPress={() => navigation.goBack()}
         style={s.back} accessibilityRole="button" accessibilityLabel="返回">
         <Text style={s.backText}>‹</Text>
       </TouchableOpacity>
@@ -88,13 +89,13 @@ export default function HeroScreen() {
         ) : null}
 
         <View style={s.actionRow}>
-          <TouchableOpacity activeOpacity={0.85} onPress={joinWatch} disabled={adding || !keyword}
+          <TouchableOpacity activeOpacity={0.85} onPressIn={() => { if (!adding && keyword) tick(8); }} onPress={joinWatch} disabled={adding || !keyword}
             style={[s.action, s.actionPrimary, (adding || !keyword) && {opacity: 0.55}]}>
             <Text style={s.actionIcon}>🔖</Text>
             <Text style={[s.actionTitle, s.actionPrimaryText]}>{adding ? '加入中…' : '加入追更'}</Text>
             <Text style={[s.actionSub, s.actionPrimaryText]}>定时探测新集</Text>
           </TouchableOpacity>
-          <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.goBack()} style={s.action}>
+          <TouchableOpacity activeOpacity={0.85} onPressIn={() => tick(8)} onPress={() => navigation.goBack()} style={s.action}>
             <Text style={s.actionIcon}>⇩</Text>
             <Text style={s.actionTitle}>去转存</Text>
             <Text style={s.actionSub}>返回选择资源</Text>

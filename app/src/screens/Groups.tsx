@@ -62,7 +62,15 @@ export function NetdiskGroup() {
   const navigation = useNavigation();
   const [tab, setTab] = useState('media');
   const [mediaTab, setMediaTab] = useState('home');
+  // 追更页常驻：首次进入后保持挂载，切走只 display:none，避免每次切回重建列表/骨架屏/重拉数据造成一瞬卡顿。
+  // 在同一个事件里同步置位 watchMounted，首次切入也不出现空白帧。
+  const [watchMounted, setWatchMounted] = useState(false);
+  const changeMediaTab = (k: string) => {
+    if (k === 'watch') setWatchMounted(true);
+    setMediaTab(k);
+  };
   const openTile = (k: string) => {
+    if (k === 'watch') setWatchMounted(true);
     if (k === 'search' || k === 'watch' || k === 'poster') setMediaTab(k);
     else if (k === 'drive') setTab('drive');
     else if (k === 'local') (navigation as any).navigate('Local');
@@ -89,11 +97,16 @@ export function NetdiskGroup() {
                 {key: 'poster', label: '海报墙'},
               ]}
               value={mediaTab}
-              onChange={setMediaTab}
+              onChange={changeMediaTab}
             />
             {mediaTab === 'home' ? <MediaHome onOpen={openTile} /> :
               mediaTab === 'search' ? <SearchScreen embedded /> :
-              mediaTab === 'poster' ? <PosterWallScreen embedded /> : <WatchScreen embedded />}
+              mediaTab === 'poster' ? <PosterWallScreen embedded /> : null}
+            {watchMounted ? (
+              <View style={{flex: 1, display: mediaTab === 'watch' ? 'flex' : 'none'}}>
+                <WatchScreen embedded active={mediaTab === 'watch'} />
+              </View>
+            ) : null}
           </View>
         ) : <DriveScreen embedded />}
       </View>

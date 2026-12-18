@@ -5,6 +5,7 @@ import React, {createContext, useContext, useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, Image} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useTheme} from './ThemeContext';
+import {tick} from './haptics';
 import {useToast} from './toast';
 import {IconSwitch} from './native/IconSwitch';
 
@@ -90,7 +91,7 @@ export function BrandSwitcher({compact = false}: {compact?: boolean}) {
       {BRAND_ORDER.map(k => {
         const active = k === icon;
         return (
-          <TouchableOpacity key={k} onPress={() => setIcon(k)} activeOpacity={0.8}>
+          <TouchableOpacity key={k} onPressIn={() => tick(8)} onPress={() => setIcon(k)} activeOpacity={0.8}>
             <View style={[
               bs.swWrap,
               active && [bs.swActive, {

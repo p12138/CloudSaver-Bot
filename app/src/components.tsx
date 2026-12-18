@@ -3,6 +3,7 @@ import {
   View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView, PanResponder,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
+import {tick} from './haptics';
 import {LiquidGlassFill} from './liquid';
 import {CloudLoader, RexAtmosphere} from './rexui';
 export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail, EmptyState, Skeleton} from './rexui';
@@ -25,6 +26,7 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
     toValue: to, useNativeDriver: false, speed: 28, bounciness: 7,
   }).start();
   const onIn = (e: any) => {
+    if (!disabled) tick(8); // 按下即反馈（不是松手才震），手感跟手
     const loc = e && e.nativeEvent;
     hx.setValue((loc ? loc.locationX : 0) - R);
     hy.setValue((loc ? loc.locationY : 0) - R);
@@ -296,8 +298,8 @@ export function Segmented({items, value, onChange}: {
     onMoveShouldSetPanResponder: (_e: any, g: any) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
     onPanResponderRelease: (_e: any, g: any) => {
       const cur = Math.max(0, items.findIndex(it => it.key === value));
-      if (g.dx < -28 && cur < items.length - 1) onChangeRef.current(items[cur + 1].key);
-      else if (g.dx > 28 && cur > 0) onChangeRef.current(items[cur - 1].key);
+      if (g.dx < -28 && cur < items.length - 1) { tick(8); onChangeRef.current(items[cur + 1].key); }
+      else if (g.dx > 28 && cur > 0) { tick(8); onChangeRef.current(items[cur - 1].key); }
     },
   }), [items, value]);
   const n = Math.max(1, items.length);
@@ -375,7 +377,7 @@ export function Toggle({value, onChange, label}: {value: boolean; onChange: (v: 
   const x = useRef(new Animated.Value(value ? 20 : 0)).current;
   useEffect(() => { Animated.spring(x, {toValue: value ? 20 : 0, useNativeDriver: false, speed: 30, bounciness: 4}).start(); }, [value, x]);
   return (
-    <TouchableOpacity onPress={() => onChange(!value)} style={s.toggleRow}>
+    <TouchableOpacity onPressIn={() => tick(8)} onPress={() => onChange(!value)} style={s.toggleRow}>
       {label ? <Text style={[s.toggleLabel, {color: t.text}]}>{label}</Text> : null}
       <View style={[s.switch, {backgroundColor: value ? t.accent : t.line}]}>
         <Animated.View style={[s.knob, {transform: [{translateX: x}]}]} />
@@ -454,7 +456,7 @@ export function SearchExpand({placeholder = '搜索资源 / 关键词', onSubmit
   };
   return (
     <View style={[s.search, {borderColor: open ? t.accent : t.glassBorder, backgroundColor: t.panel}]}>
-      <TouchableOpacity onPress={onIcon} style={s.searchIcon}>
+      <TouchableOpacity onPressIn={() => tick(8)} onPress={onIcon} style={s.searchIcon}>
         <Text style={{fontSize: 18, color: t.accent}}>{busy ? '◌' : '⌕'}</Text>
       </TouchableOpacity>
       <Animated.View style={{width, opacity: op}}>
@@ -496,7 +498,7 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
           return (
             <Animated.View key={i} pointerEvents={open ? 'auto' : 'none'}
               style={[s.fabItem, {opacity: op, transform: [{translateX: dx}, {translateY: dy}, {scale: sc}]}]}>
-              <TouchableOpacity onPress={() => { setOpen(false); a.onPress(); }}
+              <TouchableOpacity onPressIn={() => tick(10)} onPress={() => { setOpen(false); a.onPress(); }}
                 style={[s.fabSub, {backgroundColor: t.panel, borderColor: t.accent,
                   shadowColor: t.accent, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8}]}>
                 <Text style={{fontSize: 18, color: t.accent}}>{a.icon}</Text>
@@ -505,7 +507,7 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
             </Animated.View>
           );
         })}
-        <TouchableOpacity onPress={() => setOpen(v => !v)} activeOpacity={0.85}
+        <TouchableOpacity onPressIn={() => tick(8)} onPress={() => setOpen(v => !v)} activeOpacity={0.85}
           style={[s.fabMain, {backgroundColor: t.accent, borderColor: t.glassBorder,
             shadowColor: t.accent, shadowOpacity: 0.45, shadowRadius: 18, elevation: 12}]}>
           <Animated.Text style={[s.fabMainIcon, {color: t.onAccent, transform: [{rotate: rot.interpolate({inputRange: [0, 1], outputRange: ['0deg', '135deg']})}]}]}>＋</Animated.Text>

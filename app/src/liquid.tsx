@@ -2,7 +2,7 @@
 // 架构：全屏程序化光斑背景 + 每张玻璃卡局部 Canvas 内 SkSL displacement 折射。
 // Skia backdrop 只能折射同 canvas 内容，故光斑在 shader 内以同相位重现，
 // 对 rounded-rect 边缘做像素级位移扭曲 + RGB 色散 + 高光，实现真折射观感。
-import React, {createContext, useContext, useMemo, useState} from 'react';
+import React, {createContext, useContext, useState} from 'react';
 import {View, StyleSheet} from 'react-native';
 import {Canvas, Fill, Circle, RadialGradient, Shader, Skia, vec} from '@shopify/react-native-skia';
 import {
@@ -152,19 +152,26 @@ export function LiquidBackdrop() {
 }
 
 /* ============================ 玻璃卡片折射面 ============================ */
+// 着色器编译很贵：全 App 只编译一次复用（原来每个 Card 实例挂载都 Skia.RuntimeEffect.Make 一遍，切页时多卡同挂会卡顿）。
+let glassEffectCache: ReturnType<typeof Skia.RuntimeEffect.Make> | null | undefined;
+function getGlassEffect() {
+  if (glassEffectCache === undefined) {
+    try {
+      glassEffectCache = Skia.RuntimeEffect.Make(GLASS_SKSL) ?? null;
+    } catch (_) {
+      glassEffectCache = null;
+    }
+  }
+  return glassEffectCache;
+}
+
 /** 卡片内局部 Skia Canvas：shader 重现同相位光斑并做边缘 displacement 折射。
  *  作为卡片背景层（absoluteFill），原生 children 浮在其上。shader 编译失败自动降级为 null。 */
 export function LiquidGlassFill({radius = 14}: {radius?: number}) {
   const {theme: t} = useTheme();
   const time = useContext(TimeCtx);
   const [size, setSize] = useState({w: 0, h: 0});
-  const effect = useMemo(() => {
-    try {
-      return Skia.RuntimeEffect.Make(GLASS_SKSL) ?? null;
-    } catch (_) {
-      return null;
-    }
-  }, []);
+  const effect = getGlassEffect();
   if (!effect || !time || size.w <= 0) return null;
   return (
     <View

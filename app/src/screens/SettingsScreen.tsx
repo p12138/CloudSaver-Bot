@@ -6,12 +6,15 @@ import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
 import {BrandSwitcher, BRAND_ICONS, useBrand} from '../brand';
 import {THEME_ORDER, THEME_LABELS, ThemeChoice} from '../theme';
-import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet, Segmented} from '../components';
+import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet, Segmented, Toggle} from '../components';
 import {useGlass, GlassSlider} from '../glass';
+import {useHaptics} from '../HapticsContext';
+import {checkUpdate, startDownload, queryDownload, installApk, UpdateInfo, DownloadProgress} from '../updater';
 
 export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
   const {theme: t, name: themeName, setTheme} = useTheme();
   const {blur, mode, setMode} = useGlass();
+  const {enabled: hapticOn, setEnabled: setHapticOn} = useHaptics();
   const {icon} = useBrand();
   const navigation = useNavigation();
   const {signOut} = useAuth();
@@ -35,6 +38,11 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [extSources, setExtSources] = useState<Array<{name: string; url_template: string; enabled: boolean}>>([]);
   const [extName, setExtName] = useState('');
   const [extTpl, setExtTpl] = useState('');
+  // 在线更新
+  const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null);
+  const [updBusy, setUpdBusy] = useState(false);
+  const [updProg, setUpdProg] = useState<DownloadProgress | null>(null);
+  const [updTimer, setUpdTimer] = useState<any>(null);
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
@@ -56,6 +64,47 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   }, []);
 
   const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
+
+  // 在线更新：检查版本
+  const doCheckUpdate = async () => {
+    setUpdBusy(true); setUpdInfo(null); setUpdProg(null);
+    try {
+      const info = await checkUpdate();
+      if (!info.hasUpdate) { flash(`已是最新版本 ${info.version}`); return; }
+      setUpdInfo(info);
+    } catch (e: any) { flash(e.message || String(e), 'err'); }
+    finally { setUpdBusy(false); }
+  };
+
+  // 在线更新：下载并轮询，完成后调起安装器
+  const doDownloadUpdate = async () => {
+    if (!updInfo) return;
+    setUpdBusy(true);
+    try {
+      const fileName = `CloudSaver-${updInfo.version}.apk`;
+      const id = await startDownload(updInfo.apkUrl, fileName);
+      flash('已开始下载，可在通知栏查看进度');
+      if (updTimer) clearInterval(updTimer);
+      const timer = setInterval(async () => {
+        try {
+          const p = await queryDownload(id);
+          setUpdProg(p);
+          if (p.state === 'done') {
+            clearInterval(timer); setUpdTimer(null); setUpdBusy(false);
+            await installApk(p.localPath || '');
+            flash('下载完成，请在系统安装器确认安装');
+          } else if (p.state === 'failed') {
+            clearInterval(timer); setUpdTimer(null); setUpdBusy(false);
+            flash(p.message || '下载失败', 'err');
+          }
+        } catch (e: any) {
+          clearInterval(timer); setUpdTimer(null); setUpdBusy(false);
+          flash(e.message || String(e), 'err');
+        }
+      }, 1500);
+      setUpdTimer(timer);
+    } catch (e: any) { setUpdBusy(false); flash(e.message || String(e), 'err'); }
+  };
 
   return (
     <Screen title="设置" embedded={embedded}>
@@ -93,6 +142,14 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         <Text style={[s.hintCenter, {color: t.muted}]}>
           {mode === 'glass' ? '玻璃质感：模糊 + 玻璃叠层' : '仅模糊：只调模糊强度'}
           {' · '}当前 {blur}/25（越大越毛，越小越透明）
+        </Text>
+      </Card>
+
+      <SectionTitle>震动反馈 · 全局开关</SectionTitle>
+      <Card>
+        <Toggle label="点按按钮 / 开关时轻震" value={hapticOn} onChange={setHapticOn} />
+        <Text style={[s.hintCenter, {color: t.muted}]}>
+          {hapticOn ? '已开启：顶部导航、子导航、悬浮菜单与所有开关按钮都有轻震反馈' : '已关闭：所有控件不再震动'}
         </Text>
       </Card>
 
@@ -241,7 +298,16 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.23 (iOS)' : 'CloudSaver 0.3.23 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.24 (iOS)' : 'CloudSaver 0.3.24 (原生 · 内置服务)'} />
+      {Platform.OS === 'android' ? <Btn title={updBusy ? '检查中…' : '检查更新'} kind="glass" loading={updBusy} onPress={doCheckUpdate} /> : null}
+      <CompactSheet visible={!!updInfo} title="发现新版本" onClose={() => setUpdInfo(null)}>
+        {updInfo ? <View>
+          <Text style={{color: t.text, fontSize: 15, fontWeight: '700', marginBottom: 8}}>CloudSaver {updInfo.version}</Text>
+          <Text style={{color: t.muted, fontSize: 12, lineHeight: 18, marginBottom: 10}} numberOfLines={6}>{updInfo.notes}</Text>
+          {updProg ? <Text style={{color: t.muted, fontSize: 12, marginBottom: 8}}>{updProg.state === 'downloading' ? `下载中 ${updProg.progress}%` : updProg.message || updProg.state}</Text> : null}
+          <Btn title={updBusy ? '处理中…' : '下载并安装'} kind="primary" loading={updBusy} onPress={doDownloadUpdate} />
+        </View> : null}
+      </CompactSheet>
     </Screen>
   );
 }

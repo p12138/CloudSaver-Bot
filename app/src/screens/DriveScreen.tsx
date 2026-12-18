@@ -1,7 +1,8 @@
-import React, {useEffect, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput, Image, Modal} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
+import {tick} from '../haptics';
 import {Screen, Card, Btn, PanelHead, SectionTitle, FabMenu, Field, ToastBridge, EmptyState, Skeleton} from '../components';
 
 interface DriveItem { name: string; path: string; fid: string; is_dir: boolean; size?: number; }
@@ -21,6 +22,13 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [quarkMasked, setQuarkMasked] = useState('未设置');
   const [quarkLen, setQuarkLen] = useState(0);
   const [quarkBusy, setQuarkBusy] = useState(false);
+  // 夸克扫码登录：弹窗 + 二维码 + 轮询
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrUri, setQrUri] = useState('');
+  const [qrMsg, setQrMsg] = useState('');
+  const [qrBusy, setQrBusy] = useState(false);
+  const qrTimer = useRef<any>(null);
+  const qrGen = useRef(0);
 
   const list = (p: string) => { setLoading(true); return api.get('/api/drive', {path: p}).then((d: any) => {
     setLoading(false);
@@ -35,8 +43,58 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
       setQuarkLen(Number(d.quark?.length || 0));
     }).catch(() => {});
   }, []);
+  useEffect(() => () => { if (qrTimer.current) clearInterval(qrTimer.current); }, []);
 
   const flash = (m: string, tt: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tt); };
+
+  // 关闭弹窗并停止轮询（generation 自增使在途轮询作废）
+  const closeQr = () => {
+    qrGen.current++;
+    if (qrTimer.current) { clearInterval(qrTimer.current); qrTimer.current = null; }
+    setQrOpen(false); setQrBusy(false);
+  };
+
+  // 启动扫码：后端返回 base64 PNG 二维码，每 3 秒轮询状态
+  const startQr = async () => {
+    const gen = ++qrGen.current;
+    setQrMsg(''); setQrUri(''); setQrBusy(true); setQrOpen(true);
+    try {
+      const d: any = await api.post('/api/quark/login/start');
+      if (gen !== qrGen.current) return;
+      if (!d?.qr_png) throw new Error(d?.message || '二维码生成失败');
+      setQrUri('data:image/png;base64,' + d.qr_png);
+      setQrMsg('用夸克 App 扫码，3 分钟内有效');
+      if (qrTimer.current) clearInterval(qrTimer.current);
+      qrTimer.current = setInterval(async () => {
+        try {
+          const s: any = await api.get('/api/quark/login/status');
+          if (gen !== qrGen.current) return;
+          if (s?.ok && s.status === 'waiting') return;
+          if (s?.ok && s.status === 'confirmed') {
+            closeQr();
+            api.get('/api/settings/search').then((d: any) => {
+              setQuarkMasked(d.quark?.cookie || s.cookie_masked || '已配置');
+              setQuarkLen(Number(d.quark?.length || 1));
+            }).catch(() => { setQuarkMasked(s.cookie_masked || '已配置'); setQuarkLen(1); });
+            flash('扫码登录成功，Cookie 已保存');
+            return;
+          }
+          closeQr();
+          const em = s?.message || (
+            s?.status === 'expired' ? '二维码已过期，请重新扫码' :
+            s?.status === 'no_cookie' ? '登录成功但未获取到 Cookie，请重试' :
+            s?.status === 'canceled' ? '已取消登录，请重新扫码' : '扫码登录失败，请重试');
+          flash(em, 'err');
+        } catch (e: any) {
+          if (gen !== qrGen.current) return;
+          closeQr(); flash(e.message || String(e), 'err');
+        }
+      }, 3000);
+    } catch (e: any) {
+      if (gen !== qrGen.current) return;
+      setQrBusy(false); flash(e.message || String(e), 'err');
+    }
+  };
 
   const share = async (item: DriveItem) => {
     try {
@@ -100,6 +158,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
           </Text>
           <Field label="Cookie（整段粘贴）" value={quarkCookie} onChange={setQuarkCookie}
             placeholder={quarkMasked} multiline />
+          <Btn title="扫码登录（夸克 App）" kind="primary" onPress={startQr} />
           <View style={s.btnRow}>
             <Btn title="保存 Cookie" kind="primary" loading={quarkBusy} onPress={async () => {
               try {
@@ -153,6 +212,15 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         {!loading && items.length === 0 ? <EmptyState icon="▣" title="这个目录是空的" desc="暂无文件，或当前目录无法访问。" compact /> : null}
         <ToastBridge text={msg} tone={tone} />
       </Screen>
+      <Modal visible={qrOpen} transparent animationType="fade" onRequestClose={closeQr}>
+        <TouchableOpacity activeOpacity={1} onPress={closeQr} style={[s.qrMask, {backgroundColor: t.dark ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.42)'}]} />
+        <View style={[s.qrBox, {backgroundColor: t.dark ? '#1A1A1A' : '#FFFFFF', borderColor: t.glassBorder}]}>
+          <Text style={[s.qrTitle, {color: t.text}]}>夸克扫码登录</Text>
+          {qrUri ? <Image source={{uri: qrUri}} style={s.qrImg} /> : null}
+          <Text style={[s.qrTip, {color: t.muted}]}>{qrMsg || (qrBusy ? '正在获取二维码…' : '')}</Text>
+          <Btn title="关闭" kind="glass" onPress={closeQr} />
+        </View>
+      </Modal>
       <FabMenu actions={[
         {label: '刷新', icon: '↻', onPress: () => list(path)},
         {label: '根目录', icon: '⌂', onPress: () => list('')},
@@ -167,7 +235,7 @@ function FileRow({item, onPress, t, fmtSize}: {
   item: DriveItem; onPress: () => void; t: any; fmtSize: (n?: number) => string;
 }) {
   return (
-    <TouchableOpacity onPress={onPress} disabled={!item.is_dir} activeOpacity={0.75} style={s.rowHead}>
+    <TouchableOpacity onPressIn={() => { if (item.is_dir) tick(6); }} onPress={onPress} disabled={!item.is_dir} activeOpacity={0.75} style={s.rowHead}>
       <View style={[s.fileIcon, {backgroundColor: t.dark ? 'rgba(79,209,197,.12)' : 'rgba(14,156,143,.10)'}]}>
         <Text style={{fontSize: 20}}>{item.is_dir ? '📁' : '🎞'}</Text>
       </View>
@@ -197,4 +265,10 @@ const s = StyleSheet.create({
   cookieHint: {fontSize: 12, lineHeight: 18, marginBottom: 8},
   rename: {flexDirection: 'row', marginTop: 10, alignItems: 'center'},
   input: {flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginRight: 8},
+  qrMask: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0},
+  qrBox: {position: 'absolute', left: 30, right: 30, top: '32%', borderRadius: 18, borderWidth: 1,
+    padding: 20, alignItems: 'center'},
+  qrTitle: {fontSize: 16, fontWeight: '700', marginBottom: 14},
+  qrImg: {width: 220, height: 220, backgroundColor: '#fff', borderRadius: 12, marginBottom: 12},
+  qrTip: {fontSize: 12, textAlign: 'center', marginBottom: 14},
 });

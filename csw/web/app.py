@@ -66,6 +66,13 @@ class LlmModelsPayload(BaseModel):
 class AuthPayload(BaseModel):
     username: str
     password: str
+    old_password: str = ""
+
+
+class ResetPayload(BaseModel):
+    username: str
+    password: str
+    old_password: str
 
 
 class PasswordPayload(BaseModel):
@@ -114,6 +121,16 @@ class DoubanLoginPayload(BaseModel):
     password: str = ""
 
 
+class DoubanCredentialPayload(BaseModel):
+    cookie: str = ""
+
+
+class WatchProfilePayload(BaseModel):
+    user_id: str = ""
+    label: str = ""
+    enabled: bool = True
+
+
 class SavePayload(BaseModel):
     keyword: str
     index: int
@@ -158,6 +175,29 @@ def _normalize_base_url(url: str) -> str:
     if re.search(r"/v\d+$", u):
         return u
     return u + "/v1"
+
+
+def _parse_wish_profiles(users: list[str]) -> list[dict]:
+    """把媒体源里的想看用户（'数字ID' 或 '数字ID|label'）解析为前端结构。"""
+    out: list[dict] = []
+    for idx, raw in enumerate(users or [], 1):
+        text = str(raw).strip()
+        if not text:
+            continue
+        if "|" in text:
+            uid, label = text.split("|", 1)
+        else:
+            uid, label = text, "用户 %s" % idx
+        uid = uid.strip()
+        if not uid.isdigit():
+            continue
+        out.append({"user_id": uid, "label": label.strip() or ("用户 %s" % idx), "enabled": True})
+    return out
+
+
+def _verify_cookie_with(client, cookie: str) -> tuple[bool, str]:
+    client.cookie = cookie
+    return client.verify_cookie()
 
 
 def _mask(value: str, keep: int = 4) -> str:
@@ -335,6 +375,9 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "tmdb_api_key": _mask(media.tmdb_api_key, 4) if media and media.tmdb_api_key else "",
             "tmdb_configured": bool(media and media.tmdb_api_key),
             "douban_wish_users": list(getattr(media, "douban_wish_users", []) or []) if media else [],
+            "douban_wish_profiles": _parse_wish_profiles(
+                list(getattr(media, "douban_wish_users", []) or []) if media else []
+            ),
         }
 
     def search_settings_dict() -> dict:
@@ -375,6 +418,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             or path == "/api/auth/state"
             or path == "/api/auth/setup"
             or path == "/api/auth/login"
+            or path == "/api/auth/reset"
             or path.startswith("/qr/")
             or path == "/api/poster"
             or not path.startswith("/api/")
@@ -421,6 +465,13 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             {"ok": True, "username": str(payload.username).strip()}, sid
         )
 
+    @app.post("/api/auth/reset")
+    async def auth_reset(request: Request, payload: ResetPayload):
+        sid = auth.reset(payload.old_password, payload.username, payload.password)
+        return session_response(
+            {"ok": True, "username": str(payload.username).strip()}, sid
+        )
+
     @app.post("/api/auth/login")
     async def auth_login(request: Request, payload: AuthPayload):
         ip = _client_ip(request)
@@ -461,7 +512,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.23"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.24"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -558,6 +609,130 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             ]
         state.save_config()
         return media_settings_dict()
+
+    @app.post("/api/douban/credential")
+    async def douban_credential(payload: DoubanCredentialPayload):
+        """粘贴完整 Cookie -> 后端实测豆瓣验证 -> 存库（对齐上游 /api/douban/credential）。"""
+        cookie = (payload.cookie or "").strip()
+        if not cookie:
+            raise ApiError("Cookie 不能为空")
+        dc = state.active_mods()["DoubanClient"]()
+        ok, msg = await asyncio.to_thread(_verify_cookie_with, dc, cookie)
+        if not ok:
+            raise ApiError(msg)
+        cfg = state.config
+        if not hasattr(cfg, "media"):
+            raise ApiError("当前后端版本不支持媒体源配置")
+        cfg.media.douban_cookie = cookie
+        state.save_config()
+        return {"ok": True, "configured": True, "message": msg}
+
+    @app.delete("/api/douban/credential")
+    async def douban_credential_delete():
+        cfg = state.config
+        if hasattr(cfg, "media"):
+            cfg.media.douban_cookie = ""
+            state.save_config()
+        return {"ok": True, "configured": False}
+
+    @app.get("/api/douban/config")
+    async def douban_config():
+        media = getattr(state.config, "media", None)
+        users = list(getattr(media, "douban_wish_users", []) or []) if media else []
+        return {
+            "configured": bool(getattr(media, "douban_cookie", "") if media else ""),
+            "recommendation": {
+                "configured": bool(getattr(media, "douban_cookie", "") if media else ""),
+            },
+            "watchProfiles": _parse_wish_profiles(users),
+        }
+
+    @app.get("/api/douban/watch-profiles")
+    async def watch_profiles_list():
+        users = list(getattr(getattr(state.config, "media", None), "douban_wish_users", []) or [])
+        return {"profiles": _parse_wish_profiles(users)}
+
+    @app.post("/api/douban/watch-profiles")
+    async def watch_profiles_add(payload: WatchProfilePayload):
+        uid = str(payload.user_id or "").strip()
+        if not uid.isdigit():
+            raise ApiError("豆瓣用户 ID 只能是数字")
+        media = getattr(state.config, "media", None)
+        if media is None:
+            raise ApiError("当前后端版本不支持媒体源配置")
+        users = list(getattr(media, "douban_wish_users", []) or [])
+        label = str(payload.label or "").strip()
+        entry = uid + ("|" + label if label else "")
+        for existing in users:
+            if str(existing).split("|", 1)[0].strip() == uid:
+                raise ApiError("该豆瓣用户已添加")
+        users.append(entry)
+        media.douban_wish_users = users
+        state.save_config()
+        return {"ok": True, "profiles": _parse_wish_profiles(users)}
+
+    @app.put("/api/douban/watch-profiles/{uid}")
+    async def watch_profiles_update(uid: str, payload: WatchProfilePayload):
+        media = getattr(state.config, "media", None)
+        if media is None:
+            raise ApiError("当前后端版本不支持媒体源配置")
+        users = list(getattr(media, "douban_wish_users", []) or [])
+        label = str(payload.label or "").strip()
+        enabled = bool(payload.enabled)
+        found = False
+        for i, existing in enumerate(users):
+            parts = str(existing).split("|", 1)
+            if parts[0].strip() == uid:
+                users[i] = uid + ("|" + label if label else "")
+                found = True
+                break
+        if not found:
+            raise ApiError("未找到该豆瓣用户")
+        media.douban_wish_users = users
+        state.save_config()
+        return {"ok": True, "profiles": _parse_wish_profiles(users)}
+
+    @app.delete("/api/douban/watch-profiles/{uid}")
+    async def watch_profiles_delete(uid: str):
+        media = getattr(state.config, "media", None)
+        if media is None:
+            raise ApiError("当前后端版本不支持媒体源配置")
+        users = [u for u in (getattr(media, "douban_wish_users", []) or [])
+                 if str(u).split("|", 1)[0].strip() != uid]
+        media.douban_wish_users = users
+        state.save_config()
+        return {"ok": True, "profiles": _parse_wish_profiles(users)}
+
+    @app.get("/api/douban/recommendations")
+    async def douban_recommendations(start: int = 0, count: int = 20):
+        """基于已保存 Cookie 的个性化推荐，统一海报墙格式。"""
+        mods = state.active_mods()
+        media = getattr(state.config, "media", None)
+        cookie = getattr(media, "douban_cookie", "") if media else ""
+        if not cookie:
+            raise ApiError("请先在设置 → 媒体源保存豆瓣 Cookie")
+        dc = mods["DoubanClient"](timeout=8, cookie=cookie)
+
+        def load():
+            out = []
+            for row in dc.recommendations(count + start):
+                if not row.get("img"):
+                    continue
+                out.append({
+                    "title": row.get("title", ""), "year": row.get("year", ""),
+                    "poster": row.get("img", ""), "id": row.get("id", ""),
+                    "source": "douban-recommend", "rate": row.get("rate", ""),
+                })
+            return out
+
+        try:
+            rows = await asyncio.to_thread(load)
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"推荐加载失败：{exc}") from exc
+        rows = rows[start:start + count]
+        for it in rows:
+            it["poster_url"] = _proxy_url(it["poster"])
+        return {"items": rows, "configured": True}
 
     @app.post("/api/douban/login")
     async def douban_login(payload: DoubanLoginPayload):
@@ -1416,6 +1591,14 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     @app.get("/liquid-glass.js")
     async def liquid_glass_js():
         return Response((STATIC_DIR / "liquid-glass.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+    @app.get("/extension.zip")
+    async def extension_zip():
+        data = (STATIC_DIR / "cloudsaver-cookie-sync.zip").read_bytes()
+        return Response(data, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="cloudsaver-cookie-sync.zip"',
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+        })
 
     return app
 

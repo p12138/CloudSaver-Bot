@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform} from 'react-native';
 import {api, ApiError} from '../api';
 import {useTheme} from '../ThemeContext';
+import {tick} from '../haptics';
 import {BrandGlyph} from '../brand';
 import {Card, Btn, Field, Notice} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
@@ -128,7 +129,7 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
 
         {mode !== 'needBase' ? (
           <View>
-            <TouchableOpacity onPress={() => setShowServer(v => !v)} style={s.toggle}>
+            <TouchableOpacity onPressIn={() => tick(8)} onPress={() => setShowServer(v => !v)} style={s.toggle}>
               <Text style={[s.toggleText, {color: t.muted}]}>服务器地址：{api.base}</Text>
             </TouchableOpacity>
             {showServer ? <Card>

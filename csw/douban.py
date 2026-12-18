@@ -201,12 +201,75 @@ class DoubanClient:
                 break
         return out
 
-    def daily_recommend(self, tag: str = "热门", limit: int = 30) -> list[dict]:
-        """抓公开榜单（每日推荐），免登录。tag 支持 热门/最新/经典/冷门佳片。"""
+    def verify_cookie(self) -> tuple[bool, str]:
+        """用豆瓣账号页实测 Cookie 是否有效。返回 (是否有效, 提示)。"""
+        cookie = (self.cookie or "").strip()
+        if not cookie:
+            return False, "Cookie 为空"
+        try:
+            response = requests.get(
+                "https://www.douban.com/accounts/",
+                headers=self._headers(), timeout=self.timeout, allow_redirects=True,
+            )
+            text = response.text or ""
+            # 已登录时账号页含用户昵称/登出入口；未登录会跳转到登录页
+            ok = ("登录豆瓣" not in text and ("我的豆瓣" in text or "账号" in text
+                  or "logout" in text.lower() or "dbcl2" in cookie))
+            if not ok:
+                return False, "Cookie 可能已失效（豆瓣返回登录页）"
+            return True, "Cookie 有效"
+        except (requests.RequestException, ValueError) as exc:
+            return False, "验证失败：%s" % exc
+
+    def recommendations(self, limit: int = 30) -> list[dict]:
+        """基于已登录 Cookie 的个性化推荐，失败回退到公开热门榜单。"""
+        if not (self.cookie or "").strip():
+            return self.daily_recommend("热门", limit)
         try:
             response = requests.get(
                 "https://movie.douban.com/j/search_subjects",
-                params={"type": "movie", "tag": tag, "sort": "recommend",
+                params={"type": "movie", "tag": "热门", "sort": "recommend",
+                        "page_limit": max(limit, 30), "page_start": 0},
+                headers=self._headers(), timeout=self.timeout,
+            )
+            if response.status_code == 200:
+                subjects = (response.json() or {}).get("subjects") or []
+                out = []
+                for row in subjects:
+                    img = str(row.get("cover") or "")
+                    if not img:
+                        continue
+                    out.append({
+                        "title": clean_title(str(row.get("title") or "")),
+                        "img": img, "id": str(row.get("id") or ""),
+                        "rate": str(row.get("rate") or ""), "year": "",
+                    })
+                    if len(out) >= limit:
+                        break
+                if out:
+                    return out
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logger.warning("个性化推荐失败，回退热门：%s", exc)
+        return self.daily_recommend("热门", limit)
+
+    def daily_recommend(self, tag: str = "热门", limit: int = 30) -> list[dict]:
+        """抓公开榜单（每日推荐），免登录。支持 11 分类（电影/剧集/综艺/纪录片）。"""
+        CATALOG = {
+            "热门电影": ("movie", "热门"), "最新电影": ("movie", "最新"),
+            "冷门佳片": ("movie", "冷门佳片"), "经典": ("movie", "经典"),
+            "热门电视剧": ("tv", "热门"), "国产剧": ("tv", "国产剧"),
+            "欧美剧": ("tv", "欧美剧"), "韩剧": ("tv", "韩剧"),
+            "日剧": ("tv", "日剧"), "热门动画": ("tv", "动画"),
+            "热门综艺": ("tv", "综艺"), "纪录片": ("tv", "纪录片"),
+        }
+        mtype, real_tag = CATALOG.get(tag, (None, tag))
+        if mtype is None:
+            # 兼容旧的短 tag（热门/最新/经典/冷门佳片）按电影处理
+            mtype, real_tag = "movie", tag
+        try:
+            response = requests.get(
+                "https://movie.douban.com/j/search_subjects",
+                params={"type": mtype, "tag": real_tag, "sort": "recommend",
                         "page_limit": max(limit, 30), "page_start": 0},
                 headers=self._headers(), timeout=self.timeout,
             )

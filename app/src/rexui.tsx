@@ -2,6 +2,7 @@ import React, {useEffect, useRef} from 'react';
 import {View, Text, Animated, Modal, TouchableOpacity, StyleSheet} from 'react-native';
 import {useTheme} from './ThemeContext';
 import {LiquidBackdrop, LiquidGlassFill} from './liquid';
+import {tick} from './haptics';
 
 /** Rex 风格氛围背景：三层柔光 + 轻微呼吸，纯 View 实现，无新依赖。 */
 export function RexAtmosphere({children, style}: {children: React.ReactNode; style?: any}) {
@@ -30,7 +31,7 @@ export function Plate({children, tone = 'accent', style, onPress}: {
     </View>
   );
   if (!onPress) return inner;
-  return <TouchableOpacity activeOpacity={0.86} onPress={onPress}>{inner}</TouchableOpacity>;
+  return <TouchableOpacity activeOpacity={0.86} onPressIn={() => tick(8)} onPress={onPress}>{inner}</TouchableOpacity>;
 }
 
 /** 资源角标：Rex ResourceBadge 的轻量版。 */
@@ -110,7 +111,7 @@ export function FeatureCard({icon, title, desc, tone = 'accent', onPress}: {
     </View>
   );
   if (!onPress) return inner;
-  return <TouchableOpacity activeOpacity={0.85} onPress={onPress}>{inner}</TouchableOpacity>;
+  return <TouchableOpacity activeOpacity={0.85} onPressIn={() => tick(8)} onPress={onPress}>{inner}</TouchableOpacity>;
 }
 
 /** 数据分布柱状图：真实数据驱动（无造假），高度用 opacity 表达避免百分比 transform。 */
@@ -184,7 +185,7 @@ export function FilterChip({label, active, onPress}: {
     </View>
   );
   if (!onPress) return inner;
-  return <TouchableOpacity activeOpacity={0.8} onPress={onPress}>{inner}</TouchableOpacity>;
+  return <TouchableOpacity activeOpacity={0.8} onPressIn={() => tick(8)} onPress={onPress}>{inner}</TouchableOpacity>;
 }
 
 /** 细进度轨：宽度用 style width（百分比字符串仅用于 width，非 transform，安全）。 */

@@ -141,6 +141,47 @@ class AuthStore:
             self._write(data)
             return sid
 
+    def reset(self, old_password: str, username: str, password: str) -> str:
+        """重置管理员账号：校验当前密码后清空所有账号与会话并重建。"""
+        old_password = old_password if isinstance(old_password, str) else ""
+        username = self._validate_username(username)
+        password = self._validate_password(password)
+        with self._lock:
+            data = self.load()
+            users = data.get("users") or []
+            if not users:
+                raise AuthError("系统尚未初始化", 404)
+            # 校验当前密码：对任一现有账号匹配即通过
+            ok = False
+            for user in users:
+                try:
+                    salt = bytes.fromhex(user["salt"])
+                    candidate = self._password_hash(old_password, salt)
+                    if secrets.compare_digest(candidate, user["password_hash"]):
+                        ok = True
+                        break
+                except (ValueError, KeyError):
+                    continue
+            if not ok:
+                raise AuthError("当前密码错误", 401)
+            # 重置：清空全部账号与会话（旧会话全部失效）
+            data["users"] = []
+            data["sessions"] = []
+            salt = secrets.token_bytes(16)
+            data["users"].append({
+                "username": username,
+                "salt": salt.hex(),
+                "password_hash": self._password_hash(password, salt),
+            })
+            sid = secrets.token_hex(32)
+            data["sessions"].append({
+                "sid": sid,
+                "username": username,
+                "last_seen": time.time(),
+            })
+            self._write(data)
+            return sid
+
     def login(self, username: str, password: str) -> str:
         username = str(username or "").strip()
         password = password if isinstance(password, str) else ""

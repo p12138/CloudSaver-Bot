@@ -21,6 +21,10 @@ class MainApplication : Application(), ReactApplication {
               add(PythonServicePackage())
               // 桌面图标切换（activity-alias 启用/禁用）
               add(IconSwitchPackage())
+              // 低延迟触感反馈（系统 performHapticFeedback）
+              add(HapticsPackage())
+              // 在线更新（系统下载 + 安装器）
+              add(UpdatePackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

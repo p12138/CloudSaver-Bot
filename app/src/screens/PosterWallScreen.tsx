@@ -3,6 +3,7 @@ import {View, Text, StyleSheet, Image, Linking, TouchableOpacity} from 'react-na
 import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
+import {tick} from '../haptics';
 import {Screen, Card, SectionTitle, PanelHead, Field, Btn, ToastBridge, Segmented, FilterChip} from '../components';
 
 interface PosterItem {
@@ -153,12 +154,12 @@ export default function PosterWallScreen({embedded = false}: {embedded?: boolean
                   <View key={it.source + it.id + i} style={{marginBottom: 12}}>
                     <Card>
                       <View style={{padding: 8}}>
-                        <TouchableOpacity onPress={() => searchResources(it)} activeOpacity={0.8}>
+                        <TouchableOpacity onPressIn={() => tick(8)} onPress={() => searchResources(it)} activeOpacity={0.8}>
                           {it.poster_url ? (
                             <Image source={{uri: api.mediaUrl(it.poster_url)}} style={s.poster} resizeMode="cover" />
                           ) : <View style={[s.poster, {backgroundColor: '#1A1A1A'}]} />}
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => openDetail(it)} activeOpacity={0.7}>
+                        <TouchableOpacity onPressIn={() => tick(8)} onPress={() => openDetail(it)} activeOpacity={0.7}>
                           <Text style={{color: t.text, fontSize: 13, fontWeight: '700', marginTop: 6, height: 36, lineHeight: 18}} numberOfLines={2}>{it.title}</Text>
                         </TouchableOpacity>
                         <View style={{flexDirection: 'row', alignItems: 'center', marginTop: 2, height: 16}}>

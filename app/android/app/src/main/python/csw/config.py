@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
@@ -307,7 +308,12 @@ class AppConfig:
         return Path(self.source_path or "config.json")
 
     def atomic_save(self) -> None:
-        """Write the full config atomically with NAS-friendly permissions."""
+        """Write the full config atomically with NAS-friendly permissions.
+
+        Docker 单文件 bind-mount 的 config.json 是挂载点，os.replace() 覆盖
+        会触发 EBUSY；此时退化为原地覆写（保留 inode），与
+        deploy/update-cookie.py 的 write_in_place 同策略。
+        """
         target = self.path
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".config-", suffix=".tmp")
@@ -321,7 +327,20 @@ class AppConfig:
                 os.chmod(tmp, 0o664)
             except OSError:
                 pass
-            os.replace(tmp, target)
+            try:
+                os.replace(tmp, target)
+            except OSError as exc:
+                if exc.errno != errno.EBUSY:
+                    raise
+                # target 是 bind-mount 挂载点，无法 rename 覆盖；原地覆写保留 inode。
+                with open(tmp, "rb") as src:
+                    payload = src.read()
+                with open(target, "r+b") as fh:
+                    fh.write(payload)
+                    fh.truncate()
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.unlink(tmp)
         except Exception:
             if os.path.exists(tmp):
                 os.unlink(tmp)

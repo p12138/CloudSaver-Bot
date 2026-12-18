@@ -2,6 +2,7 @@ import React, {createContext, useCallback, useContext, useEffect, useRef, useSta
 import {PanResponder, StyleSheet, View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useTheme} from './ThemeContext';
+import {tick} from './haptics';
 
 const KEY_BLUR = 'csw.glassBlur';
 const KEY_MODE = 'csw.glassMode';
@@ -74,7 +75,7 @@ export function GlassSlider() {
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_e: any, g: any) =>
       Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
-    onPanResponderGrant: (_e: any, g: any) => { apply(g.x0); },
+    onPanResponderGrant: (_e: any, g: any) => { tick(8); apply(g.x0); },
     onPanResponderMove: (_e: any, g: any) => { apply(g.x0 + g.dx); },
     onPanResponderTerminationRequest: () => false,
   })).current;

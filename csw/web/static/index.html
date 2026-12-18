@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CloudSaver-Bot 控制台</title>
   <script>try{var t=localStorage.getItem('csw-theme');var v=(t||'day');document.documentElement.setAttribute('data-theme',v==='night'?'night':(v==='system'?'system':'day'));}catch(e){}</script>
-  <link rel="stylesheet" href="/styles.css?v=20261217g">
-  <link rel="stylesheet" href="/liquid-glass.css?v=20261217g">
+  <link rel="stylesheet" href="/styles.css?v=20261218f">
+  <link rel="stylesheet" href="/liquid-glass.css?v=20261218f">
 </head>
 <body>
 <div class="lg-orbs" aria-hidden="true"><i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i><i class="lg-orb o4"></i><i class="lg-orb o5"></i><i class="lg-orb o6"></i></div>
@@ -26,27 +26,33 @@
 <div id="login">
   <form id="login-form" class="login-card" data-liquid-glass data-refraction="30" data-edge-width="26" data-blur="3" data-saturate="1.5">
     <h1 id="login-title">账号登录</h1>
-    <p class="muted">首次使用请初始化管理员账号；之后使用账号密码登录。</p>
+    <div id="login-mode" class="login-mode" role="group" aria-label="登录模式">
+      <button type="button" data-init="0" class="active">已有密码登录</button>
+      <button type="button" data-init="1">初始化管理员账号</button>
+    </div>
     <label for="login-user">用户名</label>
     <input id="login-user" type="text" autocomplete="username" placeholder="用户名" aria-label="用户名">
     <label for="login-token">密码</label>
     <input id="login-token" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
     <label id="login-confirm-label" for="login-confirm" hidden>确认密码</label>
     <input id="login-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" aria-label="确认密码" hidden>
+    <label id="login-oldpass-label" for="login-oldpass" hidden>当前密码（重置时验证身份）</label>
+    <input id="login-oldpass" type="password" autocomplete="current-password" placeholder="当前密码" aria-label="当前密码" hidden>
     <button class="primary" type="submit">登录</button>
     <p id="login-error" class="login-error" role="alert" hidden></p>
   </form>
 </div>
 <main id="app" hidden>
   <nav data-liquid-glass data-refraction="22" data-edge-width="20" data-blur="2" data-saturate="1.35">
+    <button id="nav-toggle" type="button" aria-label="展开或收起导航" aria-expanded="false" title="展开 / 收起导航">☰</button>
     <span id="tab-indicator"></span>
-    <button data-tab="llm" class="active">模型配置</button>
-    <button data-tab="account">微信绑定</button>
-    <button data-tab="search">搜索转存</button>
-    <button data-tab="watch">追更</button>
-    <button data-tab="drive">网盘管理</button>
-    <button data-tab="poster">海报墙</button>
-    <button data-tab="settings">设置</button>
+    <button data-tab="llm" data-ico="模" class="active">模型配置</button>
+    <button data-tab="account" data-ico="微">微信绑定</button>
+    <button data-tab="search" data-ico="搜">搜索转存</button>
+    <button data-tab="watch" data-ico="追">追更</button>
+    <button data-tab="drive" data-ico="盘">网盘管理</button>
+    <button data-tab="poster" data-ico="海">海报墙</button>
+    <button data-tab="settings" data-ico="设">设置</button>
   </nav>
 
   <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-llm" class="active">
@@ -126,6 +132,42 @@
     <label><input id="pansou-refresh" type="checkbox" style="width:auto"> 强制刷新</label>
     <div class="actions"><button class="primary glow" id="settings-save">保存设置</button></div>
     <pre id="settings-out"></pre>
+    <p><strong>媒体源</strong></p>
+    <p class="muted" id="media-status"></p>
+    <label>豆瓣账号</label>
+    <input id="douban-user" placeholder="手机号或邮箱" autocomplete="username">
+    <label>豆瓣密码</label>
+    <input id="douban-pass" type="password" placeholder="登录密码（不保存）" autocomplete="current-password">
+    <div class="actions"><button id="douban-login">登录豆瓣</button></div>
+    <p class="muted">或粘贴 Cookie：浏览器登录豆瓣后，用 Cookie-Editor 复制，粘贴到下方保存。也可装扩展自动同步。</p>
+    <label>豆瓣 Cookie</label>
+    <textarea id="douban-cookie" rows="3" placeholder="粘贴豆瓣完整 Cookie（保存前会实测验证）" autocomplete="off"></textarea>
+    <div class="actions"><button class="primary glow" id="douban-cookie-save">保存并验证</button><button id="douban-cookie-clear">清除 Cookie</button></div>
+    <div id="douban-wish" style="margin-top:14px">
+      <p style="margin:0 0 6px"><strong>想看清单用户</strong></p>
+      <p class="muted" style="margin:0 0 8px">可添加多个公开豆瓣用户 ID，例如媳妇；只需填数字 ID 和显示名称。</p>
+      <div id="douban-wish-list" class="wish-list"></div>
+      <div class="row"><input id="wish-user-id" placeholder="豆瓣用户 ID（纯数字）"><input id="wish-user-label" placeholder="显示名称（如：媳妇）"><button id="wish-user-add" type="button">添加用户</button></div>
+    </div>
+    <label>TMDB API Key</label>
+    <input id="tmdb-key" placeholder="留空表示不修改" autocomplete="off">
+    <div class="actions"><button class="primary glow" id="tmdb-save">保存 TMDB Key</button></div>
+    <pre id="media-out"></pre>
+    <div id="ext-download" style="margin-top:18px;padding:16px;border:1px solid var(--glass-line);border-radius:12px;background:var(--surface-2)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <p style="margin:0"><strong>浏览器扩展：自动同步豆瓣 Cookie（推荐）</strong></p>
+        <span id="ext-status" class="ext-badge ext-checking">检测中…</span>
+      </div>
+      <p class="muted" style="margin:6px 0 12px">在浏览器里读取豆瓣登录态，定时同步到本站，免去手动复制粘贴。Chrome 商店政策不允许商店外扩展一键安装，按下面四步加载一次即可；之后升级只需覆盖同一文件夹并点「重新加载」，无需重复解压。</p>
+      <a href="/extension.zip" download="cloudsaver-cookie-sync.zip" class="ext-dl-btn">① 下载安装包 (.zip)</a>
+      <ol class="ext-steps">
+        <li><strong>解压</strong> zip，得到固定的 <code>douban-cookie-sync</code> 文件夹（以后升级都覆盖这个文件夹）。</li>
+        <li>地址栏打开 <code>chrome://extensions</code>（Edge 用 <code>edge://extensions</code>），开启右上角「开发者模式」。</li>
+        <li>点「加载已解压的扩展程序」，选中第 1 步的 <code>douban-cookie-sync</code> 文件夹。</li>
+        <li>登录本站后点扩展图标 →「设置」，WebUI 地址填本站地址（不带结尾斜杠），Token 留空；点「保存并授权」，再登录豆瓣 →「立即同步一次」验证。</li>
+      </ol>
+      <p class="muted" id="ext-upgrade-tip" style="margin:8px 0 0;font-size:12px">💡 升级提示：下载新版 zip 解压覆盖<strong>同一个</strong>文件夹 → 到扩展页点该扩展的「重新加载」即可，状态徽章会自动更新为已安装版本。</p>
+    </div>
   </section>
 
   <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-poster">
@@ -140,14 +182,24 @@
     <div class="pseg" id="poster-seg">
       <button data-psrc="search" class="active">片名搜索</button>
       <button data-psrc="wish">我的想看</button>
-      <button data-psrc="daily">每日推荐</button>
+      <button data-psrc="daily">豆瓣榜单</button>
+      <button data-psrc="recommend">为你推荐</button>
     </div>
     <div id="poster-search-row" class="row">
       <input id="poster-keyword" placeholder="输入片名，例如：盗梦空间">
       <button class="primary glow" id="poster-search-go">搜海报</button>
     </div>
-    <div id="poster-daily-row" class="row" hidden>
+    <div id="poster-daily-row" hidden>
       <div id="poster-tags" class="ptags"></div>
+      <div class="row" style="margin-top:8px;align-items:center;gap:8px">
+        <label for="poster-sort" style="margin:0">排序</label>
+        <select id="poster-sort" style="max-width:160px">
+          <option value="recommend">推荐</option>
+          <option value="rating">评分</option>
+          <option value="time">最新</option>
+        </select>
+        <button id="poster-more" type="button">加载更多</button>
+      </div>
     </div>
     <div id="poster-grid" class="poster-grid"></div>
     <pre id="poster-out"></pre>
@@ -163,7 +215,7 @@
       </div>
     </div>
 </main>
-<script src="/liquid-glass.js?v=20261217g"></script>
-<script src="/app.js?v=20261217g"></script>
+<script src="/liquid-glass.js?v=20261218f"></script>
+<script src="/app.js?v=20261218f"></script>
 </body>
 </html>

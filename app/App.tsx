@@ -10,6 +10,7 @@ import {ThemeProvider, useTheme} from './src/ThemeContext';
 import {LiquidProvider} from './src/liquid';
 import {ToastProvider} from './src/toast';
 import {GlassProvider} from './src/glass';
+import {HapticsProvider} from './src/HapticsContext';
 import {LiquidTabBar} from './src/liquidNav';
 import {BrandProvider} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
@@ -163,6 +164,7 @@ export default function App() {
     <GestureHandlerRootView style={s.root}>
       <SafeAreaProvider>
         <ThemeProvider>
+          <HapticsProvider>
           <LiquidProvider>
             <GlassProvider>
             <ToastProvider>
@@ -176,6 +178,7 @@ export default function App() {
             </ToastProvider>
             </GlassProvider>
           </LiquidProvider>
+          </HapticsProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

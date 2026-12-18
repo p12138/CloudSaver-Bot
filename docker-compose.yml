@@ -13,7 +13,8 @@ services:
       # 只跑指定微信账号，多个用逗号隔开；留空则跑全部已绑定账号
       CS_BOT_ID: ${CS_BOT_ID:-}
     volumes:
-      - ./config.json:/app/config.json:ro
+      # 可写挂载：应用需在容器内向 config.json 保存媒体/豆瓣 Cookie 等设置（:ro 会导致保存接口 500）
+      - ./config.json:/app/config.json
       - ./data:/app/data
       - ./logs:/app/logs
     healthcheck:

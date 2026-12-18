@@ -1,8 +1,9 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {View, Text, StyleSheet, Alert, TouchableOpacity} from 'react-native';
 import DraggableFlatList, {ScaleDecorator, RenderItemParams} from 'react-native-draggable-flatlist';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
+import {tick} from '../haptics';
 import {Screen, Card, Btn, Field, Row, PanelHead, Toggle, StatCard, SectionTitle, HeatGrid, CompactSheet, ToastBridge, EmptyState, Skeleton} from '../components';
 
 interface WatchItem {
@@ -10,7 +11,7 @@ interface WatchItem {
   enabled: boolean; mode: string; share_url: string;
 }
 
-export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
+export default function WatchScreen({embedded = false, active = true}: {embedded?: boolean; active?: boolean}) {
   const {theme: t} = useTheme();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [stats, setStats] = useState<any>({});
@@ -22,9 +23,19 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const load = () => api.get('/api/watch').then((d: any) => { setItems(d.items || []); setStats(d.stats || {}); setLoading(false); })
-    .catch((e: any) => { setMsg(e.message || String(e)); setLoading(false); });
-  useEffect(() => { load(); }, []);
+  // 静默刷新时数据没变就不 setState，避免隐藏页恢复显示时无谓重渲染卡一下
+  const load = (silent = false) => api.get('/api/watch').then((d: any) => {
+    const next = d.items || [];
+    const nextStats = d.stats || {};
+    setItems((prev: WatchItem[]) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    setStats((prev: any) => (JSON.stringify(prev) === JSON.stringify(nextStats) ? prev : nextStats));
+    if (!silent) setLoading(false);
+  }).catch((e: any) => { if (!silent) { setMsg(e.message || String(e)); setLoading(false); } });
+  const firstLoad = useRef(false);
+  useEffect(() => {
+    if (!firstLoad.current) { firstLoad.current = true; load(); return; }
+    if (active) load(true); // 从其它子页切回追更：后台静默刷新，不闪骨架屏
+  }, [active]);
 
   const add = async () => {
     if (!kw.trim()) { setMsg('关键词不能为空'); return; }
@@ -88,7 +99,7 @@ export default function WatchScreen({embedded = false}: {embedded?: boolean}) {
         <View style={s.itemWrap}>
           <TouchableOpacity
             activeOpacity={0.7}
-            onLongPress={drag}
+            onLongPress={() => { tick(10); drag(); }}
             disabled={isActive}
             accessibilityRole="button"
             accessibilityLabel="按住拖动排序"

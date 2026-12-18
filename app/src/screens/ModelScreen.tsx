@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, ScrollView, StyleSheet} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
+import {tick} from '../haptics';
 import {Screen, Card, Btn, Field, PanelHead, Toggle, ToastBridge} from '../components';
 
 export default function ModelScreen() {
@@ -57,7 +58,7 @@ export default function ModelScreen() {
           {presets.map((p: any, i: number) => {
             const name = typeof p === 'string' ? p : (p.name || p.label || '');
             const url = typeof p === 'string' ? '' : (p.base_url || '');
-            return <TouchableOpacity key={i} onPress={() => url && setBaseUrl(url)}
+            return <TouchableOpacity key={i} onPressIn={() => { if (url) tick(8); }} onPress={() => url && setBaseUrl(url)}
               style={[s.preset, {borderColor: t.glassBorder, backgroundColor: t.ghost}]}>
               <Text style={{color: t.textDim, fontSize: 12}}>{name}</Text>
             </TouchableOpacity>;
@@ -70,7 +71,7 @@ export default function ModelScreen() {
         <Field label="最大工具轮数" value={rounds} onChange={setRounds} placeholder="4" />
 
         {models.length ? <ScrollView horizontal style={s.presets}>
-          {models.map(m => <TouchableOpacity key={m} onPress={() => setModel(m)} style={[s.preset, {borderColor: t.glassBorder, backgroundColor: t.ghost}]}>
+          {models.map(m => <TouchableOpacity key={m} onPressIn={() => tick(8)} onPress={() => setModel(m)} style={[s.preset, {borderColor: t.glassBorder, backgroundColor: t.ghost}]}>
             <Text style={{color: t.textDim, fontSize: 12}}>{m}</Text>
           </TouchableOpacity>)}
         </ScrollView> : null}

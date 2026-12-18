@@ -6,6 +6,8 @@ let quarkLoginGeneration = 0;
 let currentToken = "";
 // false = 还没初始化账号（首次使用）；true = 已有账号，显示登录态。
 let initialized = false;
+// 后端真实账号状态（不受 UI 模式切换影响），用于判断初始化模式提交时走 setup 还是 reset。
+let backendInitialized = false;
 
 function queryToken() {
   return new URLSearchParams(location.search).get("token") || "";
@@ -81,6 +83,7 @@ function indStep(ts) {
   indState.raf = requestAnimationFrame(indStep);
 }
 function moveTabIndicator(instant) {
+  return; /* 侧边栏玻璃卡片承载选中态，水滴指示器已隐藏，不再驱动 */
   const nav = document.querySelector("nav");
   const active = nav && nav.querySelector("button.active");
   const indicator = $("tab-indicator");
@@ -230,12 +233,20 @@ $("search-toggle").onclick = () => {
 
 function setLoginMode(isInit) {
   initialized = !isInit;
+  document.querySelectorAll("#login-mode button").forEach((b) => {
+    b.classList.toggle("active", (b.dataset.init === "1") === !!isInit);
+  });
   $("login-title").textContent = isInit ? "初始化管理员账号" : "账号登录";
   $("login-confirm").hidden = !isInit;
   $("login-confirm-label").hidden = !isInit;
   $("login-confirm").value = "";
+  const showOld = !!(isInit && backendInitialized);
+  const oldPass = $("login-oldpass");
+  const oldPassLabel = $("login-oldpass-label");
+  if (oldPass) { oldPass.hidden = !showOld; oldPass.value = ""; }
+  if (oldPassLabel) oldPassLabel.hidden = !showOld;
   $("login-token").value = "";
-  $("login-form").querySelector("button").textContent = isInit ? "创建账号并登录" : "登录";
+  $("login-form").querySelector('button[type="submit"]').textContent = isInit ? "创建账号并登录" : "登录";
   $("login-error").hidden = true;
 }
 
@@ -270,6 +281,7 @@ function enterApp(username) {
   loadWatch();
   loadSettings();
   loadQuarkCookie();
+  loadMediaSettings();
   requestAnimationFrame(() => moveTabIndicator(true));
 }
 
@@ -288,7 +300,8 @@ async function startApp() {
     enterApp(state.username);
     return;
   }
-  setLoginMode(!(state && state.initialized));
+  backendInitialized = !!(state && state.initialized);
+  setLoginMode(!backendInitialized);
   showLogin("");
 }
 
@@ -309,6 +322,7 @@ document.querySelectorAll("nav button").forEach((button) => {
 
 /* B1 手势：导航栏上左右拖动 —— 水滴跟手走、所过 tab 实时高亮，松手吸附最近或按甩动方向切 tab */
 (function bindNavSwipe() {
+  return; /* 侧边栏竖排后横拖切 tab 无意义，已停用 */
   const nav = document.querySelector("nav");
   if (!nav || !window.PointerEvent) return;
   let drag = null;
@@ -420,8 +434,8 @@ document.querySelectorAll("nav button").forEach((button) => {
 })();
 
 /* ---------- 海报墙 ---------- */
-const POSTER_TAGS = ["热门", "最新", "豆瓣高分", "经典", "冷门佳片"];
-let posterSrc = "search", posterItems = [], posterTag = "热门", posterLoading = false;
+const POSTER_TAGS = ["热门电影", "最新电影", "冷门佳片", "经典", "热门电视剧", "国产剧", "欧美剧", "韩剧", "日剧", "热门动画", "热门综艺", "纪录片"];
+let posterSrc = "search", posterItems = [], posterTag = "热门电影", posterLoading = false, posterStart = 0;
 function posterTier(rate) {
   const v = parseFloat(rate);
   if (isNaN(v)) return null;
@@ -468,9 +482,9 @@ function posterRender() {
     const tier = posterTier(it.rate);
     const srcLabel = it.source === "tmdb" ? "TMDB" : (it.source || "豆瓣").startsWith("douban") ? "豆瓣" : it.source;
     return `<div class="poster-card">
-      ${it.poster_url ? `<img class="poster-cover" src="${posterEsc(it.poster_url)}" alt="${posterEsc(it.title)}" loading="lazy">` : `<div class="poster-cover poster-nocover">无海报</div>`}
+      <a class="poster-cover-link" href="javascript:void(0)" onclick="posterOpenSearch(${i})" title="搜资源：${posterEsc(it.title)}">${it.poster_url ? `<img class="poster-cover" src="${posterEsc(it.poster_url)}" alt="${posterEsc(it.title)}" loading="lazy">` : `<div class="poster-cover poster-nocover">无海报</div>`}</a>
       ${tier ? `<span class="poster-badge ${tier.cls}">${tier.label} ${posterEsc(it.rate)}</span>` : ""}
-      <div class="poster-meta"><b title="${posterEsc(it.title)}">${posterEsc(it.title)}</b><small>${[it.year, srcLabel].filter(Boolean).map(posterEsc).join(" · ")}</small></div>
+      <div class="poster-meta"><b><a href="javascript:void(0)" onclick="posterOpenDouban(${i})" title="打开豆瓣详情：${posterEsc(it.title)}">${posterEsc(it.title)}</a></b><small>${[it.year, srcLabel].filter(Boolean).map(posterEsc).join(" · ")}</small></div>
       <div class="poster-acts"><button type="button" onclick="posterSave(${i})">保存</button><button type="button" onclick="posterWatch(${i})">追更</button></div>
     </div>`;
   }).join("");
@@ -488,8 +502,11 @@ async function posterLoad() {
       data = await api("/api/poster-wall?keyword=" + encodeURIComponent(kw));
     } else if (posterSrc === "wish") {
       data = await api("/api/douban/wish?limit=30");
+    } else if (posterSrc === "recommend") {
+      data = await api("/api/douban/recommendations?start=" + posterStart + "&count=30");
     } else {
-      data = await api("/api/douban/daily?tag=" + encodeURIComponent(posterTag) + "&limit=30");
+      const sort = ($("poster-sort") && $("poster-sort").value) || "recommend";
+      data = await api("/api/douban/daily?tag=" + encodeURIComponent(posterTag) + "&limit=" + (30 + posterStart) + "&sort=" + encodeURIComponent(sort));
     }
     posterItems = data.items || [];
     posterRender();
@@ -502,12 +519,24 @@ async function posterLoad() {
 }
 function posterSwitch(src) {
   posterSrc = src;
+  posterStart = 0;
   document.querySelectorAll("#poster-seg button").forEach((b) => b.classList.toggle("active", b.dataset.psrc === src));
   $("poster-search-row").hidden = src !== "search";
-  $("poster-daily-row").hidden = src !== "daily";
+  $("poster-daily-row").hidden = !(src === "daily" || src === "recommend");
   posterItems = []; $("poster-grid").innerHTML = ""; out("poster-out", "");
   if (src !== "search") posterLoad();
 }
+window.posterOpenSearch = (i) => {
+  const it = posterItems[i]; if (!it) return;
+  $("poster-keyword").value = it.title || "";
+  posterSwitch("search");
+  posterLoad();
+};
+window.posterOpenDouban = (i) => {
+  const it = posterItems[i]; if (!it || !it.id) return;
+  const base = (String(it.source || "").startsWith("douban")) ? "https://movie.douban.com/subject/" : "https://movie.douban.com/subject/";
+  window.open(base + encodeURIComponent(it.id) + "/", "_blank", "noopener");
+};
 window.posterSave = async (i) => {
   const it = posterItems[i]; if (!it || posterLoading) return;
   out("poster-out", "正在用片名搜资源并转存：" + it.title);
@@ -575,6 +604,27 @@ $("llm-test").onclick = async () => {
     out("llm-out", "HTTP 200，连接成功；模型回复：" + (data.content || "(空)").slice(0, 100));
   } catch (error) { showError("llm-out", error); }
 };
+
+async function loadMediaSettings() {
+  if (!$("media-status")) return;
+  try {
+    const data = await api("/api/settings/media");
+    const douban = data.douban_configured
+      ? ("已配置" + (data.douban_cookie ? "：" + data.douban_cookie : ""))
+      : "未配置";
+    const tmdb = data.tmdb_configured
+      ? ("已配置" + (data.tmdb_api_key ? "：" + data.tmdb_api_key : ""))
+      : "未配置";
+    $("media-status").textContent = "豆瓣 " + douban + " ｜ TMDB " + tmdb;
+    const cookieBox = $("douban-cookie");
+    if (cookieBox) { cookieBox.value = ""; cookieBox.placeholder = data.douban_cookie || "留空表示不修改"; }
+    $("tmdb-key").value = "";
+    $("tmdb-key").placeholder = data.tmdb_api_key || "未设置";
+    if (typeof loadWishProfiles === "function") loadWishProfiles();
+  } catch (error) {
+    $("media-status").textContent = "当前后端版本不支持媒体源配置";
+  }
+}
 
 async function loadSettings() {
   try {
@@ -658,6 +708,79 @@ $("settings-save").onclick = async () => {
     out("settings-out", data);
     await loadSettings();
   } catch (error) { showError("settings-out", error); }
+};
+
+$("douban-login").onclick = async () => {
+  const username = $("douban-user").value.trim();
+  const password = $("douban-pass").value;
+  if (!username || !password) { out("media-out", "请填写豆瓣账号和密码"); return; }
+  out("media-out", "正在登录豆瓣…");
+  try {
+    const data = await api("/api/douban/login", { method: "POST", body: { username, password } });
+    out("media-out", data);
+    $("douban-pass").value = "";
+    await loadMediaSettings();
+  } catch (error) { showError("media-out", error); }
+};
+
+$("douban-cookie-save").onclick = async () => {
+  try {
+    const cookie = $("douban-cookie").value.trim();
+    if (!cookie) { out("media-out", "请先粘贴豆瓣完整 Cookie"); return; }
+    out("media-out", "正在验证豆瓣 Cookie…");
+    const data = await api("/api/douban/credential", { method: "POST", body: { cookie } });
+    out("media-out", data.message || "Cookie 已验证并保存");
+    $("douban-cookie").value = "";
+    await loadMediaSettings(); await loadWishProfiles();
+  } catch (error) { showError("media-out", error); }
+};
+
+$("douban-cookie-clear").onclick = async () => {
+  try {
+    const data = await api("/api/douban/credential", { method: "DELETE" });
+    out("media-out", data.message || "豆瓣 Cookie 已清除");
+    await loadMediaSettings();
+  } catch (error) { showError("media-out", error); }
+};
+
+async function loadWishProfiles() {
+  if (!$("douban-wish-list")) return;
+  try {
+    const data = await api("/api/douban/watch-profiles");
+    const list = data.profiles || [];
+    $("douban-wish-list").innerHTML = list.length
+      ? list.map((p) => `<div class="wish-item"><span class="wish-name">${posterEsc(p.label)}</span><span class="muted"> ID: ${posterEsc(p.user_id)}</span><button type="button" onclick="wishUserDel('${posterEsc(p.user_id)}')">删除</button></div>`).join("")
+      : `<p class="muted" style="margin:0">还没有添加想看用户</p>`;
+  } catch (error) { /* 老后端无此接口时静默 */ }
+}
+
+window.wishUserDel = async (uid) => {
+  try {
+    await api("/api/douban/watch-profiles/" + encodeURIComponent(uid), { method: "DELETE" });
+    await loadWishProfiles();
+  } catch (error) { showError("media-out", error); }
+};
+
+$("wish-user-add").onclick = async () => {
+  try {
+    const uid = $("wish-user-id").value.trim();
+    const label = $("wish-user-label").value.trim();
+    if (!/^\d{1,20}$/.test(uid)) { out("media-out", "请输入正确的豆瓣用户 ID（仅数字）"); return; }
+    await api("/api/douban/watch-profiles", { method: "POST", body: { user_id: uid, label } });
+    $("wish-user-id").value = ""; $("wish-user-label").value = "";
+    out("media-out", "想看用户已添加");
+    await loadWishProfiles();
+  } catch (error) { showError("media-out", error); }
+};
+
+$("tmdb-save").onclick = async () => {
+  try {
+    const key = $("tmdb-key").value.trim();
+    const data = await api("/api/settings/media", { method: "POST", body: key ? { tmdb_api_key: key } : {} });
+    out("media-out", data);
+    $("tmdb-key").value = "";
+    await loadMediaSettings();
+  } catch (error) { showError("media-out", error); }
 };
 
 $("quark-save").onclick = async () => {
@@ -913,17 +1036,21 @@ $("login-form").onsubmit = async (event) => {
   const password = $("login-token").value;
   const confirm = $("login-confirm").value;
   const isInit = !initialized;
+  const isReset = !!(isInit && backendInitialized);
+  const oldPassword = $("login-oldpass") ? $("login-oldpass").value : "";
 
   if (!username) { showLogin("请填写用户名"); return; }
   if (password.length < 6) { showLogin("密码至少 6 位"); return; }
   if (isInit && password !== confirm) { showLogin("两次输入的密码不一致"); return; }
+  if (isReset && !oldPassword) { showLogin("请填写当前密码以验证身份"); return; }
 
-  const button = event.currentTarget.querySelector("button");
+  const button = event.currentTarget.querySelector('button[type="submit"]');
   button.disabled = true;
   $("login-error").hidden = true;
   try {
-    const path = isInit ? "/api/auth/setup" : "/api/auth/login";
-    const data = await api(path, { method: "POST", body: { username, password } });
+    const path = isReset ? "/api/auth/reset" : (isInit ? "/api/auth/setup" : "/api/auth/login");
+    const body = isReset ? { username, password, old_password: oldPassword } : { username, password };
+    const data = await api(path, { method: "POST", body });
     enterApp(data.username || username);
   } catch (error) {
     showLogin(error.message || (isInit ? "创建账号失败" : "登录失败"));
@@ -938,6 +1065,9 @@ $("logout").onclick = async () => {
   location.reload();
 };
 
+document.querySelectorAll("#login-mode button").forEach((b) => {
+  b.addEventListener("click", () => setLoginMode(b.dataset.init === "1"));
+});
 startApp();
 
 /* p15a share-mode additions */
@@ -1256,4 +1386,69 @@ function qrSrc(qr_png) {
       b.classList.toggle("active", b.dataset.themeOpt === savedTheme);
     });
   }
+})();
+
+
+// ===== 扩展安装状态检测（v1.0.5+）：fetch 固定 ID 的 marker.json 判断已安装 =====
+(function () {
+  var EXT_ID = "monncddfieeeofhnlobhlglcnbhhbcji";
+  var VERSION_HINT = "v1.0.5";
+  var badge = document.getElementById("ext-status");
+  if (!badge) return;
+  var MARKER_URL = "chrome-extension://" + EXT_ID + "/marker.json";
+  function setBadge(cls, text) {
+    badge.className = "ext-badge " + cls;
+    badge.textContent = text;
+  }
+  async function detect() {
+    // 1) 优先 externally_connectable 消息查询（若已声明），拿真实版本
+    try {
+      if (window.chrome && chrome.runtime && chrome.runtime.sendMessage) {
+        var ver = await Promise.race([
+          new Promise(function (res) { chrome.runtime.sendMessage(EXT_ID, { type: "version" }, function (r) { res(r); }); }),
+          new Promise(function (res) { setTimeout(function () { res(null); }, 800); })
+        ]);
+        if (ver && ver.ok && ver.version) {
+          setBadge("ext-ok", "✓ 已安装 " + ver.version);
+          return;
+        }
+      }
+    } catch (e) {}
+    // 2) 兜底：fetch marker.json（web_accessible_resources 暴露）
+    try {
+      var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); }, 1200) : null;
+      var resp = await fetch(MARKER_URL, { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+      if (timer) clearTimeout(timer);
+      if (resp && resp.ok) {
+        var info = await resp.json().catch(function () { return null; });
+        setBadge("ext-ok", "✓ 已安装 " + ((info && info.version) || VERSION_HINT));
+        return;
+      }
+      setBadge("ext-no", "未检测到扩展");
+    } catch (e) {
+      setBadge("ext-no", "未检测到扩展");
+    }
+  }
+  // 页面就绪后检测；扩展页/设置页打开时也会重新触发
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", detect);
+  else detect();
+  window.addEventListener("focus", detect);
+})();
+
+
+/* ===== 左侧侧边栏：展开/收缩（localStorage 持久化） ===== */
+(function bindSideNav(){
+  var nav=document.querySelector("nav"), tg=document.getElementById("nav-toggle");
+  if(!nav||!tg) return;
+  var KEY="csw.navExpanded", exp=false;
+  try{exp=localStorage.getItem(KEY)==="1";}catch(e){}
+  function apply(){
+    document.body.classList.toggle("nav-expanded",exp);
+    tg.setAttribute("aria-expanded",exp?"true":"false");
+    tg.textContent=exp?"×":"☰";
+    try{localStorage.setItem(KEY,exp?"1":"0");}catch(e){}
+  }
+  tg.addEventListener("click",function(e){e.stopPropagation();exp=!exp;apply();});
+  apply();
 })();
