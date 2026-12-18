@@ -140,6 +140,18 @@ class QuarkDrive:
             raise DriveError(f"找不到夸克网盘路径：{path}")
         return DriveItem(target.fid, target.name, target.is_dir, target.size, "/" + "/".join(parts))
 
+    def get_download_url(self, fid: str) -> str:
+        """取文件播放/下载直链（夸克临时 CDN 地址，供 WebDAV 流式回源）。"""
+        data = self._request("POST", "/file/download", json={"fids": [str(fid)]})
+        rows = data if isinstance(data, list) else (data.get("list") or [])
+        if not rows:
+            raise DriveError("夸克网盘没有返回下载直链")
+        row = rows[0] if isinstance(rows[0], dict) else {}
+        url = str(row.get("download_url") or "")
+        if not url:
+            raise DriveError("夸克网盘返回的下载直链为空")
+        return url
+
     def mkdir(self, pdir_fid: str, name: str) -> str:
         data = self._request("POST", "/file", json={
             "pdir_fid": str(pdir_fid), "file_name": name,

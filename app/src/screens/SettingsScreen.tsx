@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, StyleSheet, Platform} from 'react-native';
+import {View, Text, StyleSheet, Platform, Linking} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
@@ -43,6 +43,11 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [updBusy, setUpdBusy] = useState(false);
   const [updProg, setUpdProg] = useState<DownloadProgress | null>(null);
   const [updTimer, setUpdTimer] = useState<any>(null);
+  // WebDAV（夸克网盘 → 网易爆米花）
+  const [wdStatus, setWdStatus] = useState<any>(null);
+  const [wdPort, setWdPort] = useState('5246');
+  const [wdHost, setWdHost] = useState('');
+  const [wdBusy, setWdBusy] = useState(false);
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
@@ -64,6 +69,26 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   }, []);
 
   const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
+
+  // WebDAV 状态与一键推送
+  const loadWd = () => { api.webdavStatus().then((d: any) => {
+    setWdStatus(d); setWdPort(String(d.port || 5246)); setWdHost(d.host || '');
+  }).catch(() => {}); };
+  useEffect(() => { loadWd(); }, []);
+
+  const wdBmh = () => {
+    const cred = api.getSessionCred();
+    if (!cred || !cred.p) { flash('请先退出再重新登录一次（登录时需在内存暂存账号密码，才能一键生成配置）', 'err'); return; }
+    const st = wdStatus || {};
+    const host = wdHost.trim() || (st.detected_hosts || [])[0] || '';
+    if (!host) { flash('没有检测到局域网地址，请在上方手动填写', 'err'); return; }
+    const port = Number(wdPort) || 5246;
+    const qs = 'import=webdav&name=CloudSaver&host=' + encodeURIComponent(host)
+      + '&port=' + encodeURIComponent(String(port)) + '&scheme=http'
+      + '&username=' + encodeURIComponent(cred.u) + '&password=' + encodeURIComponent(cred.p)
+      + '&path=' + encodeURIComponent('/dav');
+    Linking.openURL('https://bmh.163.com/la/?' + qs).catch(() => flash('无法打开网易爆米花，请确认已安装', 'err'));
+  };
 
   // 在线更新：检查版本
   const doCheckUpdate = async () => {
@@ -195,6 +220,33 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
+      <SectionTitle>夸克网盘 WebDAV · 网易爆米花挂载</SectionTitle>
+      <Card>
+        <Text style={[s.hintCenter, {color: t.muted}]}>
+          账号密码自动用当前登录态，不另填。填端口点「运行」，再点「一键推送」即可在爆米花直接观看。
+        </Text>
+        <Row label="状态" value={wdStatus && wdStatus.running ? '运行中' : '未运行'} />
+        <Row label="访问地址" value={(wdHost || (wdStatus && (wdStatus.detected_hosts || [])[0]) || '自动检测') + ':' + (wdPort || '5246') + '/dav'} />
+        <Field label="转发端口" value={wdPort} onChange={setWdPort} placeholder="5246" />
+        <Field label="局域网地址（可改，留空自动检测）" value={wdHost} onChange={setWdHost} placeholder={(wdStatus && (wdStatus.detected_hosts || [])[0]) || '留空自动检测'} />
+        <View style={s.btnRow}>
+          <Btn title={wdBusy ? '处理中…' : '运行 WebDAV'} kind="primary" loading={wdBusy} onPress={async () => {
+            if (wdBusy) return; setWdBusy(true);
+            try { setWdStatus(await api.webdavStart(Number(wdPort) || 5246, wdHost.trim())); flash('WebDAV 已运行', 'ok'); }
+            catch (e: any) { flash(e.message || String(e), 'err'); }
+            finally { setWdBusy(false); }
+          }} />
+          <Btn title="停止" kind="glass" onPress={async () => {
+            try { setWdStatus(await api.webdavStop()); flash('WebDAV 已停止'); }
+            catch (e: any) { flash(e.message || String(e), 'err'); }
+          }} />
+          <Btn title="刷新状态" kind="glass" onPress={loadWd} />
+        </View>
+        <View style={s.btnRow}>
+          <Btn title="一键推送到网易爆米花" kind="primary" onPress={wdBmh} />
+        </View>
+      </Card>
+
       <SectionTitle>管理</SectionTitle>
       <Card>
         <View style={s.btnRow}>
@@ -298,7 +350,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.24 (iOS)' : 'CloudSaver 0.3.24 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.25 (iOS)' : 'CloudSaver 0.3.25 (原生 · 内置服务)'} />
       {Platform.OS === 'android' ? <Btn title={updBusy ? '检查中…' : '检查更新'} kind="glass" loading={updBusy} onPress={doCheckUpdate} /> : null}
       <CompactSheet visible={!!updInfo} title="发现新版本" onClose={() => setUpdInfo(null)}>
         {updInfo ? <View>

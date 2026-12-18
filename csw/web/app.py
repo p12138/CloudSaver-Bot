@@ -23,6 +23,7 @@ from csw.config import AppConfig, LlmConfig, MediaConfig, SearchConfig, WatchIte
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
+from csw.webdav import WebDAVService
 
 STATIC_DIR = Path(__file__).with_name("static")
 LLM_PRESETS = [
@@ -48,6 +49,11 @@ class ApiError(Exception):
         super().__init__(message)
         self.message = message
         self.status = status
+
+
+class WebDAVStartPayload(BaseModel):
+    port: int = 5246
+    host: str = ""
 
 
 class LlmPayload(BaseModel):
@@ -365,6 +371,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     auth = AuthStore(
         Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
     )
+    webdav_service = WebDAVService(runtime, auth)
 
     def media_settings_dict() -> dict:
         cfg = state.config
@@ -512,7 +519,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.24"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.25"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1599,6 +1606,54 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "Content-Disposition": 'attachment; filename="cloudsaver-cookie-sync.zip"',
             "Cache-Control": "no-cache, no-store, must-revalidate",
         })
+
+    def webdav_status_dict() -> dict:
+        cfg = getattr(state.config, "webdav", None)
+        return {
+            "running": webdav_service.running,
+            "enabled": bool(getattr(cfg, "enabled", False)),
+            "port": int(getattr(cfg, "port", 5246) or 5246),
+            "host": str(getattr(cfg, "host", "") or ""),
+            "detected_hosts": webdav_service.detected_hosts(),
+            "path": "/dav",
+        }
+
+    @app.get("/api/webdav/status")
+    async def webdav_status():
+        return webdav_status_dict()
+
+    @app.post("/api/webdav/start")
+    async def webdav_start(payload: WebDAVStartPayload):
+        port = max(1, min(65535, int(payload.port or 5246)))
+        host = (payload.host or "").strip()
+        try:
+            await asyncio.to_thread(webdav_service.start, port, host)
+        except Exception as exc:
+            raise ApiError(f"WebDAV 启动失败：{exc}") from exc
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.port = port
+            cfg.host = host
+            cfg.enabled = True
+            state.save_config()
+        return webdav_status_dict()
+
+    @app.post("/api/webdav/stop")
+    async def webdav_stop():
+        webdav_service.stop()
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.enabled = False
+            state.save_config()
+        return webdav_status_dict()
+
+    # 开机自启：配置里 enabled 为真时尝试拉起（端口占用等失败静默跳过）
+    _wd_cfg = getattr(state.config, "webdav", None)
+    if _wd_cfg is not None and _wd_cfg.enabled:
+        try:
+            webdav_service.start(int(_wd_cfg.port or 5246), str(_wd_cfg.host or ""))
+        except Exception:
+            pass
 
     return app
 

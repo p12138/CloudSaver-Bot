@@ -48,6 +48,14 @@ class MediaConfig:
 
 
 @dataclass
+class WebDAVConfig:
+    # 夸克网盘 → WebDAV：账号密码复用 CloudSaver 登录态，不单独存。
+    enabled: bool = False       # 服务是否开机自启
+    port: int = 5246            # 转发端口
+    host: str = ""              # 手动覆盖局域网地址；留空自动检测
+
+
+@dataclass
 class CloudSaverConfig:
     enabled: bool = False
     base_url: str = ""
@@ -164,6 +172,7 @@ class AppConfig:
     im: ImConfig = field(default_factory=ImConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     media: MediaConfig = field(default_factory=MediaConfig)
+    webdav: WebDAVConfig = field(default_factory=WebDAVConfig)
     source_path: str = ""
 
     @classmethod
@@ -186,6 +195,7 @@ class AppConfig:
         save_raw = data.get("save") or {}
         llm_raw = data.get("llm") or {}
         media_raw = data.get("media") or {}
+        webdav_raw = data.get("webdav") or {}
         valid_sources = ("pansou", "cloudsaver")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
@@ -270,6 +280,11 @@ class AppConfig:
                     str(uid).strip() for uid in (media_raw.get("douban_wish_users") or [])
                     if str(uid).strip().isdigit()
                 ],
+            ),
+            webdav=WebDAVConfig(
+                enabled=bool(webdav_raw.get("enabled", False)),
+                port=max(1, min(65535, int(webdav_raw.get("port") or 5246))),
+                host=str(webdav_raw.get("host") or "").strip(),
             ),
             source_path=str(raw_path),
         )
@@ -358,6 +373,7 @@ class AppConfig:
             "im": asdict(self.im),
             "llm": asdict(self.llm),
             "media": asdict(self.media),
+            "webdav": asdict(self.webdav),
         }
 
     def apply_runtime_overrides(self, quark_cookie: str = "", pansou_base_url: str = "") -> None:

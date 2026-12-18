@@ -61,6 +61,7 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
       } else {
         await api.post('/api/auth/login', {username: user.trim(), password: pass});
       }
+      api.setSessionCred(user.trim(), pass); // 仅内存暂存，供 WebDAV 一键推送爆米花使用，不落盘
       onDone();
     } catch (e: any) {
       setErr(e instanceof ApiError ? e.message : String(e));

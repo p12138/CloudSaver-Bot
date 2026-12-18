@@ -27,6 +27,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [qrUri, setQrUri] = useState('');
   const [qrMsg, setQrMsg] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
+  const [qrError, setQrError] = useState('');
   const qrTimer = useRef<any>(null);
   const qrGen = useRef(0);
 
@@ -57,7 +58,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   // 启动扫码：后端返回 base64 PNG 二维码，每 3 秒轮询状态
   const startQr = async () => {
     const gen = ++qrGen.current;
-    setQrMsg(''); setQrUri(''); setQrBusy(true); setQrOpen(true);
+    setQrMsg(''); setQrUri(''); setQrError(''); setQrBusy(true); setQrOpen(true);
     try {
       const d: any = await api.post('/api/quark/login/start');
       if (gen !== qrGen.current) return;
@@ -92,7 +93,8 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
       }, 3000);
     } catch (e: any) {
       if (gen !== qrGen.current) return;
-      setQrBusy(false); flash(e.message || String(e), 'err');
+      setQrBusy(false);
+      setQrError(e.message || String(e));
     }
   };
 
@@ -218,7 +220,16 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
           <Text style={[s.qrTitle, {color: t.text}]}>夸克扫码登录</Text>
           {qrUri ? <Image source={{uri: qrUri}} style={s.qrImg} /> : null}
           <Text style={[s.qrTip, {color: t.muted}]}>{qrMsg || (qrBusy ? '正在获取二维码…' : '')}</Text>
-          <Btn title="关闭" kind="glass" onPress={closeQr} />
+          {qrError ? (
+            <View style={s.qrErrBox}>
+              <Text style={[s.qrErr, {color: t.danger}]}>{qrError}</Text>
+              <Text style={[s.qrGuide, {color: t.muted}]}>本机后端可能未联网或无法访问夸克，可到「设置 → 服务器地址」切换到远程后端（如 NAS 域名）后再点扫码。</Text>
+            </View>
+          ) : null}
+          <View style={s.qrBtnRow}>
+            {qrError ? <Btn title="重试" kind="primary" onPress={startQr} /> : null}
+            <Btn title="关闭" kind="glass" onPress={closeQr} />
+          </View>
         </View>
       </Modal>
       <FabMenu actions={[
@@ -271,4 +282,8 @@ const s = StyleSheet.create({
   qrTitle: {fontSize: 16, fontWeight: '700', marginBottom: 14},
   qrImg: {width: 220, height: 220, backgroundColor: '#fff', borderRadius: 12, marginBottom: 12},
   qrTip: {fontSize: 12, textAlign: 'center', marginBottom: 14},
+  qrErrBox: {width: '100%', marginTop: 4, marginBottom: 10},
+  qrErr: {fontSize: 12, textAlign: 'center'},
+  qrGuide: {fontSize: 11, lineHeight: 17, textAlign: 'center', marginTop: 6},
+  qrBtnRow: {flexDirection: 'row', gap: 10, marginTop: 2},
 });

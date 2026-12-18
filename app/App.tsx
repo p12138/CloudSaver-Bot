@@ -148,6 +148,7 @@ export default function App() {
   }, []);
 
   const logout = () => {
+    api.clearSessionCred();
     api.logout().catch(() => {});
     setLoggedIn(false);
   };

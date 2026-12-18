@@ -119,6 +119,14 @@
     <div class="row"><input id="drive-path" placeholder="目录路径，留空查看允许的根目录"><button class="primary glow" id="drive-list">列目录</button></div>
     <div id="drive-items"></div>
     <pre id="drive-out"></pre>
+    <div class="webdav-box" id="webdav-box">
+      <p class="wd-title">夸克网盘 WebDAV（网易爆米花挂载）</p>
+      <p class="muted wd-desc">账号密码自动用当前 CloudSaver 登录态，不用另填。填好端口点「运行」，再点「一键添加到爆米花」即可直接观看。</p>
+      <div class="row"><input id="wd-port" type="number" min="1" max="65535" placeholder="端口 5246"><input id="wd-host" placeholder="局域网地址（自动检测，可改）"></div>
+      <div class="actions"><button id="wd-start" class="primary glow">运行 WebDAV</button><button id="wd-stop">停止</button><button id="wd-refresh">刷新状态</button></div>
+      <div class="actions"><button id="wd-bmh">一键添加到网易爆米花</button></div>
+      <pre id="wd-out"></pre>
+    </div>
   </section>
 
   <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-settings">

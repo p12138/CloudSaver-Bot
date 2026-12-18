@@ -515,3 +515,9 @@ nav.nav-dragging{cursor:default}
   body > main > nav[data-liquid-glass]{left:6px}
 }
 /* ===== /左侧可折叠侧边栏 ===== */
+
+/* ===== WebDAV 面板 ===== */
+.webdav-box{margin-top:18px;padding:16px;border:1px solid var(--glass-line);border-radius:12px;background:var(--surface-2)}
+.webdav-box .wd-title{margin:0 0 6px;font-weight:600}
+.webdav-box .wd-desc{margin:0 0 12px;font-size:12px;line-height:1.6}
+.webdav-box .row{margin-bottom:10px}

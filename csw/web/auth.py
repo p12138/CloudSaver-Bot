@@ -182,6 +182,22 @@ class AuthStore:
             self._write(data)
             return sid
 
+    def verify(self, username: str, password: str) -> bool:
+        """只校验账号密码，不建会话、不写文件（供 WebDAV Basic Auth 使用）。"""
+        username = str(username or "").strip()
+        password = password if isinstance(password, str) else ""
+        with self._lock:
+            data = self.load()
+            user = next((u for u in data["users"] if u["username"] == username), None)
+            if user is None:
+                return False
+            try:
+                salt = bytes.fromhex(user["salt"])
+                return bool(secrets.compare_digest(
+                    self._password_hash(password, salt), user["password_hash"]))
+            except (ValueError, KeyError):
+                return False
+
     def login(self, username: str, password: str) -> str:
         username = str(username or "").strip()
         password = password if isinstance(password, str) else ""

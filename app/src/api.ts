@@ -9,6 +9,9 @@ const KEY_THEME = 'csw.theme';
 // 不预置任何后端地址：首次打开必须由用户填写，避免把个人服务器地址打包分发
 export const DEFAULT_BASE = '';
 
+// WebDAV 一键配置所需的明文凭据：仅内存暂存，App 进程退出即失效，绝不落盘、不上传。
+let sessionCred: {u: string; p: string} | null = null;
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status = 0) {
@@ -125,6 +128,16 @@ class Api {
     return (await res.json()) as T;
   }
 
+  /** WebDAV 一键配置：内存暂存的账号密码（不落盘，App 退出即失效） */
+  setSessionCred(username: string, password: string) { sessionCred = {u: username, p: password}; }
+  getSessionCred() { return sessionCred; }
+  clearSessionCred() { sessionCred = null; }
+
+  /** 夸克网盘 WebDAV（网易爆米花挂载） */
+  webdavStatus() { return this.get<any>('/api/webdav/status'); }
+  webdavStart(port: number, host: string) { return this.post<any>('/api/webdav/start', {port, host}); }
+  webdavStop() { return this.post<any>('/api/webdav/stop'); }
+
   /** 媒体源凭证（豆瓣登录态 / TMDB Key / 想看用户ID） */
   getMediaSettings() { return this.get<any>('/api/settings/media'); }
   saveMediaSettings(body: {douban_cookie?: string; tmdb_api_key?: string; douban_wish_users?: string[]}) {
@@ -160,6 +173,7 @@ class Api {
   async logout() {
     try { await this.post('/api/auth/logout'); } catch (_) {}
     this.sid = '';
+    sessionCred = null;
     await AsyncStorage.removeItem(KEY_SID);
   }
 

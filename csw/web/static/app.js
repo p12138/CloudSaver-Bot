@@ -282,6 +282,7 @@ function enterApp(username) {
   loadSettings();
   loadQuarkCookie();
   loadMediaSettings();
+  loadWebdavStatus();
   requestAnimationFrame(() => moveTabIndicator(true));
 }
 
@@ -1051,6 +1052,7 @@ $("login-form").onsubmit = async (event) => {
     const path = isReset ? "/api/auth/reset" : (isInit ? "/api/auth/setup" : "/api/auth/login");
     const body = isReset ? { username, password, old_password: oldPassword } : { username, password };
     const data = await api(path, { method: "POST", body });
+    try { sessionStorage.setItem("csw_cred", JSON.stringify({ u: username, p: password })); } catch (e) {}
     enterApp(data.username || username);
   } catch (error) {
     showLogin(error.message || (isInit ? "创建账号失败" : "登录失败"));
@@ -1061,6 +1063,7 @@ $("login-form").onsubmit = async (event) => {
 
 $("logout").onclick = async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch (error) { /* 已失效也继续退出 */ }
+  try { sessionStorage.removeItem("csw_cred"); } catch (e) {}
   setCurrentToken("");
   location.reload();
 };
@@ -1451,4 +1454,48 @@ function qrSrc(qr_png) {
   }
   tg.addEventListener("click",function(e){e.stopPropagation();exp=!exp;apply();});
   apply();
+})();
+
+/* ===== WebDAV：夸克网盘挂载到网易爆米花 ===== */
+var wdStatus = null;
+function wdOut(t){ var el=$("wd-out"); if(el) el.textContent=typeof t==="string"?t:JSON.stringify(t,null,2); }
+function wdCred(){ try{return JSON.parse(sessionStorage.getItem("csw_cred")||"null");}catch(e){return null;} }
+async function loadWebdavStatus(){
+  try{
+    wdStatus = await api("/api/webdav/status");
+    var port=$("wd-port"), host=$("wd-host");
+    if(port && !port.value) port.value = wdStatus.port||5246;
+    if(host && !host.value && wdStatus.host) host.value = wdStatus.host;
+    var hint = (wdStatus.detected_hosts||[]).length ? ("检测到本机地址：" + wdStatus.detected_hosts.join("、")) : "未检测到局域网地址，可手动填写";
+    wdOut((wdStatus.running?"● WebDAV 运行中":"○ WebDAV 未运行") + "\n" + hint);
+  }catch(e){ wdOut("状态读取失败："+e.message); }
+}
+(function bindWebdav(){
+  var start=$("wd-start"), stop=$("wd-stop"), refresh=$("wd-refresh"), bmh=$("wd-bmh");
+  if(start) start.onclick=async function(){
+    var port=parseInt(($("wd-port").value||"5246"),10)||5246;
+    var host=($("wd-host").value||"").trim();
+    try{ var s=await api("/api/webdav/start",{method:"POST",body:{port:port,host:host}}); wdStatus=s; wdOut(s); }
+    catch(e){ wdOut("启动失败："+e.message); }
+  };
+  if(stop) stop.onclick=async function(){
+    try{ var s=await api("/api/webdav/stop",{method:"POST"}); wdStatus=s; wdOut(s); }
+    catch(e){ wdOut("停止失败："+e.message); }
+  };
+  if(refresh) refresh.onclick=loadWebdavStatus;
+  if(bmh) bmh.onclick=function(){
+    var cred=wdCred();
+    if(!cred||!cred.p){ wdOut("请先退出再重新登录一次（需要在登录时暂存账号密码，才能一键生成配置）"); return; }
+    if(!wdStatus) { wdOut("状态未就绪，请先点刷新状态"); return; }
+    var host=($("wd-host").value||"").trim() || (wdStatus.detected_hosts||[])[0] || "";
+    if(!host){ wdOut("没有检测到局域网地址，请在上方手动填写"); return; }
+    var port=parseInt(($("wd-port").value||String(wdStatus.port||5246)),10)||5246;
+    var qs="import=webdav&name=CloudSaver&host="+encodeURIComponent(host)
+      +"&port="+encodeURIComponent(String(port))+"&scheme=http"
+      +"&username="+encodeURIComponent(cred.u)+"&password="+encodeURIComponent(cred.p)
+      +"&path="+encodeURIComponent("/dav");
+    var url="https://bmh.163.com/la/?"+qs;
+    wdOut("配置链接已生成，正在打开网易爆米花：\n"+url);
+    window.open(url,"_blank");
+  };
 })();
