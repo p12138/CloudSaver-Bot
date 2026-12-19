@@ -350,6 +350,7 @@ class WebState:
         return fid, [{
             "name": item.name,
             "type": "dir" if item.is_dir else "file",
+            "is_dir": bool(item.is_dir),
             "size": mods["fmt_size"](int(item.size or 0)) if not item.is_dir else "",
             "fid": item.fid,
             "path": item.path,
@@ -521,7 +522,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.26"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.27"}
 
     @app.get("/api/llm")
     async def get_llm():

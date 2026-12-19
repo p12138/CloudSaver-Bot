@@ -4,7 +4,7 @@
 import {NativeModules, Platform} from 'react-native';
 
 const GITEE_API = 'https://gitee.com/api/v5/repos/ppp12138/cloud-saver-bot/releases/latest';
-const LOCAL_VERSION = '0.3.26'; // 与 build.gradle versionName 保持一致
+const LOCAL_VERSION = '0.3.27'; // 与 build.gradle versionName 保持一致
 const Native = (NativeModules as any).AppUpdater;
 
 export interface UpdateInfo {
