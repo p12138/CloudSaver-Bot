@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {View, Text, StyleSheet, Platform, Linking} from 'react-native';
+import {View, Text, StyleSheet, Platform} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
@@ -21,6 +21,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [base, setBase] = useState(api.base);
   const [token, setToken] = useState(api.token);
   const [pansou, setPansou] = useState('');
+  const [builtinOn, setBuiltinOn] = useState(true);
   const [timeout, setTimeout_] = useState('20');
   const [msg, setMsg] = useState('');
   const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info');
@@ -43,15 +44,17 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [updBusy, setUpdBusy] = useState(false);
   const [updProg, setUpdProg] = useState<DownloadProgress | null>(null);
   const [updTimer, setUpdTimer] = useState<any>(null);
-  // WebDAV（夸克网盘 → 网易爆米花）
-  const [wdStatus, setWdStatus] = useState<any>(null);
-  const [wdPort, setWdPort] = useState('5246');
-  const [wdHost, setWdHost] = useState('');
-  const [wdBusy, setWdBusy] = useState(false);
+  // 管理员账号免密强制重置（仅本机内置后端）
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetUser, setResetUser] = useState('');
+  const [resetPass, setResetPass] = useState('');
+  const [resetPass2, setResetPass2] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
 
   useEffect(() => {
     api.get('/api/settings/search').then((d: any) => {
       setPansou(d.pansou?.base_url || d.pansou_base_url || '');
+      setBuiltinOn(d.builtin_enabled !== false);
       setTimeout_(String(d.pansou?.timeout ?? d.pansou_timeout ?? 20));
       setExtSources((d.external_sources || []).map((x: any) => ({
         name: String(x.name || ''), url_template: String(x.url_template || ''), enabled: x.enabled !== false,
@@ -70,24 +73,20 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
 
   const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
 
-  // WebDAV 状态与一键推送
-  const loadWd = () => { api.webdavStatus().then((d: any) => {
-    setWdStatus(d); setWdPort(String(d.port || 5246)); setWdHost(d.host || '');
-  }).catch(() => {}); };
-  useEffect(() => { loadWd(); }, []);
-
-  const wdBmh = () => {
-    const cred = api.getSessionCred();
-    if (!cred || !cred.p) { flash('请先退出再重新登录一次（登录时需在内存暂存账号密码，才能一键生成配置）', 'err'); return; }
-    const st = wdStatus || {};
-    const host = wdHost.trim() || (st.detected_hosts || [])[0] || '';
-    if (!host) { flash('没有检测到局域网地址，请在上方手动填写', 'err'); return; }
-    const port = Number(wdPort) || 5246;
-    const qs = 'import=webdav&name=CloudSaver&host=' + encodeURIComponent(host)
-      + '&port=' + encodeURIComponent(String(port)) + '&scheme=http'
-      + '&username=' + encodeURIComponent(cred.u) + '&password=' + encodeURIComponent(cred.p)
-      + '&path=' + encodeURIComponent('/dav');
-    Linking.openURL('https://bmh.163.com/la/?' + qs).catch(() => flash('无法打开网易爆米花，请确认已安装', 'err'));
+  // 免密强制重置管理员账号（仅本机内置后端显示入口）
+  const doResetAdmin = async () => {
+    if (!resetUser.trim()) { flash('请输入新用户名', 'err'); return; }
+    if (resetPass.length < 6) { flash('密码至少 6 位', 'err'); return; }
+    if (resetPass !== resetPass2) { flash('两次密码不一致', 'err'); return; }
+    setResetBusy(true);
+    try {
+      await api.authForceReset(resetUser.trim(), resetPass);
+      api.setSessionCred(resetUser.trim(), resetPass);
+      setResetOpen(false);
+      setResetUser(''); setResetPass(''); setResetPass2('');
+      flash('管理员账号已重置，可继续直接使用', 'ok');
+    } catch (e: any) { flash(e.message || String(e), 'err'); }
+    finally { setResetBusy(false); }
   };
 
   // 在线更新：检查版本
@@ -202,7 +201,8 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
 
       <SectionTitle>搜索源</SectionTitle>
       <Card>
-        <Row label="PanSou" value={pansou || '默认'} />
+        <Row label="内置搜索" value={builtinOn ? '开启（免配置，推荐）' : '已关闭'} />
+        <Row label="PanSou" value={pansou || '未配置'} />
         <Row label="超时" value={`${timeout} 秒`} />
         <Row label="自定义站点" value={extSources.length ? `${extSources.length} 个（${extSources.filter(x => x.enabled).length} 启用）` : '未配置'} />
         <View style={s.btnRow}>
@@ -220,38 +220,14 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         </View>
       </Card>
 
-      <SectionTitle>夸克网盘 WebDAV · 网易爆米花挂载</SectionTitle>
-      <Card>
-        <Text style={[s.hintCenter, {color: t.muted}]}>
-          账号密码自动用当前登录态，不另填。填端口点「运行」，再点「一键推送」即可在爆米花直接观看。
-        </Text>
-        <Row label="状态" value={wdStatus && wdStatus.running ? '运行中' : '未运行'} />
-        <Row label="访问地址" value={(wdHost || (wdStatus && (wdStatus.detected_hosts || [])[0]) || '自动检测') + ':' + (wdPort || '5246') + '/dav'} />
-        <Field label="转发端口" value={wdPort} onChange={setWdPort} placeholder="5246" />
-        <Field label="局域网地址（可改，留空自动检测）" value={wdHost} onChange={setWdHost} placeholder={(wdStatus && (wdStatus.detected_hosts || [])[0]) || '留空自动检测'} />
-        <View style={s.btnRow}>
-          <Btn title={wdBusy ? '处理中…' : '运行 WebDAV'} kind="primary" loading={wdBusy} onPress={async () => {
-            if (wdBusy) return; setWdBusy(true);
-            try { setWdStatus(await api.webdavStart(Number(wdPort) || 5246, wdHost.trim())); flash('WebDAV 已运行', 'ok'); }
-            catch (e: any) { flash(e.message || String(e), 'err'); }
-            finally { setWdBusy(false); }
-          }} />
-          <Btn title="停止" kind="glass" onPress={async () => {
-            try { setWdStatus(await api.webdavStop()); flash('WebDAV 已停止'); }
-            catch (e: any) { flash(e.message || String(e), 'err'); }
-          }} />
-          <Btn title="刷新状态" kind="glass" onPress={loadWd} />
-        </View>
-        <View style={s.btnRow}>
-          <Btn title="一键推送到网易爆米花" kind="primary" onPress={wdBmh} />
-        </View>
-      </Card>
-
       <SectionTitle>管理</SectionTitle>
       <Card>
         <View style={s.btnRow}>
           <Btn title="模型配置" kind="glass" onPress={() => (navigation as any).navigate('Model')} />
           <Btn title="退出登录" kind="danger" onPress={() => signOut()} />
+          {api.isLocalBackend() ? (
+            <Btn title="重置管理员账号" kind="danger" onPress={() => setResetOpen(true)} />
+          ) : null}
         </View>
       </Card>
 
@@ -267,7 +243,11 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <CompactSheet visible={sheet === 'search'} title="编辑搜索源" onClose={() => setSheet(null)}>
-        <Field label="PanSou 地址" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
+        <Toggle value={builtinOn} onChange={setBuiltinOn} label="内置搜索（免配置，推荐开启）" />
+        <Text style={[s.hintCenter, {color: t.muted, marginBottom: 8}]}>
+          内置搜索直连公开接口，无需任何服务器；关闭后仅使用 PanSou / 自定义站点。
+        </Text>
+        <Field label="PanSou 地址（可选）" value={pansou} onChange={setPansou} placeholder="https://so.252035.xyz" />
         <Field label="超时（秒）" value={timeout} onChange={setTimeout_} placeholder="20" />
         <Text style={[s.hintCenter, {color: t.muted, marginTop: 12}]}>
           自定义资源站 · URL 模板用 {'{keyword}'} 占位关键词，需返回 JSON
@@ -292,9 +272,14 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
           setExtName(''); setExtTpl(''); flash('已添加站点（记得点保存）', 'ok');
         }} />
         <Btn title="保存" kind="primary" onPress={async () => {
+          if (!builtinOn && !pansou.trim() && !extSources.some(x => x.enabled && x.name.trim() && x.url_template.includes('{keyword}'))) {
+            flash('请开启内置搜索，或填写 PanSou 地址 / 添加自定义站点', 'err'); return;
+          }
           try {
+            const srcs = builtinOn ? (pansou.trim() ? ['builtin', 'pansou'] : ['builtin']) : ['pansou'];
             await api.post('/api/settings/search', {
-              sources: ['pansou'],
+              sources: srcs,
+              builtin_enabled: builtinOn,
               pansou_base_url: pansou.trim(), pansou_timeout: Number(timeout) || 20,
               external_sources: extSources.filter(x => x.name.trim() && x.url_template.includes('{keyword}')),
             });
@@ -350,7 +335,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.25 (iOS)' : 'CloudSaver 0.3.25 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.26 (iOS)' : 'CloudSaver 0.3.26 (原生 · 内置服务)'} />
       {Platform.OS === 'android' ? <Btn title={updBusy ? '检查中…' : '检查更新'} kind="glass" loading={updBusy} onPress={doCheckUpdate} /> : null}
       <CompactSheet visible={!!updInfo} title="发现新版本" onClose={() => setUpdInfo(null)}>
         {updInfo ? <View>
@@ -360,12 +345,21 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
           <Btn title={updBusy ? '处理中…' : '下载并安装'} kind="primary" loading={updBusy} onPress={doDownloadUpdate} />
         </View> : null}
       </CompactSheet>
+      <CompactSheet visible={resetOpen} title="重置管理员账号" onClose={() => setResetOpen(false)}>
+        <Text style={[s.hintCenter, {color: t.muted, marginBottom: 10}]}>
+          仅本机后端可用。将清空当前账号并用下面的新账号替换；旧会话全部失效，夸克 Cookie、追更等配置不受影响。
+        </Text>
+        <Field label="新用户名" value={resetUser} onChange={setResetUser} placeholder="用户名" />
+        <Field label="新密码（至少 6 位）" value={resetPass} onChange={setResetPass} secure />
+        <Field label="确认新密码" value={resetPass2} onChange={setResetPass2} secure />
+        <Btn title={resetBusy ? '处理中…' : '确认重置'} kind="danger" loading={resetBusy} onPress={doResetAdmin} />
+      </CompactSheet>
     </Screen>
   );
 }
 
 const s = StyleSheet.create({
   themeRow: {flexDirection: 'row'},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
 });

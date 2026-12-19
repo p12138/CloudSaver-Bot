@@ -6,8 +6,8 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
-_NO_SOURCES = "没有可用的搜索源，请在 config.json 的 search.sources 配置 pansou 或 external:*"
-_VALID_SOURCES = ("pansou", "cloudsaver")
+_NO_SOURCES = "没有可用的搜索源：内置搜索可能被关闭，或 config.json 的 search.sources 未配置 pansou / external:*"
+_VALID_SOURCES = ("pansou", "cloudsaver", "builtin")
 
 
 class SearchError(RuntimeError):
@@ -17,6 +17,14 @@ class SearchError(RuntimeError):
 def build_sources(config, mods) -> dict[str, object]:
     sources: dict[str, object] = {}
     search = getattr(config, "search", None)
+    # 内置搜索免配置、默认开；PanSou 等外部源挂掉后由它兜底
+    if not search or getattr(search, "builtin_enabled", True):
+        try:
+            sources["builtin"] = mods["BuiltinSearchClient"](
+                timeout=getattr(search, "pansou_timeout", 20)
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("内置搜索源注册失败：%s", exc)
     if search and search.pansou_base_url:
         sources["pansou"] = mods["PanSouClient"](
             search.pansou_base_url, timeout=search.pansou_timeout
@@ -57,8 +65,14 @@ class SearchService:
         self.sources = build_sources(config, mods)
 
     def search(self, keyword: str, source: str | None = None):
-        requested = getattr(getattr(self.config, "search", None), "sources", ["pansou"])
+        search_cfg = getattr(self.config, "search", None)
+        requested = getattr(search_cfg, "sources", ["pansou"])
         names = list(requested or []) if source in (None, "auto") else [source]
+        # 内置搜索默认兜底：无论 sources 写了什么，只要没关闭就参与搜索
+        if (source in (None, "auto") and "builtin" in self.sources
+                and getattr(search_cfg, "builtin_enabled", True)
+                and "builtin" not in names):
+            names.append("builtin")
         # 并入已启用的自定义资源站
         names += [n for n in self.sources if n.startswith("ext:")]
         names = list(dict.fromkeys(

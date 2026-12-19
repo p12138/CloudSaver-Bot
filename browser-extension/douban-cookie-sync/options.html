@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CloudSaver 豆瓣 Cookie 同步 - 设置</title>
+<style>
+  body{font:14px/1.6 system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;color:#222}
+  h1{font-size:18px} h2{font-size:15px;margin-top:24px}
+  label{display:block;margin:12px 0 4px;font-weight:500}
+  input[type=text],input[type=number]{width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px}
+  input[type=number]{width:120px}
+  .hint{color:#666;font-size:12px}
+  button{padding:8px 16px;margin-top:16px;border:0;border-radius:6px;background:#185FA5;color:#fff;cursor:pointer}
+  #msg{margin-top:14px;white-space:pre-wrap}
+  .err{color:#A32D2D}
+</style>
+</head>
+<body>
+<h1>CloudSaver 豆瓣 Cookie 同步</h1>
+<p class="hint">在浏览器登录豆瓣后，本扩展定时把豆瓣 Cookie 推送到你的 CloudSaver WebUI，供海报墙"我的想看"等功能使用。</p>
+
+<h2>连接设置</h2>
+<label>WebUI 地址</label>
+<input type="text" id="webui" placeholder="http://192.168.1.x:8790 或 https://bott.fnfwq.xyz">
+<div class="hint">不要带结尾斜杠和 /api 路径。</div>
+
+<label>访问 Token（Bearer）</label>
+<input type="text" id="token" placeholder="留空即可（推荐）">
+<div class="hint">留空即可：先在同一个浏览器登录你的 WebUI，扩展会自动带上登录 Cookie（推荐）。若浏览器登录态总过期，可从开发者工具里复制 Cookie csw_session 的值填到这里，作为固定 Token。注意：data/web.env 里的 WEB_TOKEN 当前未注入容器，填它无效。</div>
+
+<h2>豆瓣与同步</h2>
+<label>豆瓣 Cookie 来源地址</label>
+<input type="text" id="doubanUrl" value="https://www.douban.com/">
+<div class="hint">一般不用改；确保你已在该地址登录豆瓣。</div>
+
+<label>同步间隔（分钟）</label>
+<input type="number" id="intervalMin" min="1" max="1440" value="30">
+<div class="hint">越小越实时，但太频繁可能触发豆瓣风控。建议 20~60 分钟。</div>
+
+<label><input type="checkbox" id="enabled" checked> 启用定时同步</label>
+
+<button id="save">保存并授权</button>
+<button id="test">立即同步一次</button>
+<button id="diag">诊断 Cookie</button>
+<div id="msg"></div>
+<div class="hint" style="margin-top:16px">
+  <strong>排查同步失败：</strong>点「诊断 Cookie」会列出每个豆瓣域读到的 Cookie 名。若读不到 <code>dbcl2</code>，
+  通常是①未点「保存并授权」授予全部豆瓣站点权限，或②装扩展的这个浏览器没登录豆瓣 / 用了无痕窗口。
+</div>
+
+<script src="options.js"></script>
+</body>
+</html>

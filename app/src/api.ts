@@ -9,7 +9,7 @@ const KEY_THEME = 'csw.theme';
 // 不预置任何后端地址：首次打开必须由用户填写，避免把个人服务器地址打包分发
 export const DEFAULT_BASE = '';
 
-// WebDAV 一键配置所需的明文凭据：仅内存暂存，App 进程退出即失效，绝不落盘、不上传。
+// 兼容旧调用：WebDAV 凭据改由会话派生（webdavCred），此内存变量仅保留 API 兼容。
 let sessionCred: {u: string; p: string} | null = null;
 
 export class ApiError extends Error {
@@ -128,12 +128,23 @@ class Api {
     return (await res.json()) as T;
   }
 
-  /** WebDAV 一键配置：内存暂存的账号密码（不落盘，App 退出即失效） */
+  /** 兼容旧调用（已改会话派生凭据，见 webdavCred） */
   setSessionCred(username: string, password: string) { sessionCred = {u: username, p: password}; }
   getSessionCred() { return sessionCred; }
   clearSessionCred() { sessionCred = null; }
 
+  /** 免密强制重置管理员账号（仅本机内置后端；远程后端无此路由会 404） */
+  authForceReset(username: string, password: string) {
+    return this.post<any>('/api/auth/force-reset', {username, password});
+  }
+
+  /** 当前是否连接本机内置后端 */
+  isLocalBackend() {
+    return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(this.base);
+  }
+
   /** 夸克网盘 WebDAV（网易爆米花挂载） */
+  webdavCred() { return this.get<any>('/api/webdav/cred'); }
   webdavStatus() { return this.get<any>('/api/webdav/status'); }
   webdavStart(port: number, host: string) { return this.post<any>('/api/webdav/start', {port, host}); }
   webdavStop() { return this.post<any>('/api/webdav/stop'); }

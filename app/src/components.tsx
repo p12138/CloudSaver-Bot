@@ -344,7 +344,7 @@ export function OptionCard({title, desc, icon, selected, badge, onPress, flex}: 
     Animated.spring(scale, {toValue: selected ? 1.05 : 1, useNativeDriver: false, speed: 24, bounciness: 6}).start();
   }, [selected, scale]);
   return (
-    <Press onPress={onPress} style={{borderRadius: 12, marginBottom: 10, flex: flex ? 1 : undefined}}>
+    <Press onPress={onPress} style={{borderRadius: 12, marginBottom: 14, flex: flex ? 1 : undefined}}>
       <Animated.View style={[
         s.opt, {
           backgroundColor: selected ? (t.dark ? 'rgba(79,209,197,.09)' : 'rgba(14,156,143,.07)') : t.ghost,
@@ -605,20 +605,20 @@ const s = StyleSheet.create({
   heroChipDot: {width: 6, height: 6, borderRadius: 3, marginRight: 7},
   heroChipText: {fontSize: 10, fontWeight: '800', letterSpacing: 2},
   heroUnderline: {width: 40, height: 3, borderRadius: 2, marginTop: 14, opacity: 0.9},
-  sectionTitle: {flexDirection: 'row', alignItems: 'center', marginTop: 22, marginBottom: 12},
+  sectionTitle: {flexDirection: 'row', alignItems: 'center', marginTop: 26, marginBottom: 16},
   sectionLabel: {fontSize: 11, fontWeight: '700', letterSpacing: 1.4, marginRight: 10},
   sectionLine: {flex: 1, height: 1, opacity: 0.6},
-  card: {borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12, overflow: 'hidden'},
+  card: {borderWidth: 1, borderRadius: 18, padding: 18, marginBottom: 16, overflow: 'hidden'},
   cardHi: {position: 'absolute', top: 0, left: 0, right: 0, height: 1},
   cardRail: {position: 'absolute', left: 0, top: 12, bottom: 12, width: 4, borderRadius: 2, opacity: 0.95},
   statLabel: {fontSize: 14, fontWeight: '700'},
   statSub: {fontSize: 11, marginTop: 2},
   statNum: {fontSize: 28, fontWeight: '800', marginTop: 10, letterSpacing: 0.5},
   statUnit: {fontSize: 12, fontWeight: '500'},
-  btn: {borderWidth: 1, borderRadius: 11, paddingVertical: 11, paddingHorizontal: 16,
-    alignItems: 'center', justifyContent: 'center', minHeight: 44},
+  btn: {borderWidth: 1, borderRadius: 13, paddingVertical: 14, paddingHorizontal: 22,
+    alignItems: 'center', justifyContent: 'center', minHeight: 50},
   btnText: {fontSize: 14, fontWeight: '700'},
-  field: {marginBottom: 12},
+  field: {marginBottom: 16},
   label: {fontSize: 10, fontWeight: '700', marginBottom: 6, letterSpacing: 1},
   input: {borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14},
   row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 6},

@@ -39,7 +39,7 @@ from csw.follow import follow_share
 
 WATCH_SOURCES = ("auto", "pansou")
 WATCH_MODES = ("keyword", "share")
-SEARCH_SOURCE_OPTIONS = ("pansou",)
+SEARCH_SOURCE_OPTIONS = ("builtin", "pansou")
 PENDING_TTL = 600
 BIND_TTL = 300
 
@@ -107,6 +107,7 @@ class SearchPayload(BaseModel):
 class SearchSettingsPayload(BaseModel):
     sources: list[str] = []
     external_sources: list[dict] = []
+    builtin_enabled: bool = True
     pansou_base_url: str = ""
     pansou_timeout: int = 20
     pansou_refresh: bool = False
@@ -393,6 +394,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         return {
             "sources": [s for s in cfg.search.sources if s in SEARCH_SOURCE_OPTIONS],
             "available_sources": list(SEARCH_SOURCE_OPTIONS),
+            "builtin_enabled": bool(getattr(cfg.search, "builtin_enabled", True)),
             "external_sources": list(getattr(cfg.search, "external_sources", []) or []),
             "deprecated_sources": [s for s in cfg.search.sources if s not in SEARCH_SOURCE_OPTIONS],
             "pansou": {
@@ -519,7 +521,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.25"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.26"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1017,6 +1019,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             else old_search.pansou_refresh
         )
 
+        builtin_enabled = (
+            bool(payload.builtin_enabled)
+            if "builtin_enabled" in provided
+            else bool(getattr(old_search, "builtin_enabled", True))
+        )
         quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
         external_sources = (
             [s for s in payload.external_sources
@@ -1026,6 +1033,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         )
         state.config.search = SearchConfig(
             sources=sources,
+            builtin_enabled=builtin_enabled,
             pansou_base_url=pansou_base_url,
             pansou_timeout=pansou_timeout,
             pansou_refresh=pansou_refresh,
@@ -1617,6 +1625,16 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "detected_hosts": webdav_service.detected_hosts(),
             "path": "/dav",
         }
+
+    @app.get("/api/webdav/cred")
+    async def webdav_cred(request: Request):
+        """返回当前登录会话派生的 WebDAV 用户名与 token(sid)，供一键推送复制配置。
+        token 绑定会话，退出登录或会话过期即失效。"""
+        sid = getattr(request.state, "session_sid", "") or ""
+        username = getattr(request.state, "username", "") or auth.user_of(sid)
+        if not username or not sid:
+            raise ApiError("未登录或会话已失效，请重新登录", 401)
+        return {"username": username, "token": sid}
 
     @app.get("/api/webdav/status")
     async def webdav_status():

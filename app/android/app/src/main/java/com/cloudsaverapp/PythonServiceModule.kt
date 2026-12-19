@@ -1,5 +1,7 @@
 package com.cloudsaverapp
 
+import android.content.Intent
+import android.os.Build
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.facebook.react.bridge.Promise
@@ -41,7 +43,22 @@ class PythonServiceModule(reactContext: ReactApplicationContext) :
             // config/accounts/state without needing storage permissions. token is used
             // as the invite code for the registration endpoint.
             val filesDir = reactApplicationContext.filesDir.absolutePath
-            promise.resolve(call("start", host, port, filesDir, token))
+            val r = call("start", host, port, filesDir, token)
+            // Backend up -> keep the process in foreground so MIUI won't freeze it
+            // when the user switches to another app (e.g. Filmly WebDAV playback).
+            if (r.startsWith("started") || r == "already-running") {
+                try {
+                    val svc = Intent(reactApplicationContext, BackendForegroundService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        reactApplicationContext.startForegroundService(svc)
+                    } else {
+                        reactApplicationContext.startService(svc)
+                    }
+                } catch (_: Exception) {
+                    // Foreground start failure must not break the backend itself.
+                }
+            }
+            promise.resolve(r)
         } catch (e: Exception) {
             promise.reject("PY_ERR", e.message, e)
         }
@@ -50,7 +67,11 @@ class PythonServiceModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun stop(promise: Promise) {
         try {
-            promise.resolve(call("stop"))
+            val r = call("stop")
+            try {
+                reactApplicationContext.stopService(Intent(reactApplicationContext, BackendForegroundService::class.java))
+            } catch (_: Exception) {}
+            promise.resolve(r)
         } catch (e: Exception) {
             promise.reject("PY_ERR", e.message, e)
         }

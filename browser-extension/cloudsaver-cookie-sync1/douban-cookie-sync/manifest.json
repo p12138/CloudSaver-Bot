@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "CloudSaver 豆瓣 Cookie 同步",
+  "version": "1.0.1",
+  "description": "把浏览器里豆瓣登录态的 Cookie 定时推送到 CloudSaver WebUI，供海报墙/想看使用。Cookie 只发往你在选项页填写的 WebUI 地址。",
+  "permissions": ["cookies", "storage", "alarms"],
+  "optional_host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "豆瓣 Cookie 同步" },
+  "options_page": "options.html"
+}

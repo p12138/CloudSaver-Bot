@@ -27,6 +27,8 @@ class SearchConfig:
     reply_style: str = "text"
     # 自定义资源站：[{"name": 名称, "url_template": "https://.../{keyword}", "enabled": bool}]
     external_sources: list[dict] = field(default_factory=list)
+    # 内置搜索（免配置）：默认开，PanSou 挂掉后自动兜底
+    builtin_enabled: bool = True
 
 
 @dataclass
@@ -196,7 +198,7 @@ class AppConfig:
         llm_raw = data.get("llm") or {}
         media_raw = data.get("media") or {}
         webdav_raw = data.get("webdav") or {}
-        valid_sources = ("pansou", "cloudsaver")
+        valid_sources = ("pansou", "cloudsaver", "builtin")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
             if str(value).strip().lower() in valid_sources
@@ -217,6 +219,7 @@ class AppConfig:
                     src for src in (search_raw.get("external_sources") or [])
                     if isinstance(src, dict) and src.get("url_template") and "{keyword}" in str(src.get("url_template"))
                 ],
+                builtin_enabled=bool(search_raw.get("builtin_enabled", True)),
             ),
             save=SaveConfig(
                 max_wait=max(10, int(save_raw.get("max_wait") or 90)),

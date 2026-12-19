@@ -28,6 +28,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
     managelog = importlib.import_module("csw.managelog")
     tmdb = importlib.import_module("csw.tmdb")
     generic_source = importlib.import_module("csw.generic_source")
+    builtin_search = importlib.import_module("csw.builtin_search")
     link_validity = importlib.import_module("csw.link_validity")
     mods = {
         "AppConfig": importlib.import_module("csw.config").AppConfig,
@@ -39,6 +40,7 @@ def build_mods(root: Path, extras: dict | None = None) -> dict:
         "TMDBClient": tmdb.TMDBClient, "TMDBError": tmdb.TMDBError,
         "GenericSourceClient": generic_source.GenericSourceClient,
         "GenericSourceError": generic_source.GenericSourceError,
+        "BuiltinSearchClient": builtin_search.BuiltinSearchClient,
         "link_validity": link_validity,
         "QuarkShareProbe": quark_share.QuarkShareProbe, "ShareInfo": quark_share.ShareInfo,
         "QuarkSaver": quark_save.QuarkSaver, "SaveError": quark_save.SaveError,

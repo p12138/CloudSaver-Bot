@@ -1,0 +1,6 @@
+{
+  "name": "CloudSaver 豆瓣 Cookie 同步",
+  "version": "1.0.5",
+  "id": "monncddfieeeofhnlobhlglcnbhhbcji",
+  "purpose": "安装检测标记：CloudSaver WebUI 通过能否 fetch 本文件判断扩展是否已安装"
+}

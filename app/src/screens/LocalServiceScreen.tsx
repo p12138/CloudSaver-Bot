@@ -1,8 +1,8 @@
 import React from 'react';
-import {View, Text, StyleSheet, Platform} from 'react-native';
+import {View, Text, StyleSheet, Platform, Linking, Clipboard} from 'react-native';
 import {useTheme} from '../ThemeContext';
 import {api} from '../api';
-import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge} from '../components';
+import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge, Row} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
 
 /** 本机服务：把手机当服务器，独立成一个主导航页 */
@@ -11,6 +11,33 @@ export default function LocalServiceScreen() {
   const local = useLocalService();
   const [msg, setMsg] = React.useState('');
   const [tone, setTone] = React.useState<'info' | 'ok' | 'err'>('info');
+  const [wdStatus, setWdStatus] = React.useState<any>(null);
+  const [wdPort, setWdPort] = React.useState('5246');
+  const [wdHost, setWdHost] = React.useState('');
+  const [wdBusy, setWdBusy] = React.useState(false);
+
+  const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
+
+  // WebDAV 状态与一键推送
+  const loadWd = () => { api.webdavStatus().then((d: any) => {
+    setWdStatus(d); setWdPort(String(d.port || 5246)); setWdHost(d.host || '');
+  }).catch(() => {}); };
+  React.useEffect(() => { loadWd(); }, []);
+
+  const wdBmh = async () => {
+    const st = wdStatus || {};
+    const host = wdHost.trim() || (st.detected_hosts || [])[0] || '';
+    if (!host) { flash('没有检测到局域网地址，请在上方手动填写', 'err'); return; }
+    const port = Number(wdPort) || 5246;
+    let cred: any;
+    try { cred = await api.webdavCred(); }
+    catch (e: any) { flash('获取 WebDAV 凭据失败：' + (e.message || String(e)), 'err'); return; }
+    // 凭据由当前登录会话派生，账号密码自动带出，无需退出重登
+    const cfg = 'scheme:HTTP host:' + host + ' port:' + port + ' username:' + cred.username + ' password:' + cred.token + ' path:/dav';
+    try { Clipboard.setString(cfg); } catch (_) {}
+    flash('已打开网易爆米花，配置已复制。请在「资源库 → + → WebDAV → 智能粘贴」点识别添加（账号密码已自动填入）', 'ok');
+    Linking.openURL('filmly://launch').catch(() => flash('无法打开网易爆米花，请确认已安装', 'err'));
+  };
   const running = local.status === 'running';
 
   return (
@@ -57,6 +84,33 @@ export default function LocalServiceScreen() {
       ) : (
         <Notice text="本机后端服务仅在 Android 可用；iOS 请连接外部服务器。" />
       )}
+      <SectionTitle>夸克网盘 WebDAV · 网易爆米花挂载</SectionTitle>
+      <Card>
+        <Text style={[s.hintCenter, {color: t.muted}]}>
+          账号密码自动用当前登录态，不另填。填端口点「运行」，再点「一键推送」即可在爆米花直接观看。
+        </Text>
+        <Row label="状态" value={wdStatus && wdStatus.running ? '运行中' : '未运行'} />
+        <Row label="访问地址" value={(wdHost || (wdStatus && (wdStatus.detected_hosts || [])[0]) || '自动检测') + ':' + (wdPort || '5246') + '/dav'} />
+        <Field label="转发端口" value={wdPort} onChange={setWdPort} placeholder="5246" />
+        <Field label="局域网地址（可改，留空自动检测）" value={wdHost} onChange={setWdHost} placeholder={(wdStatus && (wdStatus.detected_hosts || [])[0]) || '留空自动检测'} />
+        <View style={s.btnRow}>
+          <Btn title={wdBusy ? '处理中…' : '运行 WebDAV'} kind="primary" loading={wdBusy} onPress={async () => {
+            if (wdBusy) return; setWdBusy(true);
+            try { setWdStatus(await api.webdavStart(Number(wdPort) || 5246, wdHost.trim())); flash('WebDAV 已运行', 'ok'); }
+            catch (e: any) { flash(e.message || String(e), 'err'); }
+            finally { setWdBusy(false); }
+          }} />
+          <Btn title="停止" kind="glass" onPress={async () => {
+            try { setWdStatus(await api.webdavStop()); flash('WebDAV 已停止'); }
+            catch (e: any) { flash(e.message || String(e), 'err'); }
+          }} />
+          <Btn title="刷新状态" kind="glass" onPress={loadWd} />
+        </View>
+        <View style={s.btnRow}>
+          <Btn title="一键推送到网易爆米花" kind="primary" onPress={wdBmh} />
+        </View>
+      </Card>
+
       <ToastBridge text={msg} tone={tone} />
     </Screen>
   );
@@ -67,5 +121,6 @@ const s = StyleSheet.create({
   stateRow: {flexDirection: 'row', alignItems: 'center', marginVertical: 10},
   dot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
   state: {fontSize: 13, fontWeight: '600'},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap'},
+  btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
+  hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
 });

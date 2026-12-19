@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "CloudSaver 豆瓣 Cookie 同步",
+  "version": "1.0.5",
+    "description": "把浏览器里豆瓣登录态的 Cookie 定时推送到 CloudSaver WebUI，供海报墙/想看使用。Cookie 只发往你在选项页填写的 WebUI 地址。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAla+n+PeG7ZHDgo86lEnrTCLsycOnfly6c1U/esxO2a9L0X4hKkfrI1W88VmdSEwdwX/xKH9x8mhqIgPT6Nlmmo4K31dQK7RzEClulCnqUEhF2Tbjr7+5C5o566zz6zGWym36RgqwngK7QqCU8vi/hN+cM3DQMcVRXW2L94V0JxyADaMpvVNrnoz2AlQ49YTdZv6+DBX/J3Lm7L3LvivSHJa0GEL/JJ38NvpN1M6n4TeqlNAPTJcZz2b6sZ1fVGNXo/7UCFgMiiiQONLJ/w3b5uvOwWCx5P9nSFJFICYF3SrMdViuZ/yweyzJOqWdq/tgFIJPYuLaV4QfzdZLPTOFbwIDAQAB",
+  "permissions": ["cookies", "storage", "alarms", "debugger", "tabs"],
+    "optional_host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [{"resources": ["marker.json"], "matches": ["<all_urls>"]}],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "豆瓣 Cookie 同步" },
+  "options_page": "options.html"
+}

@@ -98,6 +98,8 @@ export function LiquidTabBar({state, descriptors, navigation}: BottomTabBarProps
   const {theme: t} = useTheme();
   const {blur, mode} = useGlass();
   const [barW, setBarW] = useState(0);
+  // 拖动胶囊经过某栏时实时点亮该栏文字（松手后回落到选中 index）
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const routes = state.routes;
   const index = state.index;
@@ -191,12 +193,14 @@ export function LiquidTabBar({state, descriptors, navigation}: BottomTabBarProps
       const hover = nearestIndex(pillX.value);
       if (hover !== hoverRef.current) {
         hoverRef.current = hover;
+        setHoverIndex(hover);
         tick(6);
       }
     },
     onPanResponderRelease: (_e, g) => {
       dragging.value = 0;
       dragVX.value = 0;
+      setHoverIndex(null);
       const {index: cur} = geomRef.current;
       let pick = nearestIndex(pillX.value);
       if (Math.abs(g.vx) > 0.65 && pick === cur) {
@@ -207,6 +211,7 @@ export function LiquidTabBar({state, descriptors, navigation}: BottomTabBarProps
     onPanResponderTerminate: () => {
       dragging.value = 0;
       dragVX.value = 0;
+      setHoverIndex(null);
       go(nearestIndex(pillX.value));
     },
   })).current;
@@ -289,10 +294,12 @@ export function LiquidTabBar({state, descriptors, navigation}: BottomTabBarProps
       <View style={s.row}>
         {routes.map((route, i) => {
           const focused = i === index;
+          // 拖动时跟随 hover 栏，松手后回落到选中栏；点亮栏用主题成功绿
+          const lit = hoverIndex !== null ? i === hoverIndex : focused;
           const options = descriptors[route.key].options;
-          const color = focused ? t.accent : (t.dark ? '#6E665C' : '#A8A199');
+          const color = lit ? t.ok : (t.dark ? '#6E665C' : '#A8A199');
           const iconNode = options.tabBarIcon
-            ? options.tabBarIcon({focused, color, size: 22})
+            ? options.tabBarIcon({focused: lit, color, size: 22})
             : null;
           return (
             <Pressable
@@ -303,7 +310,7 @@ export function LiquidTabBar({state, descriptors, navigation}: BottomTabBarProps
               onPress={() => onTabPress(i, route, focused)}
               style={({pressed}) => [s.tab, pressed && {transform: [{scale: 0.93}]}]}>
               {iconNode}
-              <Text style={[s.label, {color}, focused && {fontWeight: '700' as const}]}>
+              <Text style={[s.label, {color}, lit && {fontWeight: '700' as const}]}>
                 {typeof options.title === 'string' ? options.title : route.name}
               </Text>
             </Pressable>

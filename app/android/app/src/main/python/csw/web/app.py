@@ -23,6 +23,7 @@ from csw.config import AppConfig, LlmConfig, MediaConfig, SearchConfig, WatchIte
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
+from csw.webdav import WebDAVService
 
 STATIC_DIR = Path(__file__).with_name("static")
 LLM_PRESETS = [
@@ -38,7 +39,7 @@ from csw.follow import follow_share
 
 WATCH_SOURCES = ("auto", "pansou")
 WATCH_MODES = ("keyword", "share")
-SEARCH_SOURCE_OPTIONS = ("pansou",)
+SEARCH_SOURCE_OPTIONS = ("builtin", "pansou")
 PENDING_TTL = 600
 BIND_TTL = 300
 
@@ -48,6 +49,11 @@ class ApiError(Exception):
         super().__init__(message)
         self.message = message
         self.status = status
+
+
+class WebDAVStartPayload(BaseModel):
+    port: int = 5246
+    host: str = ""
 
 
 class LlmPayload(BaseModel):
@@ -64,6 +70,11 @@ class LlmModelsPayload(BaseModel):
 
 
 class AuthPayload(BaseModel):
+    username: str
+    password: str
+
+
+class ForceResetPayload(BaseModel):
     username: str
     password: str
 
@@ -94,6 +105,7 @@ class SearchPayload(BaseModel):
 class SearchSettingsPayload(BaseModel):
     sources: list[str] = []
     external_sources: list[dict] = []
+    builtin_enabled: bool = True
     pansou_base_url: str = ""
     pansou_timeout: int = 20
     pansou_refresh: bool = False
@@ -326,6 +338,8 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
     )
 
+    webdav_service = WebDAVService(runtime, auth)
+
     def media_settings_dict() -> dict:
         cfg = state.config
         media = getattr(cfg, "media", None)
@@ -343,6 +357,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         return {
             "sources": [s for s in cfg.search.sources if s in SEARCH_SOURCE_OPTIONS],
             "available_sources": list(SEARCH_SOURCE_OPTIONS),
+            "builtin_enabled": bool(getattr(cfg.search, "builtin_enabled", True)),
             "external_sources": list(getattr(cfg.search, "external_sources", []) or []),
             "deprecated_sources": [s for s in cfg.search.sources if s not in SEARCH_SOURCE_OPTIONS],
             "pansou": {
@@ -375,6 +390,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             or path == "/api/auth/state"
             or path == "/api/auth/setup"
             or path == "/api/auth/login"
+            or path == "/api/auth/force-reset"
             or path.startswith("/qr/")
             or path == "/api/poster"
             or not path.startswith("/api/")
@@ -421,6 +437,13 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             {"ok": True, "username": str(payload.username).strip()}, sid
         )
 
+    @app.post("/api/auth/force-reset")
+    async def auth_force_reset(payload: ForceResetPayload):
+        sid = auth.force_reset(payload.username, payload.password)
+        return session_response(
+            {"ok": True, "username": str(payload.username).strip()}, sid
+        )
+
     @app.post("/api/auth/login")
     async def auth_login(request: Request, payload: AuthPayload):
         ip = _client_ip(request)
@@ -461,7 +484,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.25"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.26"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -835,6 +858,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             else old_search.pansou_refresh
         )
 
+        builtin_enabled = (
+            bool(payload.builtin_enabled)
+            if "builtin_enabled" in provided
+            else bool(getattr(old_search, "builtin_enabled", True))
+        )
         quark_cookie = payload.quark_cookie.strip() or old_search.quark_cookie
         external_sources = (
             [s for s in payload.external_sources
@@ -844,6 +872,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         )
         state.config.search = SearchConfig(
             sources=sources,
+            builtin_enabled=builtin_enabled,
             pansou_base_url=pansou_base_url,
             pansou_timeout=pansou_timeout,
             pansou_refresh=pansou_refresh,
@@ -1416,6 +1445,64 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
     @app.get("/liquid-glass.js")
     async def liquid_glass_js():
         return Response((STATIC_DIR / "liquid-glass.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+    def webdav_status_dict() -> dict:
+        cfg = getattr(state.config, "webdav", None)
+        return {
+            "running": webdav_service.running,
+            "enabled": bool(getattr(cfg, "enabled", False)),
+            "port": int(getattr(cfg, "port", 5246) or 5246),
+            "host": str(getattr(cfg, "host", "") or ""),
+            "detected_hosts": webdav_service.detected_hosts(),
+            "path": "/dav",
+        }
+
+    @app.get("/api/webdav/cred")
+    async def webdav_cred(request: Request):
+        """返回当前登录会话派生的 WebDAV 用户名与 token(sid)，供一键推送复制配置。
+        token 绑定会话，退出登录或会话过期即失效。"""
+        sid = getattr(request.state, "session_sid", "") or ""
+        username = getattr(request.state, "username", "") or auth.user_of(sid)
+        if not username or not sid:
+            raise ApiError("未登录或会话已失效，请重新登录", 401)
+        return {"username": username, "token": sid}
+
+    @app.get("/api/webdav/status")
+    async def webdav_status():
+        return webdav_status_dict()
+
+    @app.post("/api/webdav/start")
+    async def webdav_start(payload: WebDAVStartPayload):
+        port = max(1, min(65535, int(payload.port or 5246)))
+        host = (payload.host or "").strip()
+        try:
+            await asyncio.to_thread(webdav_service.start, port, host)
+        except Exception as exc:
+            raise ApiError(f"WebDAV 启动失败：{exc}") from exc
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.port = port
+            cfg.host = host
+            cfg.enabled = True
+            state.save_config()
+        return webdav_status_dict()
+
+    @app.post("/api/webdav/stop")
+    async def webdav_stop():
+        webdav_service.stop()
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.enabled = False
+            state.save_config()
+        return webdav_status_dict()
+
+    # 开机自启：配置里 enabled 为真时尝试拉起（端口占用等失败静默跳过）
+    _wd_cfg = getattr(state.config, "webdav", None)
+    if _wd_cfg is not None and getattr(_wd_cfg, "enabled", False):
+        try:
+            webdav_service.start(int(_wd_cfg.port or 5246), str(_wd_cfg.host or ""))
+        except Exception:
+            pass
 
     return app
 

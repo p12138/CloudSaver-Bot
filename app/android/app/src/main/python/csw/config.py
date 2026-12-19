@@ -27,6 +27,8 @@ class SearchConfig:
     reply_style: str = "text"
     # 自定义资源站：[{"name": 名称, "url_template": "https://.../{keyword}", "enabled": bool}]
     external_sources: list[dict] = field(default_factory=list)
+    # 内置搜索（免配置）：默认开，PanSou 挂掉后自动兜底
+    builtin_enabled: bool = True
 
 
 @dataclass
@@ -45,6 +47,14 @@ class MediaConfig:
     tmdb_api_key: str = ""
     # 豆瓣想看清单订阅：纯数字用户ID列表，免登录抓 movie.douban.com/people/{id}/wish
     douban_wish_users: list[str] = field(default_factory=list)
+
+
+@dataclass
+class WebDAVConfig:
+    # 夸克网盘 → WebDAV：账号密码复用 CloudSaver 登录态，不单独存。
+    enabled: bool = False       # 服务是否开机自启
+    port: int = 5246            # 转发端口
+    host: str = ""              # 手动覆盖局域网地址；留空自动检测
 
 
 @dataclass
@@ -164,6 +174,7 @@ class AppConfig:
     im: ImConfig = field(default_factory=ImConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     media: MediaConfig = field(default_factory=MediaConfig)
+    webdav: WebDAVConfig = field(default_factory=WebDAVConfig)
     source_path: str = ""
 
     @classmethod
@@ -186,7 +197,8 @@ class AppConfig:
         save_raw = data.get("save") or {}
         llm_raw = data.get("llm") or {}
         media_raw = data.get("media") or {}
-        valid_sources = ("pansou", "cloudsaver")
+        webdav_raw = data.get("webdav") or {}
+        valid_sources = ("pansou", "cloudsaver", "builtin")
         search_sources = list(dict.fromkeys(
             str(value).strip().lower() for value in (search_raw.get("sources") or ["pansou"])
             if str(value).strip().lower() in valid_sources
@@ -207,6 +219,7 @@ class AppConfig:
                     src for src in (search_raw.get("external_sources") or [])
                     if isinstance(src, dict) and src.get("url_template") and "{keyword}" in str(src.get("url_template"))
                 ],
+                builtin_enabled=bool(search_raw.get("builtin_enabled", True)),
             ),
             save=SaveConfig(
                 max_wait=max(10, int(save_raw.get("max_wait") or 90)),
@@ -270,6 +283,11 @@ class AppConfig:
                     str(uid).strip() for uid in (media_raw.get("douban_wish_users") or [])
                     if str(uid).strip().isdigit()
                 ],
+            ),
+            webdav=WebDAVConfig(
+                enabled=bool(webdav_raw.get("enabled", False)),
+                port=max(1, min(65535, int(webdav_raw.get("port") or 5246))),
+                host=str(webdav_raw.get("host") or "").strip(),
             ),
             source_path=str(raw_path),
         )
@@ -358,6 +376,7 @@ class AppConfig:
             "im": asdict(self.im),
             "llm": asdict(self.llm),
             "media": asdict(self.media),
+            "webdav": asdict(self.webdav),
         }
 
     def apply_runtime_overrides(self, quark_cookie: str = "", pansou_base_url: str = "") -> None:

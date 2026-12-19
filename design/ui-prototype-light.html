@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudSaver · 交互设计原型（浅色）</title>
+<style>
+/* ============ Token：浅色调度台 ============ */
+:root{
+  --abyss:#F2F5F8; --abyss-2:#E9EEF3; --slate:#FFFFFF; --slate-2:#F7FAFC;
+  --phosphor:#0E9C8F; --phosphor-deep:#0A7A70; --amber:#D9822B; --amber-deep:#A96117;
+  --chalk:#16202B; --muted:#5A6B7C; --faint:#8A99A8;
+  --glass:rgba(255,255,255,.72); --glass-line:rgba(16,32,48,.12);
+  --ok:#1F9D6B; --danger:#C8453C;
+  --mono:ui-monospace,"JetBrains Mono",Consolas,"Courier New",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --ease-spring:cubic-bezier(.34,1.56,.64,1);
+  --ease-smooth:cubic-bezier(.22,.8,.24,1);
+  --r:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  font:15px/1.6 var(--sans); color:var(--chalk); background:var(--abyss);
+  background-image:
+    radial-gradient(900px 600px at 8% -10%, rgba(15,156,143,.10), transparent 62%),
+    radial-gradient(760px 520px at 108% 6%, rgba(217,130,43,.07), transparent 58%),
+    linear-gradient(180deg,#F7FAFC,#EFF3F7 60%,#E9EFF4);
+  background-attachment:fixed; -webkit-font-smoothing:antialiased;
+}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.02;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 20px}
+
+/* ---------- 顶栏 ---------- */
+header{border-bottom:1px solid var(--glass-line);background:rgba(255,255,255,.86);backdrop-filter:blur(18px);
+  position:sticky;top:0;z-index:40}
+.head{display:flex;align-items:center;gap:16px;padding:14px 0}
+.brand{display:flex;align-items:center;gap:12px;font:600 17px/1 var(--sans);letter-spacing:.02em}
+.brand .logo{width:38px;height:38px;display:grid;place-items:center;border-radius:10px;
+  background:linear-gradient(145deg,rgba(15,156,143,.16),rgba(15,156,143,.04));
+  border:1px solid rgba(15,156,143,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 0 24px rgba(15,156,143,.14)}
+.brand .logo svg{width:22px;height:22px}
+.brand small{display:block;font:10px/1.5 var(--mono);letter-spacing:.18em;color:var(--muted);margin-top:4px;text-transform:uppercase}
+.head-spacer{flex:1}
+
+/* 图标切换器 */
+.icon-switch{display:flex;gap:6px;align-items:center}
+.icon-switch .sw{width:32px;height:32px;border-radius:9px;cursor:pointer;border:1px solid var(--glass-line);
+  background:rgba(16,32,48,.03);display:grid;place-items:center;transition:.2s var(--ease-smooth)}
+.icon-switch .sw svg{width:17px;height:17px;stroke:var(--muted);transition:.2s}
+.icon-switch .sw:hover{transform:translateY(-2px);background:rgba(16,32,48,.07)}
+.icon-switch .sw[aria-pressed="true"]{border-color:var(--phosphor);background:rgba(15,156,143,.12);
+  box-shadow:0 0 0 3px rgba(15,156,143,.1),0 4px 14px rgba(15,156,143,.18)}
+.icon-switch .sw[aria-pressed="true"] svg{stroke:var(--phosphor)}
+
+/* 搜索：图标平滑扩展成输入框（交互 8） */
+.search{position:relative;display:flex;align-items:center;height:38px}
+.search-toggle{width:38px;height:38px;border-radius:10px;border:1px solid var(--glass-line);
+  background:rgba(16,32,48,.03);color:var(--chalk);cursor:pointer;display:grid;place-items:center;
+  transition:width .45s var(--ease-smooth),background .2s,border-color .2s;overflow:hidden;z-index:2}
+.search-toggle svg{width:18px;height:18px;flex:0 0 auto}
+.search input{position:absolute;right:0;top:0;height:38px;width:38px;padding:0 12px 0 42px;
+  border-radius:10px;border:1px solid transparent;background:transparent;color:var(--chalk);
+  font:14px var(--sans);outline:none;transition:width .45s var(--ease-smooth),background .25s,border-color .25s}
+.search.open .search-toggle{width:270px;border-color:rgba(15,156,143,.45);background:rgba(15,156,143,.06);
+  justify-content:flex-start;padding-left:12px}
+.search.open .search-toggle svg{order:2}
+.search.open input{width:270px;background:rgba(16,32,48,.04);border-color:rgba(15,156,143,.45)}
+.search input::placeholder{color:transparent;transition:.25s}
+.search.open input::placeholder{color:var(--muted)}
+
+.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:12px var(--mono);
+  color:var(--abyss);background:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));font-weight:700}
+
+/* ---------- 布局 ---------- */
+.layout{display:grid;grid-template-columns:180px 1fr;gap:22px;padding-top:24px;padding-bottom:60px}
+.rail{position:sticky;top:82px;align-self:start;display:flex;flex-direction:column;gap:4px}
+.rail button{display:flex;align-items:center;gap:11px;padding:11px 13px;border:0;border-radius:10px;
+  background:transparent;color:var(--muted);font:14px var(--sans);cursor:pointer;text-align:left;
+  transition:.22s var(--ease-smooth)}
+.rail button svg{width:18px;height:18px;stroke:currentColor;flex:0 0 auto}
+.rail button:hover{color:var(--chalk);background:rgba(16,32,48,.04)}
+.rail button.active{color:var(--phosphor);background:rgba(15,156,143,.09);
+  box-shadow:inset 2px 0 0 var(--phosphor)}
+.rail .rail-label{font:10px var(--mono);letter-spacing:.18em;color:var(--faint);padding:0 13px;margin:16px 0 4px;text-transform:uppercase}
+
+.panel{display:none;animation:panelIn .4s var(--ease-smooth) both}
+.panel.active{display:block}
+@keyframes panelIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.panel-head{margin-bottom:18px}
+.panel-head h1{font:600 22px/1.3 var(--sans);margin:0;letter-spacing:.01em}
+.panel-head p{margin:6px 0 0;color:var(--muted);font-size:13px}
+.eyebrow{font:10px var(--mono);letter-spacing:.2em;color:var(--phosphor);text-transform:uppercase;display:block;margin-bottom:8px}
+
+/* ---------- 玻璃卡片 ---------- */
+.grid{display:grid;gap:16px}
+.grid.cols-2{grid-template-columns:repeat(2,1fr)}
+.grid.cols-3{grid-template-columns:repeat(3,1fr)}
+.card{position:relative;border-radius:var(--r);padding:18px;
+  background:var(--glass);backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid var(--glass-line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 8px 26px rgba(0,0,0,.28)}
+.card h3{margin:0 0 4px;font:600 15px var(--sans)}
+.card .sub{color:var(--muted);font-size:12px;margin:0 0 14px}
+.card-num{font:600 30px/1 var(--mono);color:var(--chalk)}
+.card-num small{font-size:12px;color:var(--muted);font-weight:400}
+.section-title{font:11px var(--mono);letter-spacing:.16em;color:var(--muted);text-transform:uppercase;
+  margin:28px 0 12px;display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--glass-line)}
+
+/* ---------- 按压按钮（交互 1 + 2 + 3）---------- */
+.btn-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.btn{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--glass-line);
+  border-radius:11px;padding:11px 20px;font:14px var(--sans);cursor:pointer;color:var(--chalk);
+  background:rgba(16,32,48,.04);
+  transition:transform .3s var(--ease-spring),box-shadow .25s var(--ease-smooth),background .2s,border-color .2s;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 12px rgba(0,0,0,.24);will-change:transform}
+/* 指针跟随光斑（交互 2）*/
+.btn::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:0;
+  background:radial-gradient(160px circle at var(--mx,50%) var(--my,50%),rgba(16,32,48,.22),transparent 60%);
+  transition:opacity .3s}
+.btn:hover::before{opacity:1}
+.btn:hover{transform:translateY(-3px);box-shadow:inset 0 1px 0 rgba(255,255,255,1),0 12px 26px rgba(0,0,0,.4)}
+/* 压缩 + 回弹（交互 1）*/
+.btn.pressed{transform:scale(.93) translateY(0)!important;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.4)!important}
+.btn.glass{background:linear-gradient(145deg,rgba(15,156,143,.14),rgba(15,156,143,.03));
+  border-color:rgba(15,156,143,.32)}
+.btn.amber{background:linear-gradient(145deg,rgba(217,130,43,.16),rgba(217,130,43,.04));border-color:rgba(217,130,43,.32)}
+.btn svg{width:16px;height:16px;vertical-align:-3px;margin-right:7px;stroke:currentColor}
+.ripple{position:absolute;border-radius:50%;background:rgba(16,32,48,.4);transform:scale(0);
+  animation:rip .6s var(--ease-smooth) forwards;pointer-events:none;z-index:-1}
+@keyframes rip{to{transform:scale(3.2);opacity:0}}
+
+/* ---------- 选项卡片：边框 + 内容同步反馈（交互 4）---------- */
+.options{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+.opt{position:relative;border-radius:12px;padding:16px;cursor:pointer;
+  background:rgba(16,32,48,.025);border:1px solid var(--glass-line);
+  transition:transform .28s var(--ease-smooth),border-color .28s,background .28s,box-shadow .28s}
+.opt:hover{transform:translateY(-3px);background:rgba(16,32,48,.05)}
+.opt-icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;margin-bottom:12px;
+  background:rgba(16,32,48,.05);transition:.3s var(--ease-smooth)}
+.opt-icon svg{width:20px;height:20px;stroke:var(--muted);transition:stroke .3s}
+.opt-title{font:600 14px var(--sans);transition:color .3s}
+.opt-desc{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+.opt-badge{position:absolute;top:14px;right:14px;font:10px var(--mono);letter-spacing:.08em;
+  padding:4px 8px;border-radius:20px;color:var(--faint);background:rgba(16,32,48,.04);
+  border:1px solid transparent;transition:.3s}
+/* 选中态：边框、图标、标题、徽章、背景一起变，不只是对勾 */
+.opt.selected{border-color:var(--phosphor);background:rgba(15,156,143,.09);
+  box-shadow:0 0 0 1px rgba(15,156,143,.3),0 8px 26px rgba(15,156,143,.14)}
+.opt.selected .opt-icon{background:rgba(15,156,143,.18);transform:scale(1.08) rotate(-4deg)}
+.opt.selected .opt-icon svg{stroke:var(--phosphor)}
+.opt.selected .opt-title{color:var(--phosphor)}
+.opt.selected .opt-badge{color:var(--abyss);background:var(--phosphor);border-color:var(--phosphor);font-weight:700}
+
+/* ---------- 购物车状态确认（交互 6）---------- */
+.cart-btn{position:relative;min-width:168px}
+.cart-btn .check{display:none}
+.cart-btn.added{background:linear-gradient(145deg,rgba(31,157,107,.18),rgba(31,157,107,.04));
+  border-color:rgba(31,157,107,.4);color:var(--ok)}
+.cart-btn.added .cart-ico{display:none}
+.cart-btn.added .check{display:inline-block;animation:checkPop .5s var(--ease-spring)}
+@keyframes checkPop{0%{transform:scale(0) rotate(-40deg)}60%{transform:scale(1.3) rotate(6deg)}100%{transform:scale(1) rotate(0)}}
+.cart-count{position:absolute;top:-8px;right:-8px;min-width:20px;height:20px;padding:0 5px;border-radius:20px;
+  background:var(--amber);color:var(--abyss);font:700 11px/20px var(--mono);text-align:center;
+  transform:scale(0);transition:transform .35s var(--ease-spring)}
+.cart-count.show{transform:scale(1)}
+.cart-count.pop{animation:countPop .45s var(--ease-spring)}
+@keyframes countPop{0%{transform:scale(1)}45%{transform:scale(1.5)}100%{transform:scale(1)}}
+
+/* ---------- 拖拽卡片：层级与阴影同步（交互 5）---------- */
+.drag-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;position:relative}
+.dcard{position:relative;border-radius:12px;padding:14px;cursor:grab;user-select:none;touch-action:none;
+  background:rgba(16,32,48,.03);border:1px solid var(--glass-line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 3px 10px rgba(0,0,0,.2);
+  transition:box-shadow .25s var(--ease-smooth),transform .25s var(--ease-smooth),opacity .25s,border-color .25s}
+.dcard:active{cursor:grabbing}
+.dcard.dragging{z-index:100;cursor:grabbing;transform:scale(1.05) rotate(1.5deg);
+  box-shadow:0 26px 60px rgba(0,0,0,.6),0 0 0 1px rgba(15,156,143,.5),0 0 40px rgba(15,156,143,.2);
+  border-color:rgba(15,156,143,.5);opacity:.96}
+.dcard.dragging::after{content:"拖动中";position:absolute;top:-11px;left:14px;font:9px var(--mono);
+  letter-spacing:.14em;color:var(--abyss);background:var(--phosphor);padding:3px 8px;border-radius:20px}
+.dcard.drop-target{border-color:var(--amber);box-shadow:0 0 0 2px rgba(217,130,43,.35)}
+.dcard .fileico{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;margin-bottom:10px;
+  background:rgba(15,156,143,.1)}
+.dcard .fileico svg{width:18px;height:18px;stroke:var(--phosphor)}
+.dcard .fname{font:600 13px var(--sans);word-break:break-all}
+.dcard .fmeta{font:11px var(--mono);color:var(--muted);margin-top:5px}
+
+/* ---------- 标签滑动过渡（交互 7）---------- */
+.tabs{position:relative;display:flex;gap:2px;padding:4px;border-radius:12px;
+  background:rgba(16,32,48,.03);border:1px solid var(--glass-line);margin-bottom:18px}
+.tab-slider{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);
+  border-radius:9px;background:linear-gradient(145deg,rgba(15,156,143,.2),rgba(15,156,143,.07));
+  border:1px solid rgba(15,156,143,.35);box-shadow:0 4px 14px rgba(15,156,143,.16);
+  transition:transform .42s var(--ease-smooth)}
+.tabs button{position:relative;z-index:1;flex:1;padding:9px;border:0;background:transparent;
+  color:var(--muted);font:13px var(--sans);cursor:pointer;transition:color .3s}
+.tabs button.active{color:var(--phosphor)}
+.tab-pane{display:none}
+.tab-pane.active{display:block;animation:paneSlide .42s var(--ease-smooth) both}
+@keyframes paneSlide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+
+/* ---------- FAB 悬浮菜单（交互 9）---------- */
+.fab-wrap{position:fixed;right:26px;bottom:26px;z-index:50;display:flex;flex-direction:column;
+  align-items:flex-end;gap:12px}
+.fab-items{display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+.fab-item{display:flex;align-items:center;gap:10px;opacity:0;transform:translateY(14px) scale(.8);
+  transition:.35s var(--ease-spring);transition-delay:var(--d,0ms);pointer-events:none}
+.fab-wrap.open .fab-item{opacity:1;transform:none;pointer-events:auto}
+.fab-item .lab{font:12px var(--sans);color:var(--chalk);background:rgba(255,255,255,.94);
+  border:1px solid var(--glass-line);padding:6px 10px;border-radius:8px;backdrop-filter:blur(10px)}
+.fab-item button{width:42px;height:42px;border-radius:50%;border:1px solid var(--glass-line);
+  background:rgba(255,255,255,.94);color:var(--chalk);cursor:pointer;display:grid;place-items:center;
+  backdrop-filter:blur(10px);transition:.2s var(--ease-spring)}
+.fab-item button:hover{transform:scale(1.12);border-color:var(--phosphor);color:var(--phosphor)}
+.fab-item button svg{width:18px;height:18px;stroke:currentColor}
+.fab-main{width:56px;height:56px;border-radius:50%;border:1px solid rgba(15,156,143,.4);
+  background:linear-gradient(145deg,var(--phosphor),var(--phosphor-deep));color:var(--abyss);
+  cursor:pointer;display:grid;place-items:center;box-shadow:0 10px 30px rgba(15,156,143,.35),inset 0 1px 0 rgba(255,255,255,.45);
+  transition:transform .35s var(--ease-spring)}
+.fab-main svg{width:24px;height:24px;stroke:currentColor;transition:transform .4s var(--ease-smooth)}
+.fab-wrap.open .fab-main svg{transform:rotate(135deg)}
+.fab-main.pressed{transform:scale(.9)!important}
+
+/* ---------- 加载过渡（交互 10）---------- */
+.loader-box{padding:16px;border-radius:12px;background:rgba(16,32,48,.025);border:1px solid var(--glass-line)}
+.skeleton{display:flex;flex-direction:column;gap:10px;transition:opacity .5s}
+.sk-line{height:12px;border-radius:6px;background:linear-gradient(90deg,rgba(16,32,48,.04),rgba(16,32,48,.11),rgba(16,32,48,.04));
+  background-size:200% 100%;animation:shimmer 1.3s linear infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+.progress{height:4px;border-radius:4px;background:rgba(16,32,48,.06);overflow:hidden;margin-top:14px}
+.progress i{display:block;height:100%;width:0;border-radius:4px;
+  background:linear-gradient(90deg,var(--phosphor-deep),var(--phosphor));transition:width .1s linear}
+.done-view{display:none;text-align:center;padding:14px 0}
+.done-check{width:54px;height:54px;margin:0 auto 10px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(31,157,107,.12);border:1px solid rgba(31,157,107,.35)}
+.done-check svg{width:30px;height:30px;stroke:var(--ok);stroke-width:2.5;fill:none}
+.done-check svg path{stroke-dasharray:40;stroke-dashoffset:40}
+.loader-box.done .skeleton{opacity:0;height:0;overflow:hidden;margin:0}
+.loader-box.done .done-view{display:block;animation:panelIn .5s .15s var(--ease-smooth) both}
+.loader-box.done .done-check svg path{animation:draw .5s .25s var(--ease-smooth) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+
+/* ---------- Cookie 面板 ---------- */
+.cookie-field{margin-bottom:4px}
+.cookie-field label{font:11px var(--mono);letter-spacing:.1em;color:var(--muted);display:block;margin-bottom:7px;text-transform:uppercase}
+.cookie-field textarea{width:100%;min-height:84px;resize:vertical;border-radius:10px;padding:11px 12px;
+  background:rgba(16,32,48,.05);border:1px solid var(--glass-line);color:var(--chalk);font:12px/1.6 var(--mono);outline:none}
+.cookie-field textarea:focus{border-color:rgba(15,156,143,.5);box-shadow:0 0 0 3px rgba(15,156,143,.1)}
+.cookie-status{display:flex;align-items:center;gap:8px;font:12px var(--sans);color:var(--muted);margin:10px 0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px rgba(217,130,43,.12)}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(31,157,107,.12)}
+.hint{font-size:12px;color:var(--muted);line-height:1.7}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  padding:11px 18px;border-radius:10px;background:rgba(255,255,255,.96);border:1px solid var(--glass-line);
+  backdrop-filter:blur(12px);font:13px var(--sans);color:var(--chalk);z-index:80;
+  transition:.35s var(--ease-smooth);box-shadow:0 12px 30px rgba(0,0,0,.4)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media(max-width:860px){
+  .layout{grid-template-columns:1fr}
+  .rail{position:static;flex-direction:row;overflow-x:auto;padding-bottom:6px}
+  .rail .rail-label{display:none}
+  .rail button{white-space:nowrap}
+  .grid.cols-2,.grid.cols-3,.options{grid-template-columns:1fr}
+  .drag-grid{grid-template-columns:repeat(2,1fr)}
+  .search.open .search-toggle,.search.open input{width:200px}
+}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap head">
+    <div class="brand">
+      <span class="logo" id="logo"></span>
+      <span>CloudSaver<small id="logo-sub">abyssal console</small></span>
+    </div>
+    <div class="head-spacer"></div>
+    <div class="icon-switch" role="group" aria-label="内置图标切换" id="iconSwitch"></div>
+    <div class="search" id="search">
+      <button class="search-toggle" id="searchToggle" aria-label="展开搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </button>
+      <input id="searchInput" placeholder="搜索资源 / 追更关键词" aria-label="搜索">
+    </div>
+    <div class="avatar" title="管理员">AD</div>
+  </div>
+</header>
+
+<div class="wrap layout">
+  <!-- 左侧导航 -->
+  <aside class="rail" id="rail">
+    <span class="rail-label">工作台</span>
+    <button data-panel="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>总览</button>
+    <button data-panel="drive"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 7v10l8 4 8-4V7"/><path d="M12 11v10"/></svg>网盘</button>
+    <button data-panel="watch"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>追更</button>
+    <span class="rail-label">系统</span>
+    <button data-panel="settings"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 000-1l2-1.5-2-3.5-2.4.8A7 7 0 0015 5l-.5-2.5h-5L9 5a7 7 0 00-1.6 1L5 5.2 3 8.7 5 10a7 7 0 000 2l-2 1.3 2 3.5 2.4-.8A7 7 0 009 19l.5 2.5h5L15 19a7 7 0 001.4-1l2.6.8 2-3.5-2-1.3a7 7 0 000-2z"/></svg>设置</button>
+  </aside>
+
+  <!-- 总览 -->
+  <section class="panel active" data-panel="overview">
+    <div class="panel-head"><span class="eyebrow">Overview</span><h1>调度台总览</h1><p>把分享链接捕获、沉淀到云端。所有交互都是真实可点的。</p></div>
+
+    <div class="grid cols-3">
+      <div class="card"><h3>已转存资源</h3><p class="sub">本周期沉淀到云端</p><div class="card-num">1,284 <small>项</small></div></div>
+      <div class="card"><h3>追踪中的剧集</h3><p class="sub">有更新会自动入库</p><div class="card-num">37 <small>部</small></div></div>
+      <div class="card"><h3>夸克连接</h3><p class="sub" id="connSub">Cookie 尚未配置</p><div class="card-num" id="connNum" style="color:var(--amber)">离线</div></div>
+    </div>
+
+    <div class="section-title">按压 · 光斑跟随 · 玻璃浮起　/　01</div>
+    <div class="card">
+      <p class="sub">鼠标在按钮上移动，光斑跟随指针；按下时压缩、阴影内收，松开回弹。</p>
+      <div class="btn-row">
+        <button class="btn glass press">主操作</button>
+        <button class="btn press">次要操作</button>
+        <button class="btn amber press">强调操作</button>
+      </div>
+    </div>
+
+    <div class="section-title">选项选中：边框与内容同步反馈　/　02</div>
+    <div class="options" id="options">
+      <div class="opt" data-opt data-name="智能搜片"><span class="opt-badge">未启用</span>
+        <div class="opt-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+        <div class="opt-title">智能搜片</div><div class="opt-desc">多源聚合，按相关性排序后入库</div></div>
+      <div class="opt" data-opt data-name="追更监控"><span class="opt-badge">未启用</span>
+        <div class="opt-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg></div>
+        <div class="opt-title">追更监控</div><div class="opt-desc">定时探测更新，自动转存新集</div></div>
+      <div class="opt" data-opt data-name="生命周期"><span class="opt-badge">未启用</span>
+        <div class="opt-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M3 12a9 9 0 1015-6.7"/><path d="M3 4v5h5"/></svg></div>
+        <div class="opt-title">生命周期</div><div class="opt-desc">到期清理，回收站与目录同步</div></div>
+    </div>
+
+    <div class="section-title">购物车状态确认动画　/　03</div>
+    <div class="card">
+      <p class="sub">点击加入转存车：图标切换为对勾、数字角标弹跳、按钮状态跃迁。再点取消。</p>
+      <div class="btn-row">
+        <button class="btn amber cart-btn press" id="cartBtn">
+          <span class="cart-count" id="cartCount">0</span>
+          <svg class="cart-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.5 12h11l2-8H6"/></svg>
+          <svg class="check" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><path d="M4 12l5 5L20 6"/></svg>
+          <span id="cartLabel">加入转存车</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="section-title">加载 → 完成自然过渡　/　04</div>
+    <div class="card loader-box" id="loaderBox">
+      <div class="skeleton" id="skel"><div class="sk-line" style="width:72%"></div><div class="sk-line" style="width:46%"></div><div class="sk-line" style="width:88%"></div>
+        <div class="progress"><i id="bar"></i></div></div>
+      <div class="done-view"><div class="done-check"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div style="font:600 14px var(--sans)">扫描完成</div><div class="sub">已同步 1,284 项资源到云端</div>
+        <button class="btn press" style="margin-top:12px" id="reloadBtn">重新扫描</button></div>
+    </div>
+  </section>
+
+  <!-- 网盘 -->
+  <section class="panel" data-panel="drive">
+    <div class="panel-head"><span class="eyebrow">Quark Drive</span><h1>网盘管理</h1><p>连接夸克网盘、浏览目录、管理文件。</p></div>
+
+    <div class="card cookie-field">
+      <h3>夸克连接</h3><p class="sub">这是 Cookie 的填写入口——原型里直接做进来，解决"不知道在哪填"。</p>
+      <label for="cookieText">Cookie（粘贴自浏览器，或扫码自动获取）</label>
+      <textarea id="cookieText" placeholder="__pus=...; __uid=...; ...（留空表示不修改）"></textarea>
+      <div class="cookie-status"><span class="dot" id="cookieDot"></span><span id="cookieStatus">未配置 Cookie</span></div>
+      <div class="btn-row">
+        <button class="btn glass press" id="cookieSave">保存 Cookie</button>
+        <button class="btn press" id="cookieScan">扫码登录</button>
+        <button class="btn press" id="cookieTest">测试连接</button>
+      </div>
+      <p class="hint" style="margin-top:12px">Web 端保存在 <code style="color:var(--phosphor)">config.json → search.quark_cookie</code>；也可用环境变量 QUARK_COOKIE 或 <code style="color:var(--phosphor)">deploy/update-cookie.py --string</code> 填写。</p>
+    </div>
+
+    <div class="section-title">拖拽卡片：层级与阴影同步变化　/　05</div>
+    <div class="drag-grid" id="dragGrid">
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l3-3h10l3 3"/></svg></div><div class="fname">庆余年 全季</div><div class="fmeta">42 集 · 88.4 GB</div></div>
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></div><div class="fname">纪录片精选</div><div class="fmeta">16 集 · 32.1 GB</div></div>
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div><div class="fname">原声合集</div><div class="fmeta">128 首 · 1.2 GB</div></div>
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg></div><div class="fname">电子小说</div><div class="fmeta">36 册 · 210 MB</div></div>
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 5l2-3h4l2 3"/></svg></div><div class="fname">4K 影库</div><div class="fmeta">9 部 · 216 GB</div></div>
+      <div class="dcard" data-file><div class="fileico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5z"/></svg></div><div class="fname">收藏夹</div><div class="fmeta">64 项 · —</div></div>
+    </div>
+  </section>
+
+  <!-- 追更 -->
+  <section class="panel" data-panel="watch">
+    <div class="panel-head"><span class="eyebrow">Watchlist</span><h1>追更</h1><p>同一组内容用滑动标签切换，让用户感知它们属于一组。</p></div>
+    <div class="tabs" id="tabs">
+      <span class="tab-slider" id="tabSlider"></span>
+      <button class="active" data-tab="0">追更列表</button><button data-tab="1">更新记录</button><button data-tab="2">规则设置</button>
+    </div>
+    <div class="tab-pane active" data-pane="0">
+      <div class="card"><h3>正在追更</h3><p class="sub">共 3 条规则在监控</p>
+        <div class="row-item" style="padding:12px 0;border-bottom:1px solid var(--glass-line)"><b>庆余年</b> <span class="stamp" style="font:10px var(--mono);color:var(--ok);margin-left:8px">更新中</span><div class="fmeta" style="font:11px var(--mono);color:var(--muted);margin-top:4px">关键词搜片 · 每 30 分钟探测</div></div>
+        <div class="row-item" style="padding:12px 0;border-bottom:1px solid var(--glass-line)"><b>三体</b><div class="fmeta" style="font:11px var(--mono);color:var(--muted);margin-top:4px">分享链接 · 每天探测</div></div>
+        <div class="row-item" style="padding:12px 0"><b>纪录片精选</b><div class="fmeta" style="font:11px var(--mono);color:var(--muted);margin-top:4px">关键词搜片 · 已完结</div></div>
+      </div>
+    </div>
+    <div class="tab-pane" data-pane="1"><div class="card"><h3>更新记录</h3><p class="sub">最近入库的更新</p>
+      <div style="font:13px var(--sans);line-height:2">· 庆余年 第 42 集 — 今日 09:12 自动转存<br>· 三体 第 30 集 — 昨日 21:40 自动转存<br>· 纪录片精选 第 16 集 — 3 天前</div></div></div>
+    <div class="tab-pane" data-pane="2"><div class="card"><h3>规则设置</h3><p class="sub">全局追更参数</p>
+      <div style="font:13px var(--sans);line-height:2">探测间隔：30 分钟<br>最大保留集数：3<br>自动转存：开启</div></div></div>
+  </section>
+
+  <!-- 设置 -->
+  <section class="panel" data-panel="settings">
+    <div class="panel-head"><span class="eyebrow">Settings</span><h1>设置</h1><p>图标方案已内置在应用里，可随时切换。</p></div>
+    <div class="card"><h3>应用图标</h3><p class="sub">点击顶栏的图标切换器，或直接选下面任意一套。选择会同步到顶栏 Logo。</p>
+      <div class="grid cols-3" id="iconCards"></div>
+    </div>
+    <div class="card"><h3>主题</h3><p class="sub">沿用你之前定的三种：浅色 / 深色 / 跟随系统。</p>
+      <div class="btn-row"><button class="btn press">浅色</button><button class="btn glass press" style="border-color:var(--phosphor);color:var(--phosphor)">深色</button><button class="btn press">跟随系统</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- FAB 悬浮菜单 -->
+<div class="fab-wrap" id="fab">
+  <div class="fab-items">
+    <div class="fab-item" style="--d:180ms"><span class="lab">新建转存</span><button aria-label="新建转存"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="fab-item" style="--d:120ms"><span class="lab">批量分享</span><button aria-label="批量分享"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4"/></svg></button></div>
+    <div class="fab-item" style="--d:60ms"><span class="lab">刷新目录</span><button aria-label="刷新目录"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M3 12a9 9 0 1015-6.7"/><path d="M3 4v5h5"/></svg></button></div>
+  </div>
+  <button class="fab-main" id="fabMain" aria-label="更多操作" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- 图标方案（内置 SVG，可切换）---------- */
+/* 科技 × 生活：磷光青 = 科技，琥珀 = 生活温度；意象取自真实生活物件 */
+const ICONS = {
+  nest:{name:'云上小屋',sub:'cloud nest',svg:'<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 11.5a3.6 3.6 0 01.6-7.1 5 5 0 019.6.9 3.2 3.2 0 01.3 6.3" stroke="#4FD1C5"/><path d="M8 21v-7l4-3.2 4 3.2v7" stroke="#F6AD55"/><path d="M8 21h8" stroke="#F6AD55"/></svg>'},
+  bookmark:{name:'追更书签',sub:'watch mark',svg:'<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z" stroke="#F6AD55"/><circle cx="12" cy="10" r="1.5" fill="#4FD1C5" stroke="none"/><path d="M9.4 10a2.6 2.6 0 015.2 0M7.4 10a4.6 4.6 0 019.2 0" stroke="#4FD1C5" opacity=".7"/></svg>'},
+  cup:{name:'暖杯同步',sub:'daily sync',svg:'<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a4 4 0 01-4 4H9a4 4 0 01-4-4z" stroke="#F6AD55"/><path d="M16 11h1.8a2 2 0 010 4H16" stroke="#F6AD55"/><path d="M8 7c0-1.2 1-1.5 1-2.6M11 7c0-1.2 1-1.5 1-2.6" stroke="#4FD1C5"/><circle cx="14" cy="4.3" r="1" fill="#4FD1C5" stroke="none"/></svg>'},
+  reel:{name:'放映胶片',sub:'media reel',svg:'<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" stroke="#4FD1C5"/><circle cx="12" cy="6.2" r="1" fill="#4FD1C5" stroke="none"/><circle cx="12" cy="17.8" r="1" fill="#4FD1C5" stroke="none"/><circle cx="6.2" cy="12" r="1" fill="#4FD1C5" stroke="none"/><circle cx="17.8" cy="12" r="1" fill="#4FD1C5" stroke="none"/><path d="M10.3 9.3l5 2.7-5 2.7z" fill="#F6AD55" stroke="#F6AD55"/></svg>'}
+};
+let currentIcon='nest';
+function applyIcon(key){
+  currentIcon=key;const ic=ICONS[key];
+  document.getElementById('logo').innerHTML=ic.svg;
+  document.getElementById('logo-sub').textContent=ic.sub;
+  document.querySelectorAll('#iconSwitch .sw').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.icon===key)));
+  document.querySelectorAll('#iconCards .icard').forEach(c=>c.style.borderColor=c.dataset.icon===key?'var(--phosphor)':'var(--glass-line)');
+}
+document.getElementById('iconSwitch').innerHTML=Object.entries(ICONS).map(([k,v])=>
+  `<button class="sw" data-icon="${k}" aria-label="${v.name}图标" aria-pressed="false" title="${v.name}">${v.svg}</button>`).join('');
+document.getElementById('iconSwitch').addEventListener('click',e=>{
+  const b=e.target.closest('.sw');if(!b)return;applyIcon(b.dataset.icon);toast('图标已切换为「'+ICONS[b.dataset.icon].name+'」');
+});
+document.getElementById('iconCards').innerHTML=Object.entries(ICONS).map(([k,v])=>
+  `<div class="icard" data-icon="${k}" style="cursor:pointer;border:1px solid var(--glass-line);border-radius:12px;padding:18px;text-align:center;transition:.25s var(--ease-smooth)">
+     <div style="width:52px;height:52px;margin:0 auto 10px;display:grid;place-items:center;border-radius:14px;background:rgba(15,156,143,.1)">${v.svg}</div>
+     <div style="font:600 13px var(--sans)">${v.name}</div><div style="font:10px var(--mono);color:var(--muted);margin-top:3px">${v.sub}</div></div>`).join('');
+document.getElementById('iconCards').addEventListener('click',e=>{
+  const c=e.target.closest('.icard');if(c)applyIcon(c.dataset.icon);
+});
+applyIcon('nest');
+
+/* toast */
+let toastT;function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2200);}
+
+/* ---------- 导航 ---------- */
+document.getElementById('rail').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-panel]');if(!b)return;
+  document.querySelectorAll('#rail button').forEach(x=>x.classList.toggle('active',x===b));
+  const key=b.dataset.panel;
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===key));
+});
+
+/* ---------- 按钮：指针光斑 + 压缩回弹 + 涟漪（交互 1/2/3）---------- */
+document.addEventListener('pointermove',e=>{
+  const b=e.target.closest('.btn');if(!b)return;const r=b.getBoundingClientRect();
+  b.style.setProperty('--mx',(e.clientX-r.left)+'px');b.style.setProperty('--my',(e.clientY-r.top)+'px');
+});
+document.addEventListener('pointerdown',e=>{
+  const b=e.target.closest('.btn');if(!b)return;b.classList.add('pressed');
+  const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height);
+  const rp=document.createElement('span');rp.className='ripple';
+  rp.style.width=rp.style.height=d+'px';rp.style.left=(e.clientX-r.left-d/2)+'px';rp.style.top=(e.clientY-r.top-d/2)+'px';
+  b.appendChild(rp);setTimeout(()=>rp.remove(),600);
+});
+['pointerup','pointerleave','pointercancel'].forEach(ev=>document.addEventListener(ev,e=>{
+  const b=e.target.closest('.btn');if(b)b.classList.remove('pressed');
+}));
+
+/* ---------- 选项选中：内容同步（交互 4）---------- */
+document.getElementById('options').addEventListener('click',e=>{
+  const opt=e.target.closest('.opt');if(!opt)return;
+  const on=!opt.classList.contains('selected');
+  opt.classList.toggle('selected',on);
+  opt.querySelector('.opt-badge').textContent=on?'已启用':'未启用';
+  toast((on?'已启用':'已关闭')+'「'+opt.dataset.name+'」');
+});
+
+/* ---------- 购物车状态确认（交互 6）---------- */
+let cart=0;
+document.getElementById('cartBtn').addEventListener('click',function(){
+  const added=this.classList.toggle('added');
+  cart=Math.max(0,cart+(added?1:-1));
+  document.getElementById('cartLabel').textContent=added?'已加入转存车':'加入转存车';
+  const c=document.getElementById('cartCount');c.textContent=cart;
+  c.classList.toggle('show',cart>0);c.classList.remove('pop');void c.offsetWidth;if(cart>0)c.classList.add('pop');
+  toast(added?'已加入转存车':'已从转存车移除');
+});
+
+/* ---------- 拖拽卡片：层级与阴影同步（交互 5）---------- */
+(function(){
+  const grid=document.getElementById('dragGrid');let drag=null,ox=0,oy=0,moved=false,target=null;
+  grid.addEventListener('pointerdown',e=>{
+    const card=e.target.closest('.dcard');if(!card)return;
+    drag=card;moved=false;const r=card.getBoundingClientRect();ox=e.clientX-r.left;oy=e.clientY-r.top;
+    card.setPointerCapture(e.pointerId);
+  });
+  grid.addEventListener('pointermove',e=>{
+    if(!drag)return;const r=drag.getBoundingClientRect();
+    if(!moved && (Math.abs(e.clientX-(r.left+ox))>5||Math.abs(e.clientY-(r.top+oy))>5)){
+      moved=true;drag.classList.add('dragging');
+      document.querySelectorAll('.dcard').forEach(c=>c.style.opacity='.55');drag.style.opacity='.96';
+    }
+    if(!moved)return;
+    e.preventDefault();
+    drag.style.transform=`translate(${e.clientX-ox-drag.offsetLeft}px,${e.clientY-oy-drag.offsetTop}px) scale(1.05) rotate(1.5deg)`;
+    const under=document.elementFromPoint(e.clientX,e.clientY);
+    const other=under&&under.closest('.dcard');
+    document.querySelectorAll('.dcard').forEach(c=>c.classList.remove('drop-target'));
+    if(other&&other!==drag){target=other;other.classList.add('drop-target');}
+  });
+  grid.addEventListener('pointerup',()=>{
+    if(!drag)return;
+    if(moved){
+      if(target&&target!==drag){ // 交换位置
+        const a=drag,b=target,pa=a.parentNode;const mark=document.createComment('m');
+        pa.insertBefore(mark,a);pa.insertBefore(a,b);pa.insertBefore(b,mark);pa.removeChild(mark);
+        toast('已移动，目录顺序已更新');
+      }else toast('卡片已归位');
+    }
+    drag.classList.remove('dragging');drag.style.transform='';drag.style.opacity='';
+    document.querySelectorAll('.dcard').forEach(c=>{c.style.opacity='';c.classList.remove('drop-target');});
+    drag=null;target=null;moved=false;
+  });
+})();
+
+/* ---------- 标签滑动过渡（交互 7）---------- */
+(function(){
+  const tabs=document.getElementById('tabs'),slider=document.getElementById('tabSlider');
+  const btns=[...tabs.querySelectorAll('button')];
+  function go(i){
+    slider.style.transform=`translateX(${i*100}%)`;
+    btns.forEach((b,j)=>b.classList.toggle('active',i===j));
+    document.querySelectorAll('.tab-pane').forEach((p,j)=>p.classList.toggle('active',i===j));
+  }
+  tabs.addEventListener('click',e=>{const b=e.target.closest('button[data-tab]');if(b)go(+b.dataset.tab);});
+})();
+
+/* ---------- 搜索平滑展开（交互 8）---------- */
+(function(){
+  const wrap=document.getElementById('search'),t=document.getElementById('searchToggle'),input=document.getElementById('searchInput');
+  t.addEventListener('click',()=>{
+    if(!wrap.classList.contains('open')){wrap.classList.add('open');setTimeout(()=>input.focus(),260);}
+    else if(!input.value){wrap.classList.remove('open');input.blur();}
+  });
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){input.value='';wrap.classList.remove('open');input.blur();}
+    if(e.key==='Enter'&&input.value.trim()){toast('搜索：'+input.value.trim());}
+  });
+  input.addEventListener('blur',()=>{if(!input.value)setTimeout(()=>wrap.classList.remove('open'),200);});
+})();
+
+/* ---------- FAB 悬浮菜单（交互 9）---------- */
+(function(){
+  const fab=document.getElementById('fab'),main=document.getElementById('fabMain');
+  main.addEventListener('click',()=>{const o=fab.classList.toggle('open');main.setAttribute('aria-expanded',String(o));});
+  main.addEventListener('pointerdown',()=>main.classList.add('pressed'));
+  ['pointerup','pointerleave'].forEach(ev=>main.addEventListener(ev,()=>main.classList.remove('pressed')));
+  document.querySelectorAll('.fab-item button').forEach(b=>b.addEventListener('click',()=>{
+    toast(b.getAttribute('aria-label')+'（演示）');fab.classList.remove('open');main.setAttribute('aria-expanded','false');
+  }));
+})();
+
+/* ---------- 加载 → 完成（交互 10）---------- */
+(function(){
+  const box=document.getElementById('loaderBox'),bar=document.getElementById('bar');
+  function run(){
+    box.classList.remove('done');bar.style.width='0';let p=0;
+    clearInterval(box._t);
+    box._t=setInterval(()=>{
+      p=Math.min(100,p+Math.random()*14+6);bar.style.width=p+'%';
+      if(p>=100){clearInterval(box._t);setTimeout(()=>box.classList.add('done'),260);}
+    },120);
+  }
+  document.getElementById('reloadBtn').addEventListener('click',run);
+  setTimeout(run,700);
+})();
+
+/* ---------- Cookie 演示 ---------- */
+(function(){
+  const ta=document.getElementById('cookieText'),dot=document.getElementById('cookieDot'),status=document.getElementById('cookieStatus');
+  function set(on,msg){dot.classList.toggle('ok',on);status.textContent=msg;
+    document.getElementById('connSub').textContent=on?'Cookie 已配置':'Cookie 尚未配置';
+    const n=document.getElementById('connNum');n.textContent=on?'已连接':'离线';n.style.color=on?'var(--ok)':'var(--amber)';}
+  document.getElementById('cookieSave').addEventListener('click',()=>{
+    if(ta.value.trim().length>10){set(true,'Cookie 已保存（原型演示，未写入真实文件）');toast('Cookie 已保存');}
+    else toast('请先粘贴有效的 Cookie');
+  });
+  document.getElementById('cookieScan').addEventListener('click',()=>{
+    toast('扫码登录：调用后端 /api/quark/qr（演示）');
+    setTimeout(()=>{ta.value='__pus=demo_token; __uid=demo_uid; __pus_ts=1';set(true,'扫码成功，Cookie 已自动获取');},900);
+  });
+  document.getElementById('cookieTest').addEventListener('click',()=>toast(status.textContent.includes('已')?'连接正常':'未配置 Cookie，无法测试'));
+})();
+</script>
+</body>
+</html>

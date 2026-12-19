@@ -119,6 +119,30 @@ class AuthStore:
     def initialized(self) -> bool:
         return bool(self.load().get("users"))
 
+    def force_reset(self, username: str, password: str) -> str:
+        """免密强制重置：清空所有账号与会话并重建（仅供 App 本机后端使用）。"""
+        username = self._validate_username(username)
+        password = self._validate_password(password)
+        with self._lock:
+            data = self.load()
+            data["users"] = []
+            data["sessions"] = []
+            salt = secrets.token_bytes(16)
+            data["users"].append({
+                "username": username,
+                "salt": salt.hex(),
+                "password_hash": self._password_hash(password, salt),
+            })
+            sid = secrets.token_hex(32)
+            data["sessions"].append({
+                "sid": sid,
+                "username": username,
+                "last_seen": time.time(),
+            })
+            self._write(data)
+            return sid
+
+
     def setup(self, username: str, password: str) -> str:
         with self._lock:
             data = self.load()
@@ -204,6 +228,31 @@ class AuthStore:
             if changed:
                 self._write(data)
             return ""
+
+    def verify(self, username: str, password: str) -> bool:
+        """只校验账号密码，不建会话、不写文件（供 WebDAV Basic Auth 使用）。"""
+        username = str(username or "").strip()
+        password = password if isinstance(password, str) else ""
+        with self._lock:
+            data = self.load()
+            now = time.time()
+            user = next((u for u in data["users"] if u["username"] == username), None)
+            # 会话派生凭据：密码可用当前有效 session 的 sid（绑定登录态，退出即失效）
+            if password and any(
+                s.get("sid") == password and s.get("username") == username
+                and now - float(s.get("last_seen", 0)) <= SESSION_TTL
+                for s in data.get("sessions", [])
+            ):
+                return True
+            if user is None:
+                return False
+            try:
+                salt = bytes.fromhex(user["salt"])
+                return bool(secrets.compare_digest(
+                    self._password_hash(password, salt), user["password_hash"]))
+            except (ValueError, KeyError):
+                return False
+
 
     def change_password(
         self, username: str, old: str, new: str, keep_sid: str

@@ -4,7 +4,7 @@ import {api, ApiError} from '../api';
 import {useTheme} from '../ThemeContext';
 import {tick} from '../haptics';
 import {BrandGlyph} from '../brand';
-import {Card, Btn, Field, Notice} from '../components';
+import {Card, Btn, Field, Notice, CompactSheet} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
 
 type Mode = 'loading' | 'needBase' | 'setup' | 'login';
@@ -19,6 +19,12 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [showServer, setShowServer] = useState(false);
+  // 忘记密码时免密重置管理员账号（仅本机内置后端）
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetUser, setResetUser] = useState('');
+  const [resetPass, setResetPass] = useState('');
+  const [resetPass2, setResetPass2] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
   const local = useLocalService();
 
   const probe = () => {
@@ -66,6 +72,23 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
     } catch (e: any) {
       setErr(e instanceof ApiError ? e.message : String(e));
     } finally { setBusy(false); }
+  };
+
+  const doResetAdmin = async () => {
+    setErr('');
+    if (!resetUser.trim()) { setErr('请输入新用户名'); return; }
+    if (resetPass.length < 6) { setErr('密码至少 6 位'); return; }
+    if (resetPass !== resetPass2) { setErr('两次密码不一致'); return; }
+    setResetBusy(true);
+    try {
+      await api.authForceReset(resetUser.trim(), resetPass);
+      api.setSessionCred(resetUser.trim(), resetPass);
+      setResetOpen(false);
+      setResetUser(''); setResetPass(''); setResetPass2('');
+      onDone();
+    } catch (e: any) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+    } finally { setResetBusy(false); }
   };
 
   if (mode === 'loading') {
@@ -125,6 +148,9 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
               title={mode === 'setup' ? '注册并登录' : '登录'}
               kind="primary" onPress={submit} loading={busy}
             />
+            {api.isLocalBackend() && mode === 'login' ? (
+              <Btn title="忘记密码？重置管理员账号" kind="danger" onPress={() => setResetOpen(true)} />
+            ) : null}
           </Card>
         )}
 
@@ -140,6 +166,16 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
           </View>
         ) : null}
       </View>
+      <CompactSheet visible={resetOpen} title="重置管理员账号" onClose={() => setResetOpen(false)}>
+        <Text style={[s.hint, {color: t.muted, marginBottom: 10}]}>
+          仅本机后端可用。将清空当前账号并用下面的新账号替换；旧会话全部失效，夸克 Cookie、追更等配置不受影响。
+        </Text>
+        <Field label="新用户名" value={resetUser} onChange={setResetUser} placeholder="用户名" />
+        <Field label="新密码（至少 6 位）" value={resetPass} onChange={setResetPass} secure />
+        <Field label="确认新密码" value={resetPass2} onChange={setResetPass2} secure />
+        {err ? <Notice text={err} tone="err" /> : null}
+        <Btn title={resetBusy ? '处理中…' : '确认重置'} kind="danger" loading={resetBusy} onPress={doResetAdmin} />
+      </CompactSheet>
     </View>
   );
 }
@@ -155,5 +191,5 @@ const s = StyleSheet.create({
   toggleText: {fontSize: 12},
   sep: {height: 1, backgroundColor: '#8884', marginVertical: 14},
   state: {fontSize: 12, marginVertical: 8},
-  btnRow: {flexDirection: 'row', marginTop: 6},
+  btnRow: {gap: 28, flexDirection: 'row', marginTop: 20, marginBottom: 20},
 });

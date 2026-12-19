@@ -2,6 +2,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
@@ -13,6 +15,16 @@
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="true"
       android:supportsRtl="true">
+
+      <!-- 本机后端常驻前台服务：防止切到网易爆米花后 App 进程被 MIUI 冻结、WebDAV 失效 -->
+      <service
+        android:name=".BackendForegroundService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+        <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="local_backend_webdav" />
+      </service>
 
       <!-- 在线更新：FileProvider 提供 APK 的 content:// URI 给系统安装器（Android 7+ 必须） -->
       <provider

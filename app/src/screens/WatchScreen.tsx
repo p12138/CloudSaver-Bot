@@ -192,7 +192,7 @@ const s = StyleSheet.create({
   pill: {paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12},
   pillText: {fontSize: 11, fontWeight: '700'},
   divider: {height: 1, backgroundColor: 'rgba(128,128,128,.15)', marginVertical: 8},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12},
+  btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   dragHandle: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, marginBottom: 6, borderRadius: 8, backgroundColor: 'rgba(128,128,128,.12)'},
   dragHandleText: {fontSize: 12, fontWeight: '600', color: 'rgba(128,128,128,.9)'},
 });

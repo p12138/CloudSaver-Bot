@@ -269,7 +269,7 @@ const s = StyleSheet.create({
   rowMeta: {flex: 1},
   name: {fontSize: 15, fontWeight: '700'},
   size: {fontSize: 12, marginTop: 3},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   cookieHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 6},
   cookieDot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
   cookieStatus: {fontSize: 13, fontWeight: '600'},
@@ -285,5 +285,5 @@ const s = StyleSheet.create({
   qrErrBox: {width: '100%', marginTop: 4, marginBottom: 10},
   qrErr: {fontSize: 12, textAlign: 'center'},
   qrGuide: {fontSize: 11, lineHeight: 17, textAlign: 'center', marginTop: 6},
-  qrBtnRow: {flexDirection: 'row', gap: 10, marginTop: 2},
+  qrBtnRow: {flexDirection: 'row', gap: 28, marginTop: 16},
 });

@@ -90,5 +90,5 @@ export default function ModelScreen() {
 const s = StyleSheet.create({
   presets: {marginBottom: 12},
   preset: {borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, marginRight: 6},
-  btnRow: {flexDirection: 'row', flexWrap: 'wrap', marginTop: 6},
+  btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
 });

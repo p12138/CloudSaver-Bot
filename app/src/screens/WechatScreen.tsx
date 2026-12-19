@@ -98,6 +98,6 @@ const s = StyleSheet.create({
   acc: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   accInfo: {flex: 1}, accId: {fontSize: 13, fontWeight: '600'},
   qr: {width: 200, height: 200, alignSelf: 'center', backgroundColor: '#fff', marginVertical: 12, borderRadius: 10},
-  btnRow: {flexDirection: 'row', marginTop: 8},
+  btnRow: {gap: 28, flexDirection: 'row', marginTop: 20, marginBottom: 20},
   codeRow: {marginTop: 12},
 });

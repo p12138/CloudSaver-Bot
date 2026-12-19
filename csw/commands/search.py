@@ -107,9 +107,11 @@ async def search_items(mods, config, keyword: str) -> dict:
     filtered = total_found - matched
     chosen = alive or pairs
     results_out = []
-    for item, info in chosen:
+    for idx, (item, info) in enumerate(chosen, 1):
         clean = mods["display_title"](item.title or "")
         results_out.append({
+            "index": idx,
+            "source": item.source or "",
             "title": mods["short_title"](clean) or "未命名资源",
             "url": item.url,
             "tags": mods["resolve_tags"](clean, info.hint_text(), info.size, info.files),

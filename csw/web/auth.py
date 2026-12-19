@@ -188,7 +188,15 @@ class AuthStore:
         password = password if isinstance(password, str) else ""
         with self._lock:
             data = self.load()
+            now = time.time()
             user = next((u for u in data["users"] if u["username"] == username), None)
+            # 会话派生凭据：密码可用当前有效 session 的 sid（绑定登录态，退出即失效）
+            if password and any(
+                s.get("sid") == password and s.get("username") == username
+                and now - float(s.get("last_seen", 0)) <= SESSION_TTL
+                for s in data.get("sessions", [])
+            ):
+                return True
             if user is None:
                 return False
             try:
