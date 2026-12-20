@@ -1466,6 +1466,7 @@ async function loadWebdavStatus(){
     var port=$("wd-port"), host=$("wd-host");
     if(port && !port.value) port.value = wdStatus.port||5246;
     if(host && !host.value && wdStatus.host) host.value = wdStatus.host;
+    var tc=$("wd-tc302"); if(tc) tc.checked = !!wdStatus.transcode_302;
     var hint = (wdStatus.detected_hosts||[]).length ? ("检测到本机地址：" + wdStatus.detected_hosts.join("、")) : "未检测到局域网地址，可手动填写";
     wdOut((wdStatus.running?"● WebDAV 运行中":"○ WebDAV 未运行") + "\n" + hint);
   }catch(e){ wdOut("状态读取失败："+e.message); }
@@ -1497,5 +1498,28 @@ async function loadWebdavStatus(){
     var url="https://bmh.163.com/la/?"+qs;
     wdOut("配置链接已生成，正在打开网易爆米花：\n"+url);
     window.open(url,"_blank");
+  };
+  var tc=$("wd-tc302"), tvl=$("wd-tv-login");
+  if(tc) tc.onchange=async function(){
+    try{ var s=await api("/api/webdav/transcode",{method:"POST",body:{enabled:tc.checked}}); wdStatus=s; wdOut((s.transcode_302?"● 302 转码加速已开启":"○ 302 转码加速已关闭（原画质并发分片）")); }
+    catch(e){ tc.checked=!tc.checked; wdOut("切换失败："+e.message); }
+  };
+  if(tvl) tvl.onclick=async function(){
+    var box=$("wd-tv-qr");
+    try{
+      var d=await api("/api/quark/tv/login/start",{method:"POST"});
+      box.innerHTML='<img class="qr" src="data:'+(d.qr_mime||"image/jpeg")+';base64,'+d.qr_png+'"><p class="muted">用夸克 App 扫码授权，3 分钟内有效</p>';
+      var gen=Date.now(); window.__tvQrGen=gen;
+      var timer=setInterval(async function(){
+        if(window.__tvQrGen!==gen){clearInterval(timer);return;}
+        try{
+          var s=await api("/api/quark/tv/login/status");
+          if(s.ok&&s.status==="waiting") return;
+          clearInterval(timer);
+          if(s.ok&&s.status==="confirmed"){ box.innerHTML='<p class="muted">夸克TV 授权成功</p>'; await loadWebdavStatus(); }
+          else { box.innerHTML='<p class="muted">'+(s.message||"授权失败，请重试")+'</p>'; }
+        }catch(e){ clearInterval(timer); box.innerHTML='<p class="muted">'+e.message+'</p>'; }
+      },3000);
+    }catch(e){ box.innerHTML='<p class="muted">'+e.message+'</p>'; }
   };
 })();

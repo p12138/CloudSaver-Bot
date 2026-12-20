@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Platform, StatusBar, StyleSheet, View} from 'react-native';
+import {Image, Platform, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
@@ -156,7 +156,9 @@ export default function App() {
   if (!ready) {
     return (
       <View style={[s.loading, {backgroundColor: '#0d1117'}]}>
-        <ActivityIndicator color="#6ee7b7" size="large" />
+        <Image source={require('./src/assets/icons/flux.png')} resizeMode="contain" style={s.bootLogo} />
+        <Text style={s.bootBrand}>CLOUDSAVER</Text>
+        <Text style={s.bootSub}>Your media, everywhere.</Text>
       </View>
     );
   }
@@ -189,4 +191,7 @@ export default function App() {
 const s = StyleSheet.create({
   root: {flex: 1},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center'},
+  bootLogo: {width: 96, height: 96, marginBottom: 20},
+  bootBrand: {color: '#6ee7b7', fontSize: 22, fontWeight: '800', letterSpacing: 2},
+  bootSub: {color: '#7d8b88', fontSize: 12, marginTop: 10, letterSpacing: 1},
 });

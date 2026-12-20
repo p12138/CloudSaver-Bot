@@ -42,8 +42,10 @@ export const LOCAL_HOST = '127.0.0.1';
 export const LOCAL_PORT = 8790;
 export const LOCAL_BASE = `http://${LOCAL_HOST}:${LOCAL_PORT}`;
 
-/** 判断一个已保存的地址是否指向本机；这类地址端口可能被写错，需纠正到 LOCAL_BASE。 */
+/** 判断一个已保存的地址是否指向本机；残缺/错端口的本机地址也要识别，交由启动逻辑纠正到 LOCAL_BASE。 */
 export function isLocalAddress(base: string): boolean {
   const s = (base || '').trim().toLowerCase();
-  return s.startsWith('http://127.0.0.1') || s.startsWith('http://localhost');
+  // 只要以 127.* 或 localhost 开头（含输一半的 http://127.0、错端口 http://127.0.0.1:9999），
+  // 一律判为本机，避免用户输错后 App 静默失效。远程域名/局域网 IP 不受影响。
+  return /^https?:\/\/(127(\.|$)|localhost)/.test(s);
 }

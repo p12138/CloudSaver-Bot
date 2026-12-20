@@ -14,9 +14,11 @@ let sessionCred: {u: string; p: string} | null = null;
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status = 0) {
+  data: any;
+  constructor(message: string, status = 0, data?: any) {
     super(message);
     this.status = status;
+    this.data = data ?? null;
   }
 }
 
@@ -118,11 +120,13 @@ class Api {
     this.captureCookie(res);
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
+      let body: any = null;
       try {
         const j = await res.json();
+        body = j;
         if (j?.detail) msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail);
       } catch (_) {}
-      throw new ApiError(msg, res.status);
+      throw new ApiError(msg, res.status, body);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
@@ -148,6 +152,9 @@ class Api {
   webdavStatus() { return this.get<any>('/api/webdav/status'); }
   webdavStart(port: number, host: string) { return this.post<any>('/api/webdav/start', {port, host}); }
   webdavStop() { return this.post<any>('/api/webdav/stop'); }
+  webdavTranscode(enabled: boolean) { return this.post<any>('/api/webdav/transcode', {enabled}); }
+  quarkTvLoginStart() { return this.post<any>('/api/quark/tv/login/start'); }
+  quarkTvLoginStatus() { return this.get<any>('/api/quark/tv/login/status'); }
 
   /** 媒体源凭证（豆瓣登录态 / TMDB Key / 想看用户ID） */
   getMediaSettings() { return this.get<any>('/api/settings/media'); }

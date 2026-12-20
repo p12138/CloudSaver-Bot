@@ -1,9 +1,10 @@
-import React from 'react';
-import {View, Text, StyleSheet, Platform, Linking, Clipboard} from 'react-native';
+import React, {useRef} from 'react';
+import {View, Text, StyleSheet, Platform, Linking, Clipboard, Modal, TouchableOpacity, Image} from 'react-native';
 import {useTheme} from '../ThemeContext';
 import {api} from '../api';
-import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge, Row} from '../components';
+import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge, Row, Toggle} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
+import {BootSetting} from '../native/BootSetting';
 
 /** 本机服务：把手机当服务器，独立成一个主导航页 */
 export default function LocalServiceScreen() {
@@ -15,14 +16,32 @@ export default function LocalServiceScreen() {
   const [wdPort, setWdPort] = React.useState('5246');
   const [wdHost, setWdHost] = React.useState('');
   const [wdBusy, setWdBusy] = React.useState(false);
+  const [bootEnabled, setBootEnabled] = React.useState(false);
+  const [bgAllowed, setBgAllowed] = React.useState<number>(-1); // -1 未知 / 0 未放行 / 1 已放行
+  // 302 转码加速（卡顿视频用）+ 夸克TV 扫码授权
+  const [tc302, setTc302] = React.useState(false);
+  const [tvAuthorized, setTvAuthorized] = React.useState(false);
+  const [qrOpen, setQrOpen] = React.useState(false);
+  const [qrUri, setQrUri] = React.useState('');
+  const [qrMsg, setQrMsg] = React.useState('');
+  const [qrBusy, setQrBusy] = React.useState(false);
+  const [qrError, setQrError] = React.useState('');
+  const qrTimer = useRef<any>(null);
+  const qrGen = useRef(0);
 
   const flash = (m: string, tone_: 'info' | 'ok' | 'err' = 'ok') => { setMsg(m); setTone(tone_); };
 
   // WebDAV 状态与一键推送
   const loadWd = () => { api.webdavStatus().then((d: any) => {
     setWdStatus(d); setWdPort(String(d.port || 5246)); setWdHost(d.host || '');
+    setTc302(!!d.transcode_302); setTvAuthorized(!!d.tv_authorized);
   }).catch(() => {}); };
   React.useEffect(() => { loadWd(); }, []);
+  React.useEffect(() => {
+    BootSetting.isEnabled().then(setBootEnabled).catch(() => {});
+    BootSetting.isBackgroundAllowed().then(setBgAllowed).catch(() => {});
+  }, []);
+  React.useEffect(() => () => { if (qrTimer.current) clearInterval(qrTimer.current); }, []);
 
   const wdBmh = async () => {
     const st = wdStatus || {};
@@ -32,11 +51,62 @@ export default function LocalServiceScreen() {
     let cred: any;
     try { cred = await api.webdavCred(); }
     catch (e: any) { flash('获取 WebDAV 凭据失败：' + (e.message || String(e)), 'err'); return; }
-    // 凭据由当前登录会话派生，账号密码自动带出，无需退出重登
-    const cfg = 'scheme:HTTP host:' + host + ' port:' + port + ' username:' + cred.username + ' password:' + cred.token + ' path:/dav';
-    try { Clipboard.setString(cfg); } catch (_) {}
-    flash('已打开网易爆米花，配置已复制。请在「资源库 → + → WebDAV → 智能粘贴」点识别添加（账号密码已自动填入）', 'ok');
-    Linking.openURL('filmly://launch').catch(() => flash('无法打开网易爆米花，请确认已安装', 'err'));
+    // 爆米花智能粘贴识别引擎只认英文 key 的 key:value 格式（scheme/host/port/username/password/path），
+    // 中文标签+全角冒号+标题行它解析不了（这是"我的能识别、朋友不行"的真根因）。
+    // 密码优先用登录时内存暂存的明文密码（稳定不过期），取不到才回退会话 token。
+    const saved = api.getSessionCred();
+    const pwd = (saved && saved.p) || cred.token;
+    const user = (saved && saved.u) || cred.username;
+    const cfgText = 'scheme:HTTP host:' + host + ' port:' + port + '\n'
+      + 'username:' + user + ' password:' + pwd + ' path:/dav';
+    try { Clipboard.setString(cfgText); } catch (_) {}
+    flash('已复制爆米花可识别配置：打开爆米花 → 资源库 → 添加资源 → WebDAV → 智能粘贴 → 粘贴并识别', 'ok');
+    Linking.openURL('filmly://launch').catch(() => flash('已复制配置，请手动打开网易爆米花', 'info'));
+  };
+  const closeQr = () => {
+    qrGen.current++;
+    if (qrTimer.current) { clearInterval(qrTimer.current); qrTimer.current = null; }
+    setQrOpen(false); setQrBusy(false);
+  };
+  const startTvQr = async (autoEnable: boolean) => {
+    const gen = ++qrGen.current;
+    setQrMsg(''); setQrUri(''); setQrError(''); setQrBusy(true); setQrOpen(true);
+    try {
+      const d: any = await api.quarkTvLoginStart();
+      if (gen !== qrGen.current) return;
+      if (!d?.qr_png) throw new Error(d?.message || '二维码生成失败');
+      setQrUri('data:' + (d.qr_mime || 'image/jpeg') + ';base64,' + d.qr_png);
+      setQrMsg('用夸克 App 扫码授权，3 分钟内有效');
+      if (qrTimer.current) clearInterval(qrTimer.current);
+      qrTimer.current = setInterval(async () => {
+        try {
+          const s: any = await api.quarkTvLoginStatus();
+          if (gen !== qrGen.current) return;
+          if (s?.ok && s.status === 'waiting') return;
+          if (s?.ok && s.status === 'confirmed') {
+            closeQr();
+            setTvAuthorized(true);
+            if (autoEnable) {
+              try { const st: any = await api.webdavTranscode(true); setTc302(!!st.transcode_302); } catch (_) {}
+            }
+            flash(autoEnable ? '夸克TV 授权成功，已开启 302 转码' : '夸克TV 授权成功', 'ok');
+            return;
+          }
+          closeQr();
+          const em = s?.message || (
+            s?.status === 'expired' ? '二维码已过期，请重新扫码' :
+            s?.status === 'canceled' ? '已取消授权，请重新扫码' : '授权失败，请重试');
+          flash(em, 'err');
+        } catch (e: any) {
+          if (gen !== qrGen.current) return;
+          closeQr(); flash(e.message || String(e), 'err');
+        }
+      }, 3000);
+    } catch (e: any) {
+      if (gen !== qrGen.current) return;
+      setQrBusy(false);
+      setQrError(e.message || String(e));
+    }
   };
   const running = local.status === 'running';
 
@@ -109,8 +179,64 @@ export default function LocalServiceScreen() {
         <View style={s.btnRow}>
           <Btn title="一键推送到网易爆米花" kind="primary" onPress={wdBmh} />
         </View>
+        <Toggle label="302 转码加速（卡顿视频用）" value={tc302} onChange={async (v) => {
+          if (v && !tvAuthorized) { startTvQr(true); return; }
+          setTc302(v);
+          try {
+            const st: any = await api.webdavTranscode(v);
+            setTc302(!!st.transcode_302);
+            flash(v ? '已开启 302 转码加速（转码流）' : '已关闭 302，走原画质并发分片', 'ok');
+          } catch (e: any) { setTc302(!v); flash(e.message || String(e), 'err'); }
+        }} />
+        <Text style={[s.hintCenter, {color: t.muted}]}>
+          卡顿视频打开：302 直连夸克转码流（约 4Mbps，更流畅但画质略降）；不卡就关闭：原画质并发分片。
+        </Text>
+        <Row label="夸克TV授权" value={tvAuthorized ? '已授权' : '未授权'} />
+        <View style={s.btnRow}>
+          <Btn title="夸克TV 扫码授权" kind="glass" onPress={() => startTvQr(false)} />
+        </View>
       </Card>
 
+      {Platform.OS === 'android' ? (
+        <>
+          <SectionTitle>开机自启 · 常驻保活</SectionTitle>
+          <Card>
+            <Text style={[s.hintCenter, {color: t.muted}]}>
+              开启后，手机重启会自动拉起本机后端(:8790)与 WebDAV(:5246)。
+              小米/红米还需点下方按钮，在 MIUI「自启动管理」里放行 CloudSaver，开机广播才能送达。
+            </Text>
+            <Toggle label="开机自启本机服务与 WebDAV" value={bootEnabled} onChange={async (v) => {
+              setBootEnabled(v);
+              try { await BootSetting.setEnabled(v); flash(v ? '开机自启已开启' : '开机自启已关闭', 'ok'); }
+              catch (e: any) { flash(e.message || String(e), 'err'); }
+            }} />
+            <Row label="后台运行权限" value={bgAllowed === 1 ? '已放行' : bgAllowed === 0 ? '未放行 · 需手动开启' : '未知 · 请手动确认'} />
+            <View style={s.btnRow}>
+              <Btn title="MIUI 自启动管理" kind="primary" onPress={async () => {
+                try { const ok = await BootSetting.openAutoStartSettings(); if (!ok) flash('未找到设置页，请到 设置→应用管理→自启动 手动开启', 'info'); }
+                catch (e: any) { flash(e.message || String(e), 'err'); }
+              }} />
+              <Btn title="应用详情页" kind="glass" onPress={async () => {
+                try { await BootSetting.openAppDetails(); } catch (e: any) { flash(e.message || String(e), 'err'); }
+              }} />
+            </View>
+          </Card>
+        </>
+      ) : null}
+
+      <Modal visible={qrOpen} transparent animationType="fade" onRequestClose={closeQr}>
+        <TouchableOpacity activeOpacity={1} onPress={closeQr} style={[s.qrMask, {backgroundColor: t.dark ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.42)'}]} />
+        <View style={[s.qrBox, {backgroundColor: t.dark ? '#1A1A1A' : '#FFFFFF', borderColor: t.glassBorder}]}>
+          <Text style={[s.qrTitle, {color: t.text}]}>夸克TV 扫码授权</Text>
+          {qrUri ? <Image source={{uri: qrUri}} style={s.qrImg} /> : null}
+          <Text style={[s.qrTip, {color: t.muted}]}>{qrMsg || (qrBusy ? '正在获取二维码…' : '')}</Text>
+          {qrError ? <Text style={[s.qrErr, {color: t.danger}]}>{qrError}</Text> : null}
+          <View style={s.qrBtnRow}>
+            {qrError ? <Btn title="重试" kind="primary" onPress={() => startTvQr(false)} /> : null}
+            <Btn title="关闭" kind="glass" onPress={closeQr} />
+          </View>
+        </View>
+      </Modal>
       <ToastBridge text={msg} tone={tone} />
     </Screen>
   );
@@ -123,4 +249,12 @@ const s = StyleSheet.create({
   state: {fontSize: 13, fontWeight: '600'},
   btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
+  qrMask: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0},
+  qrBox: {position: 'absolute', left: 30, right: 30, top: '32%', borderRadius: 18, borderWidth: 1,
+    padding: 20, alignItems: 'center'},
+  qrTitle: {fontSize: 16, fontWeight: '700', marginBottom: 14},
+  qrImg: {width: 220, height: 220, backgroundColor: '#fff', borderRadius: 12, marginBottom: 12},
+  qrTip: {fontSize: 12, textAlign: 'center', marginBottom: 14},
+  qrErr: {fontSize: 12, textAlign: 'center'},
+  qrBtnRow: {flexDirection: 'row', gap: 28, marginTop: 16},
 });

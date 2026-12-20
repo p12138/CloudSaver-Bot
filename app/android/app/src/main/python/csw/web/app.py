@@ -23,6 +23,7 @@ from csw.config import AppConfig, LlmConfig, MediaConfig, SearchConfig, WatchIte
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
+from csw.quark_tv import QuarkTV
 from csw.webdav import WebDAVService
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -54,6 +55,10 @@ class ApiError(Exception):
 class WebDAVStartPayload(BaseModel):
     port: int = 5246
     host: str = ""
+
+
+class WebDAVTranscodePayload(BaseModel):
+    enabled: bool = False
 
 
 class LlmPayload(BaseModel):
@@ -278,6 +283,7 @@ class WebState:
         self.runtime = runtime
         self.pending: dict[str, dict] = {}
         self.quark_login: dict = {}
+        self.quark_tv_login: dict = {}
         self.bind: dict = {
             "status": "idle", "bot_id": "", "qrcode_url": "", "qr_png": "",
             "error": "", "task": None, "future": None,
@@ -485,7 +491,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.27"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.28"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1314,7 +1320,8 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/drive")
     async def drive_list(path: str = ""):
-        path = state.active_mods()["norm_path"](path or "/")
+        mods = state.active_mods()
+        path = mods["norm_path"](path or "/")
         if not state.allowed(path):
             return JSONResponse({
                 "detail": "路径不在白名单内", "allowed_roots": state.roots(),
@@ -1323,7 +1330,45 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             _fid, items = await state.list_dir(path)
             return {"path": path, "items": items, "allowed_roots": state.roots()}
         except Exception as exc:
+            # A 智能降级：白名单根在你账号网盘里不存在时，自动探测根目录里第一个可用子目录
+            # 作为工作根，写回配置并返回，避免新用户卡在"这个目录是空的"。
+            if "找不到夸克网盘路径" in str(exc) and path in [mods["norm_path"](r) for r in state.roots()]:
+                try:
+                    # list_drive_dir 接受"路径"而非 fid；列根目录用 "/"（resolve_path("/") → 根 fid）。
+                    _rf, root_items = await state.list_dir("/")
+                    norm = mods["norm_path"]
+                    for cand in root_items:
+                        if not cand.get("is_dir"):
+                            continue
+                        cand_path = norm("/" + cand["name"])
+                        try:
+                            _f, sub = await state.list_dir(cand_path)
+                        except Exception:
+                            continue
+                        if not sub:
+                            continue
+                        state.config.manage.roots = [cand_path]
+                        state.save_config()
+                        return {"path": cand_path, "items": sub,
+                                "allowed_roots": state.roots(), "auto_rooted": True}
+                except Exception:
+                    pass
             raise ApiError(f"列目录失败：{exc}") from exc
+
+    @app.post("/api/settings/drive-root")
+    async def set_drive_root(payload: PathPayload):
+        """B 可配置：把网盘根目录改成用户账号里实际存在的路径。"""
+        mods = state.active_mods()
+        p = mods["norm_path"](payload.path or "")
+        if not p or p == "/":
+            raise ApiError("请填写有效的网盘根目录")
+        try:
+            await state.list_dir(p)
+        except Exception as exc:
+            raise ApiError(f"目录无法访问：{exc}") from exc
+        state.config.manage.roots = [p]
+        state.save_config()
+        return {"ok": True, "root": p, "allowed_roots": state.roots()}
 
     @app.post("/api/drive/delete")
     async def drive_delete(request: Request, payload: PathPayload):
@@ -1456,6 +1501,8 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "host": str(getattr(cfg, "host", "") or ""),
             "detected_hosts": webdav_service.detected_hosts(),
             "path": "/dav",
+            "transcode_302": bool(getattr(cfg, "transcode_302", False)),
+            "tv_authorized": bool(getattr(cfg, "tv_refresh_token", "")),
         }
 
     @app.get("/api/webdav/cred")
@@ -1496,6 +1543,64 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             cfg.enabled = False
             state.save_config()
         return webdav_status_dict()
+
+    @app.post("/api/webdav/transcode")
+    async def webdav_transcode(payload: WebDAVTranscodePayload):
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.transcode_302 = bool(payload.enabled)
+            state.save_config()
+        return webdav_status_dict()
+
+    @app.post("/api/quark/tv/login/start")
+    async def start_quark_tv_login():
+        state.quark_tv_login = {}
+        cfg = getattr(state.config, "webdav", None)
+        try:
+            tv = QuarkTV(device_id=str(getattr(cfg, "tv_device_id", "") or ""))
+            qr_data, query_token = await asyncio.to_thread(tv.get_login_code)
+        except Exception as exc:
+            raise HTTPException(400, f"获取夸克TV二维码失败：{exc}") from exc
+        state.quark_tv_login = {
+            "query_token": query_token, "device_id": tv.device_id,
+            "refresh_token": tv.refresh_token, "access_token": tv.access_token,
+            "created_at": time.time(),
+        }
+        return {"ok": True, "qr_png": qr_data, "qr_mime": "image/jpeg", "query_token": query_token}
+
+    @app.get("/api/quark/tv/login/status")
+    async def get_quark_tv_login_status():
+        login = state.quark_tv_login
+        if not login:
+            return {"ok": False, "status": "idle"}
+        if time.time() - float(login.get("created_at", 0)) > 180:
+            state.quark_tv_login = {}
+            return {"ok": False, "status": "expired"}
+        tv = QuarkTV(refresh_token=login.get("refresh_token", ""),
+                     device_id=login.get("device_id", ""),
+                     access_token=login.get("access_token", ""))
+        try:
+            code = await asyncio.to_thread(tv.get_code, login.get("query_token", ""))
+        except Exception as exc:
+            msg, low = str(exc), str(exc).lower()
+            if "过期" in msg or "expire" in low or "失效" in msg:
+                state.quark_tv_login = {}
+                return {"ok": False, "status": "expired", "message": msg}
+            if "取消" in msg or "cancel" in low:
+                state.quark_tv_login = {}
+                return {"ok": False, "status": "canceled", "message": msg}
+            return {"ok": True, "status": "waiting", "message": msg}
+        try:
+            refresh, _access = await asyncio.to_thread(tv.exchange, code)
+        except Exception as exc:
+            state.quark_tv_login = {}
+            return {"ok": False, "status": "error", "message": str(exc)}
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.tv_refresh_token, cfg.tv_device_id = refresh, tv.device_id
+            state.save_config()
+        state.quark_tv_login = {}
+        return {"ok": True, "status": "confirmed"}
 
     # 开机自启：配置里 enabled 为真时尝试拉起（端口占用等失败静默跳过）
     _wd_cfg = getattr(state.config, "webdav", None)

@@ -55,6 +55,9 @@ class WebDAVConfig:
     enabled: bool = False       # 服务是否开机自启
     port: int = 5246            # 转发端口
     host: str = ""              # 手动覆盖局域网地址；留空自动检测
+    transcode_302: bool = False # 302 转码加速开关（卡顿视频用；开则 302 到夸克TV转码流）
+    tv_refresh_token: str = ""  # 夸克TV 刷新令牌（扫码授权后写入）
+    tv_device_id: str = ""      # 夸克TV 设备 ID
 
 
 @dataclass
@@ -288,6 +291,9 @@ class AppConfig:
                 enabled=bool(webdav_raw.get("enabled", False)),
                 port=max(1, min(65535, int(webdav_raw.get("port") or 5246))),
                 host=str(webdav_raw.get("host") or "").strip(),
+                transcode_302=bool(webdav_raw.get("transcode_302", False)),
+                tv_refresh_token=str(webdav_raw.get("tv_refresh_token") or ""),
+                tv_device_id=str(webdav_raw.get("tv_device_id") or ""),
             ),
             source_path=str(raw_path),
         )

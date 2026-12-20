@@ -69,9 +69,14 @@ class BackendForegroundService : Service() {
             .setContentText("WebDAV 与搜索服务保持在线，点按返回应用")
             .setContentIntent(pi)
             .setOngoing(true)
+            .addAction(
+                android.R.drawable.stat_sys_download,
+                "打开 CloudSaver",
+                PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
+            )
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIF_ID, notification)
         }

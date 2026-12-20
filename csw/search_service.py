@@ -73,6 +73,11 @@ class SearchService:
                 and getattr(search_cfg, "builtin_enabled", True)
                 and "builtin" not in names):
             names.append("builtin")
+        # PanSou 兜底：地址已配置且源已注册，但老配置 sources 只写了 builtin 时自动补上，
+        # 避免"注册了却不参与搜索"（朋友手机场景）。显式指定 source 时不干预。
+        if (source in (None, "auto") and "pansou" in self.sources
+                and "pansou" not in names):
+            names.append("pansou")
         # 并入已启用的自定义资源站
         names += [n for n in self.sources if n.startswith("ext:")]
         names = list(dict.fromkeys(

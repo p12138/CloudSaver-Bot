@@ -23,6 +23,7 @@ from csw.config import AppConfig, LlmConfig, MediaConfig, SearchConfig, WatchIte
 from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
+from csw.quark_tv import QuarkTV
 from csw.webdav import WebDAVService
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -54,6 +55,10 @@ class ApiError(Exception):
 class WebDAVStartPayload(BaseModel):
     port: int = 5246
     host: str = ""
+
+
+class WebDAVTranscodePayload(BaseModel):
+    enabled: bool = False
 
 
 class LlmPayload(BaseModel):
@@ -313,6 +318,7 @@ class WebState:
         self.runtime = runtime
         self.pending: dict[str, dict] = {}
         self.quark_login: dict = {}
+        self.quark_tv_login: dict = {}
         self.bind: dict = {
             "status": "idle", "bot_id": "", "qrcode_url": "", "qr_png": "",
             "error": "", "task": None, "future": None,
@@ -522,7 +528,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.27"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.28"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1625,6 +1631,8 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "host": str(getattr(cfg, "host", "") or ""),
             "detected_hosts": webdav_service.detected_hosts(),
             "path": "/dav",
+            "transcode_302": bool(getattr(cfg, "transcode_302", False)),
+            "tv_authorized": bool(getattr(cfg, "tv_refresh_token", "")),
         }
 
     @app.get("/api/webdav/cred")
@@ -1665,6 +1673,64 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             cfg.enabled = False
             state.save_config()
         return webdav_status_dict()
+
+    @app.post("/api/webdav/transcode")
+    async def webdav_transcode(payload: WebDAVTranscodePayload):
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.transcode_302 = bool(payload.enabled)
+            state.save_config()
+        return webdav_status_dict()
+
+    @app.post("/api/quark/tv/login/start")
+    async def start_quark_tv_login():
+        state.quark_tv_login = {}
+        cfg = getattr(state.config, "webdav", None)
+        try:
+            tv = QuarkTV(device_id=str(getattr(cfg, "tv_device_id", "") or ""))
+            qr_data, query_token = await asyncio.to_thread(tv.get_login_code)
+        except Exception as exc:
+            raise HTTPException(400, f"获取夸克TV二维码失败：{exc}") from exc
+        state.quark_tv_login = {
+            "query_token": query_token, "device_id": tv.device_id,
+            "refresh_token": tv.refresh_token, "access_token": tv.access_token,
+            "created_at": time.time(),
+        }
+        return {"ok": True, "qr_png": qr_data, "qr_mime": "image/jpeg", "query_token": query_token}
+
+    @app.get("/api/quark/tv/login/status")
+    async def get_quark_tv_login_status():
+        login = state.quark_tv_login
+        if not login:
+            return {"ok": False, "status": "idle"}
+        if time.time() - float(login.get("created_at", 0)) > 180:
+            state.quark_tv_login = {}
+            return {"ok": False, "status": "expired"}
+        tv = QuarkTV(refresh_token=login.get("refresh_token", ""),
+                     device_id=login.get("device_id", ""),
+                     access_token=login.get("access_token", ""))
+        try:
+            code = await asyncio.to_thread(tv.get_code, login.get("query_token", ""))
+        except Exception as exc:
+            msg, low = str(exc), str(exc).lower()
+            if "过期" in msg or "expire" in low or "失效" in msg:
+                state.quark_tv_login = {}
+                return {"ok": False, "status": "expired", "message": msg}
+            if "取消" in msg or "cancel" in low:
+                state.quark_tv_login = {}
+                return {"ok": False, "status": "canceled", "message": msg}
+            return {"ok": True, "status": "waiting", "message": msg}
+        try:
+            refresh, _access = await asyncio.to_thread(tv.exchange, code)
+        except Exception as exc:
+            state.quark_tv_login = {}
+            return {"ok": False, "status": "error", "message": str(exc)}
+        cfg = getattr(state.config, "webdav", None)
+        if cfg is not None:
+            cfg.tv_refresh_token, cfg.tv_device_id = refresh, tv.device_id
+            state.save_config()
+        state.quark_tv_login = {}
+        return {"ok": True, "status": "confirmed"}
 
     # 开机自启：配置里 enabled 为真时尝试拉起（端口占用等失败静默跳过）
     _wd_cfg = getattr(state.config, "webdav", None)

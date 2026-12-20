@@ -27,7 +27,7 @@ def probe() -> str:
     return "ok|" + sys.version.replace("\n", " ")
 
 
-def _build_app(files_dir: str, token: str):
+def _build_app(files_dir: str, token: str, force_webdav: bool = False):
     _patch_pydantic_v1()
 
     from pathlib import Path
@@ -50,10 +50,14 @@ def _build_app(files_dir: str, token: str):
     store = AccountStore(str(data_dir / "im_accounts.json"))
     runtime = build_runtime(config, store)
     auth_path = str(data_dir / "web_auth.json")
+    # 开机自启路径：内存里强制打开 WebDAV，让 create_app 末尾自动拉起 5246。
+    # 不落盘，不改用户手动设置的 webdav.enabled 偏好。
+    if force_webdav:
+        config.webdav.enabled = True
     return create_app(runtime, token or "", auth_path)
 
 
-def start(host: str = "0.0.0.0", port: int = 8790, files_dir: str = "", token: str = "") -> str:
+def start(host: str = "0.0.0.0", port: int = 8790, files_dir: str = "", token: str = "", force_webdav: bool = False) -> str:
     global _state
     if _state["server"] is not None:
         return "already-running"
@@ -62,7 +66,7 @@ def start(host: str = "0.0.0.0", port: int = 8790, files_dir: str = "", token: s
 
         host = host or "0.0.0.0"
         port = int(port)
-        app = _build_app(files_dir, token)
+        app = _build_app(files_dir, token, force_webdav)
         config = uvicorn.Config(
             app,
             host=host,

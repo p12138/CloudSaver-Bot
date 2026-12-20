@@ -3,14 +3,29 @@
 from __future__ import annotations
 
 import posixpath
+import re
 import time
 from dataclasses import dataclass
 
 import requests
 
 BASE = "https://drive-pc.quark.cn/1/clouddrive"
-BASE_PARAMS = {"pr": "ucpro", "fr": "pc", "uc_param_str": ""}
+BASE_PARAMS = {"pr": "ucpro", "fr": "pc"}
+# 对齐 OpenList quark_uc：完整 Electron 客户端 UA（裸 quark-cloud-drive 会被 400 拒）
+QUARK_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 "
+    "Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+)
 _PAGE_SIZE = 50
+
+
+def _set_cookie_value(cookie_str: str, name: str, value: str) -> str:
+    """更新 cookie 字符串里某个 key（不存在则追加），对齐 OpenList cookie.SetStr。"""
+    pat = re.compile(r"(?:^|;\s*)" + re.escape(name) + r"=[^;]*")
+    if pat.search(cookie_str):
+        return pat.sub(lambda _m: name + "=" + value, cookie_str, count=1)
+    return (cookie_str + "; " if cookie_str else "") + name + "=" + value
 
 
 class DriveError(RuntimeError):
@@ -40,13 +55,12 @@ class ShareResult:
 class QuarkDrive:
     def __init__(self, cookie: str, timeout: int = 25):
         self.timeout = timeout
+        self.cookie = str(cookie or "")
         self.session = requests.Session()
         self.session.headers.update({
-            "Cookie": cookie,
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
+            "Cookie": self.cookie,
+            "User-Agent": QUARK_UA,
+            "Accept": "application/json, text/plain, */*",
             "Referer": "https://pan.quark.cn/",
             "Content-Type": "application/json",
         })
@@ -60,13 +74,27 @@ class QuarkDrive:
                 method, f"{BASE}{endpoint}", params=merged_params,
                 json=json, timeout=self.timeout,
             )
+            # 对齐 OpenList：每次响应后刷新 __puus，夸克风控强依赖动态 cookie
+            try:
+                _puus = response.cookies.get("__puus")
+                if _puus:
+                    self.cookie = _set_cookie_value(self.cookie, "__puus", str(_puus))
+                    self.session.headers["Cookie"] = self.cookie
+            except Exception:
+                pass
             try:
                 payload = response.json()
             except ValueError:
                 raise DriveError(
                     f"夸克网盘返回了非 JSON 响应（HTTP {response.status_code}），登录可能已失效"
                 )
+            if response.status_code >= 400:
+                detail = str(payload.get("message") or "") if isinstance(payload, dict) else ""
+                _code = int(payload.get("code") or 0) if isinstance(payload, dict) else 0
+                raise DriveError(f"夸克网盘请求失败（HTTP {response.status_code}）：{detail}", code=_code)
             response.raise_for_status()
+        except DriveError:
+            raise
         except requests.RequestException as exc:
             raise DriveError(f"夸克网盘请求失败：{exc}") from exc
         except TypeError as exc:
@@ -139,6 +167,18 @@ class QuarkDrive:
         if target is None:
             raise DriveError(f"找不到夸克网盘路径：{path}")
         return DriveItem(target.fid, target.name, target.is_dir, target.size, "/" + "/".join(parts))
+
+    def get_download_url(self, fid: str) -> str:
+        """取文件播放/下载直链（夸克临时 CDN 地址，供 WebDAV 流式回源）。"""
+        data = self._request("POST", "/file/download", json={"fids": [str(fid)]})
+        rows = data if isinstance(data, list) else (data.get("list") or [])
+        if not rows:
+            raise DriveError("夸克网盘没有返回下载直链")
+        row = rows[0] if isinstance(rows[0], dict) else {}
+        url = str(row.get("download_url") or "")
+        if not url:
+            raise DriveError("夸克网盘返回的下载直链为空")
+        return url
 
     def mkdir(self, pdir_fid: str, name: str) -> str:
         data = self._request("POST", "/file", json={

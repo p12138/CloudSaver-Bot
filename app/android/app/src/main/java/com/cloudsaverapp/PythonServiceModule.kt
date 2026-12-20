@@ -1,7 +1,6 @@
 package com.cloudsaverapp
 
 import android.content.Intent
-import android.os.Build
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.facebook.react.bridge.Promise
@@ -44,19 +43,10 @@ class PythonServiceModule(reactContext: ReactApplicationContext) :
             // as the invite code for the registration endpoint.
             val filesDir = reactApplicationContext.filesDir.absolutePath
             val r = call("start", host, port, filesDir, token)
-            // Backend up -> keep the process in foreground so MIUI won't freeze it
-            // when the user switches to another app (e.g. Filmly WebDAV playback).
+            // Backend up -> attach foreground service + periodic probe so MIUI
+            // won't freeze the in-process server while Filmly is in front.
             if (r.startsWith("started") || r == "already-running") {
-                try {
-                    val svc = Intent(reactApplicationContext, BackendForegroundService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        reactApplicationContext.startForegroundService(svc)
-                    } else {
-                        reactApplicationContext.startService(svc)
-                    }
-                } catch (_: Exception) {
-                    // Foreground start failure must not break the backend itself.
-                }
+                BackendStarter.keepAliveOnly(reactApplicationContext)
             }
             promise.resolve(r)
         } catch (e: Exception) {
@@ -70,6 +60,7 @@ class PythonServiceModule(reactContext: ReactApplicationContext) :
             val r = call("stop")
             try {
                 reactApplicationContext.stopService(Intent(reactApplicationContext, BackendForegroundService::class.java))
+                BackendStarter.cancelKeepAlive(reactApplicationContext)
             } catch (_: Exception) {}
             promise.resolve(r)
         } catch (e: Exception) {

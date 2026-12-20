@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput, Image, Modal} from 'react-native';
+import {View, Text, TouchableOpacity, StyleSheet, Alert, Clipboard, TextInput, Image, Modal, FlatList} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {tick} from '../haptics';
@@ -17,6 +17,9 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [loading, setLoading] = useState(true);
   const [renameFor, setRenameFor] = useState<DriveItem | null>(null);
   const [newName, setNewName] = useState('');
+  // 网盘根目录（B 可配置）
+  const [rootInput, setRootInput] = useState('');
+  const [rootBusy, setRootBusy] = useState(false);
   // 夸克 Cookie：网盘凭证归到网盘类
   const [quarkCookie, setQuarkCookie] = useState('');
   const [quarkMasked, setQuarkMasked] = useState('未设置');
@@ -30,12 +33,28 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const [qrError, setQrError] = useState('');
   const qrTimer = useRef<any>(null);
   const qrGen = useRef(0);
+  const cacheRef = useRef<Record<string, DriveItem[]>>({});
 
-  const list = (p: string) => { setLoading(true); return api.get('/api/drive', {path: p}).then((d: any) => {
+  const list = (p: string, force = false) => {
+    const key = p || '/';
+    if (!force && cacheRef.current[key]) { setPath(p); setItems(cacheRef.current[key]); return Promise.resolve(); }
+    setLoading(true); return api.get('/api/drive', {path: p}).then((d: any) => {
     setLoading(false);
-    if (d.detail) { setMsg(d.detail); setTone('err'); return; }
-    setPath(d.path || p); setItems(d.items || []); setRoots(d.allowed_roots || []);
-  }).catch((e: any) => { setLoading(false); setMsg(e.message || String(e)); setTone('err'); }); };
+    if (d.detail) {
+      const roots0 = d.allowed_roots || [];
+      // 初始路径（/ 或空）不在白名单时，自动切到第一个白名单根；已是根则不重试避免死循环
+      if (roots0.length && roots0[0] !== p) { setRoots(roots0); list(roots0[0]); return; }
+      setMsg(d.detail); setTone('err'); return;
+    }
+    setPath(d.path || p); const its = d.items || []; setItems(its); cacheRef.current[key] = its; setRoots(d.allowed_roots || []);
+    if ((d.allowed_roots || []).length) setRootInput(d.allowed_roots[0]);
+  }).catch((e: any) => {
+    setLoading(false);
+    const roots0 = e?.data?.allowed_roots || [];
+    if (roots0.length) setRootInput(roots0[0]);
+    if (roots0.length && roots0[0] !== p) { setRoots(roots0); list(roots0[0]); return; }
+    setMsg(e.message || String(e)); setTone('err');
+  }); };
 
   useEffect(() => {
     list('');
@@ -116,7 +135,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
           Alert.alert('二次确认', '再确认一次才会真正删除（进回收站）。', [
             {text: '取消', onPress: () => api.post('/api/drive/delete/cancel')},
             {text: '确认删除', style: 'destructive', onPress: async () => {
-              try { const d = await api.post('/api/drive/delete/confirm'); setMsg(d.message); list(path); }
+              try { const d = await api.post('/api/drive/delete/confirm'); setMsg(d.message); list(path, true); }
               catch (e: any) { setMsg(e.message || String(e)); }
             }},
           ]);
@@ -128,7 +147,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
   const doRename = async () => {
     if (!renameFor || !newName.trim()) return;
     try { const d = await api.post('/api/drive/rename', {path: renameFor.path, new_name: newName.trim()});
-      setMsg(d.message); setRenameFor(null); list(path);
+      setMsg(d.message); setRenameFor(null); list(path, true);
     } catch (e: any) { setMsg(e.message || String(e)); }
   };
 
@@ -140,9 +159,32 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
     return `${(n / 1073741824).toFixed(2)} GB`;
   };
 
+  const renderItem = ({item}: {item: DriveItem}) => (
+    <DirRow item={item} t={t} fmtSize={fmtSize}
+      onOpen={() => item.is_dir && list(item.path)}
+      onShare={() => share(item)}
+      onRename={() => { setRenameFor(item); setNewName(item.name); }}
+      onDel={() => del(item)}
+      renaming={renameFor?.fid === item.fid}
+      newName={newName}
+      onNewName={setNewName}
+      onRenameOk={doRename} />
+  );
+
   return (
     <View style={s.root}>
-      <Screen title="网盘管理" embedded={embedded}>
+      <Screen title="网盘管理" embedded={embedded} scroll={false}>
+        <FlatList
+          style={{flex: 1}}
+          contentContainerStyle={[{padding: 14, paddingBottom: 72}, !embedded ? {paddingTop: 72} : null]}
+          data={items}
+          renderItem={renderItem}
+          keyExtractor={(it, idx) => it.fid || String(idx)}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews
+          ListHeaderComponent={<>
         <PanelHead eyebrow="Quark Drive" title="网盘管理"
           desc="浏览夸克网盘目录、分享、重命名与删除。" />
 
@@ -182,6 +224,22 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
           </View>
         </Card>
 
+        <SectionTitle>网盘根目录</SectionTitle>
+        <Card>
+          <Field label="根目录" value={rootInput} onChange={setRootInput} placeholder="/来自：分享/影视" />
+          <Text style={[s.cookieHint, {color: t.muted}]}>填你夸克网盘里实际存在的目录；换过网盘账号后在此修改。</Text>
+          <Btn title="保存并进入" kind="primary" loading={rootBusy} onPress={async () => {
+            const p = rootInput.trim();
+            if (!p) { flash('请先填写根目录', 'err'); return; }
+            setRootBusy(true);
+            try {
+              const d: any = await api.post('/api/settings/drive-root', {path: p});
+              setRoots(d.allowed_roots || [p]); flash('网盘根目录已保存：' + d.root);
+              list(d.root || p);
+            } catch (e: any) { flash(e.message || String(e), 'err'); }
+            setRootBusy(false);
+          }} />
+        </Card>
         <SectionTitle>目录浏览</SectionTitle>
         <View style={s.pathWrap}>
           <View style={s.pathBar}>
@@ -195,24 +253,12 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         </View>
 
         <SectionTitle>目录 · {items.length} 项</SectionTitle>
-        {items.map((item, i) => (
-          <Card key={item.fid || i}>
-            <FileRow item={item} onPress={() => item.is_dir && list(item.path)} t={t} fmtSize={fmtSize} />
-            <View style={s.btnRow}>
-              <Btn title="分享" kind="glass" onPress={() => share(item)} />
-              <Btn title="重命名" onPress={() => { setRenameFor(item); setNewName(item.name); }} />
-              <Btn title="删除" kind="danger" onPress={() => del(item)} />
-            </View>
-            {renameFor?.fid === item.fid ? <View style={s.rename}>
-              <TextInput style={[s.input, {backgroundColor: t.inputBg, color: t.text, borderColor: t.line}]}
-                value={newName} onChangeText={setNewName} />
-              <Btn title="确定" kind="primary" onPress={doRename} />
-            </View> : null}
-          </Card>
-        ))}
-        {loading ? <Skeleton rows={4} /> : null}
-        {!loading && items.length === 0 ? <EmptyState icon="▣" title="这个目录是空的" desc="暂无文件，或当前目录无法访问。" compact /> : null}
+        </>}
+          ListFooterComponent={loading ? <Skeleton rows={4} /> : (!loading && items.length === 0
+            ? <EmptyState icon="▣" title="这个目录是空的" desc="暂无文件，或当前目录无法访问。" compact /> : null)}
+        />
         <ToastBridge text={msg} tone={tone} />
+
       </Screen>
       <Modal visible={qrOpen} transparent animationType="fade" onRequestClose={closeQr}>
         <TouchableOpacity activeOpacity={1} onPress={closeQr} style={[s.qrMask, {backgroundColor: t.dark ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.42)'}]} />
@@ -233,7 +279,7 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
         </View>
       </Modal>
       <FabMenu actions={[
-        {label: '刷新', icon: '↻', onPress: () => list(path)},
+        {label: '刷新', icon: '↻', onPress: () => list(path, true)},
         {label: '根目录', icon: '⌂', onPress: () => list('')},
         {label: '复制路径', icon: '⧉', onPress: () => { Clipboard.setString(path || '/'); setMsg('路径已复制'); }},
       ]} />
@@ -242,6 +288,27 @@ export default function DriveScreen({embedded = false}: {embedded?: boolean}) {
 }
 
 /** 文件/目录行：图标徽标 + 名称 + 大小（目录可点进入） */
+// 轻量目录行：memo 稳定组件类型；去掉 Card 的毛玻璃/阴影/elevation（109 项时那是主要卡顿源）
+const DirRow = React.memo((p: {
+  item: DriveItem; t: any; fmtSize: (n?: number) => string;
+  onOpen: () => void; onShare: () => void; onRename: () => void; onDel: () => void;
+  renaming: boolean; newName: string; onNewName: (v: string) => void; onRenameOk: () => void;
+}) => (
+  <View style={s.dirRow}>
+    <FileRow item={p.item} onPress={p.onOpen} t={p.t} fmtSize={p.fmtSize} />
+    <View style={s.btnRow}>
+      <Btn title="分享" kind="glass" onPress={p.onShare} />
+      <Btn title="重命名" onPress={p.onRename} />
+      <Btn title="删除" kind="danger" onPress={p.onDel} />
+    </View>
+    {p.renaming ? <View style={s.rename}>
+      <TextInput style={[s.input, {backgroundColor: p.t.inputBg, color: p.t.text, borderColor: p.t.line}]}
+        value={p.newName} onChangeText={p.onNewName} />
+      <Btn title="确定" kind="primary" onPress={p.onRenameOk} />
+    </View> : null}
+  </View>
+));
+
 function FileRow({item, onPress, t, fmtSize}: {
   item: DriveItem; onPress: () => void; t: any; fmtSize: (n?: number) => string;
 }) {
@@ -271,6 +338,7 @@ const s = StyleSheet.create({
   size: {fontSize: 12, marginTop: 3},
   btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   cookieHead: {flexDirection: 'row', alignItems: 'center', marginBottom: 6},
+  dirRow: {paddingVertical: 2},
   cookieDot: {width: 9, height: 9, borderRadius: 5, marginRight: 8},
   cookieStatus: {fontSize: 13, fontWeight: '600'},
   cookieHint: {fontSize: 12, lineHeight: 18, marginBottom: 8},

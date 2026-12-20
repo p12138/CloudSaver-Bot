@@ -25,6 +25,8 @@ class MainApplication : Application(), ReactApplication {
               add(HapticsPackage())
               // 在线更新（系统下载 + 安装器）
               add(UpdatePackage())
+              // 开机自启开关：本机后端 + WebDAV 随开机一起拉起
+              add(BootSettingPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"
