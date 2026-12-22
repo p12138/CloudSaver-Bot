@@ -167,7 +167,7 @@ class WebDAVService:
     _TV_CACHE_TTL = 600.0           # 夸克TV 转码流直链缓存 10 分钟
     _TV_FAIL_TTL = 60.0             # 302 失败负缓存 60 秒（上游不可用时不再每条 GET 白等重试）
     _STAT_CACHE_TTL = 1800.0        # 路径 stat 缓存 30 分钟（解析一次后续请求直返）
-    _DIR_CACHE_TTL = 1800.0         # 目录列表缓存 30 分钟
+    _DIR_CACHE_TTL = 60.0           # 目录列表缓存 60 秒（保存/移动后另主动清缓存，避免爆米花刷新不到新片）
     # 服务端流式并发分片（对齐 OpenList native_proxy Downloader）
     _PART_CONCURRENCY = 3           # 小 Range 并发片数（保守防争抢、利起播）
     _LARGE_SPAN_CONCURRENCY = 12    # 大跨度(>=8MB)并发片数：实测 12 路可达 ~3.7MB/s（4K 回源提速）
@@ -267,6 +267,21 @@ class WebDAVService:
     def _list_dir_cached(self, drive: QuarkDrive, fid: str):
         return self._cached(self._dir_cache, str(fid), self._DIR_CACHE_TTL,
                             lambda: drive.list_dir(fid))
+
+    def invalidate_paths(self, *rels: str) -> None:
+        '''保存/移动后清掉受影响的路径缓存，让下一次 PROPFIND 立即看到新文件。
+
+        目录列表按 fid 缓存，无法按路径精确删除；直接清空目录列表缓存（TTL 已缩短）。
+        下载直链缓存按 fid 缓存，与目录结构无关，不清。
+        '''
+        with self._cache_lock:
+            for rel in rels:
+                norm = "/" + str(rel or "").strip("/")
+                parent = posixpath.dirname(norm) or "/"
+                for key in (norm, parent):
+                    self._stat_cache.pop(key, None)
+                    self._fid_cache.pop(key, None)
+            self._dir_cache.clear()
 
     def _stat_cached(self, drive: QuarkDrive, rel: str) -> DriveItem:
         """带缓存的 stat：目录前缀 fid + 目录列表都缓存，避免每条 Range 请求逐级翻页解析路径（1~2s）。"""

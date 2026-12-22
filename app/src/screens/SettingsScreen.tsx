@@ -335,7 +335,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         }} />
       </CompactSheet>
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.30 (iOS)' : 'CloudSaver 0.3.30 (原生 · 内置服务)'} />
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.31 (iOS)' : 'CloudSaver 0.3.31 (原生 · 内置服务)'} />
       {Platform.OS === 'android' ? <Btn title={updBusy ? '检查中…' : '检查更新'} kind="glass" loading={updBusy} onPress={doCheckUpdate} /> : null}
       <CompactSheet visible={!!updInfo} title="发现新版本" onClose={() => setUpdInfo(null)}>
         {updInfo ? <View>

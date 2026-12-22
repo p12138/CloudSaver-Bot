@@ -530,7 +530,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.30"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.31"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1386,6 +1386,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
                 )
 
             result = await asyncio.to_thread(do_save)
+            webdav_service.invalidate_paths(parent, parent.rstrip("/") + "/" + folder)
             return {"ok": True, "message": f"已保存「{picked['title']}」\n{result.summary()}"}
         except ApiError:
             raise
@@ -1562,6 +1563,9 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             drive = await state.drive()
             target_fid = await asyncio.to_thread(drive.resolve_path, target)
             await asyncio.to_thread(drive.move, [item.fid], target_fid)
+            webdav_service.invalidate_paths(
+                path, target, target.rstrip("/") + "/" + str(item.name or ""),
+            )
             return {"ok": True, "message": f"已移动：{item.name} → {target}"}
         except Exception as exc:
             raise ApiError(f"移动失败：{exc}") from exc
