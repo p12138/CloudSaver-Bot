@@ -530,7 +530,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.29"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.30"}
 
     @app.get("/api/llm")
     async def get_llm():
