@@ -21,6 +21,7 @@ export default function LocalServiceScreen() {
   // 302 转码加速（卡顿视频用）+ 夸克TV 扫码授权
   const [tc302, setTc302] = React.useState(false);
   const [tvAuthorized, setTvAuthorized] = React.useState(false);
+  const [tvLastError, setTvLastError] = React.useState('');
   const [qrOpen, setQrOpen] = React.useState(false);
   const [qrUri, setQrUri] = React.useState('');
   const [qrMsg, setQrMsg] = React.useState('');
@@ -34,7 +35,7 @@ export default function LocalServiceScreen() {
   // WebDAV 状态与一键推送
   const loadWd = () => { api.webdavStatus().then((d: any) => {
     setWdStatus(d); setWdPort(String(d.port || 5246)); setWdHost(d.host || '');
-    setTc302(!!d.transcode_302); setTvAuthorized(!!d.tv_authorized);
+    setTc302(!!d.transcode_302); setTvAuthorized(!!d.tv_authorized); setTvLastError(d.tv_last_error || '');
   }).catch(() => {}); };
   React.useEffect(() => { loadWd(); }, []);
   React.useEffect(() => {
@@ -87,7 +88,7 @@ export default function LocalServiceScreen() {
             closeQr();
             setTvAuthorized(true);
             if (autoEnable) {
-              try { const st: any = await api.webdavTranscode(true); setTc302(!!st.transcode_302); } catch (_) {}
+              try { const st: any = await api.webdavTranscode(true); setTc302(!!st.transcode_302); setTvLastError(st.tv_last_error || ''); } catch (_) {}
             }
             flash(autoEnable ? '夸克TV 授权成功，已开启 302 转码' : '夸克TV 授权成功', 'ok');
             return;
@@ -185,6 +186,7 @@ export default function LocalServiceScreen() {
           try {
             const st: any = await api.webdavTranscode(v);
             setTc302(!!st.transcode_302);
+            setTvLastError(st.tv_last_error || '');
             flash(v ? '已开启 302 转码加速（转码流）' : '已关闭 302，走原画质并发分片', 'ok');
           } catch (e: any) { setTc302(!v); flash(e.message || String(e), 'err'); }
         }} />
@@ -192,6 +194,9 @@ export default function LocalServiceScreen() {
           卡顿视频打开：302 直连夸克转码流（约 4Mbps，更流畅但画质略降）；不卡就关闭：原画质并发分片。
         </Text>
         <Row label="夸克TV授权" value={tvAuthorized ? '已授权' : '未授权'} />
+        {tvLastError ? (
+          <Text style={[s.hintCenter, {color: t.danger}]}>302 上次失败原因：{tvLastError}</Text>
+        ) : null}
         <View style={s.btnRow}>
           <Btn title="夸克TV 扫码授权" kind="glass" onPress={() => startTvQr(false)} />
         </View>

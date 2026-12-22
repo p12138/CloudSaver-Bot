@@ -218,7 +218,7 @@ async def _follow_via_quark(rt, config, keyword, watch, suggestions):
 
     await asyncio.to_thread(_with_lock, rt, store_path, finish)
 
-    lines = [f"关键词“{keyword}”：搜索到 {len(suggestions)} 条，新增资源 {len(candidates)} 条。"]
+    lines = [f"搜索到 {len(suggestions)} 条，新增资源 {len(candidates)} 条（关键词“{keyword}”）。"]
     summary = f"已转存 {len(created)} 个，新增文件 {total_added} 个"
     if total_pending:
         summary += f"（{total_pending} 项还在夸克转存）"

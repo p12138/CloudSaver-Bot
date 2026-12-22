@@ -68,8 +68,9 @@ class SearchService:
         search_cfg = getattr(self.config, "search", None)
         requested = getattr(search_cfg, "sources", ["pansou"])
         names = list(requested or []) if source in (None, "auto") else [source]
-        # 内置搜索默认兜底：无论 sources 写了什么，只要没关闭就参与搜索
-        if (source in (None, "auto") and "builtin" in self.sources
+        # 内置搜索默认兜底：仅在 sources 未显式指定具体来源时参与。
+        # 显式配置 sources=["pansou"] 代表用户只要该来源，避免混入未请求的搜索结果。
+        if (source in (None, "auto") and not requested and "builtin" in self.sources
                 and getattr(search_cfg, "builtin_enabled", True)
                 and "builtin" not in names):
             names.append("builtin")

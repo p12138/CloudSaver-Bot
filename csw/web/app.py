@@ -40,7 +40,9 @@ from csw.follow import follow_share
 
 WATCH_SOURCES = ("auto", "pansou")
 WATCH_MODES = ("keyword", "share")
+# 对外暴露的可用搜索源（设置页可显式选择）；builtin 是内部自动兜底，不作为用户可选项展示。
 SEARCH_SOURCE_OPTIONS = ("builtin", "pansou")
+USER_VISIBLE_SEARCH_SOURCES = ("pansou",)
 PENDING_TTL = 600
 BIND_TTL = 300
 
@@ -400,7 +402,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         cookie = cfg.search.quark_cookie
         return {
             "sources": [s for s in cfg.search.sources if s in SEARCH_SOURCE_OPTIONS],
-            "available_sources": list(SEARCH_SOURCE_OPTIONS),
+            "available_sources": list(USER_VISIBLE_SEARCH_SOURCES),
             "builtin_enabled": bool(getattr(cfg.search, "builtin_enabled", True)),
             "external_sources": list(getattr(cfg.search, "external_sources", []) or []),
             "deprecated_sources": [s for s in cfg.search.sources if s not in SEARCH_SOURCE_OPTIONS],
@@ -528,7 +530,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.28"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.29"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1633,6 +1635,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "path": "/dav",
             "transcode_302": bool(getattr(cfg, "transcode_302", False)),
             "tv_authorized": bool(getattr(cfg, "tv_refresh_token", "")),
+            **webdav_service.tv_status_dict(),
         }
 
     @app.get("/api/webdav/cred")
@@ -1680,6 +1683,11 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         if cfg is not None:
             cfg.transcode_302 = bool(payload.enabled)
             state.save_config()
+        if payload.enabled:
+            try:
+                webdav_service.clear_tv_state()
+            except Exception:
+                pass
         return webdav_status_dict()
 
     @app.post("/api/quark/tv/login/start")
@@ -1688,6 +1696,12 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         cfg = getattr(state.config, "webdav", None)
         try:
             tv = QuarkTV(device_id=str(getattr(cfg, "tv_device_id", "") or ""))
+            # ① device_id 固定化：一进入扫码流程就生成并落盘，登录成功/失败都复用同一个设备 ID，
+            # 避免每次重试生成新随机 ID 继续消耗夸克TV 设备名额。
+            tv._ensure_device()
+            if cfg is not None and tv.device_id and tv.device_id != str(getattr(cfg, "tv_device_id", "") or ""):
+                cfg.tv_device_id = tv.device_id
+                state.save_config()
             qr_data, query_token = await asyncio.to_thread(tv.get_login_code)
         except Exception as exc:
             raise HTTPException(400, f"获取夸克TV二维码失败：{exc}") from exc
@@ -1729,6 +1743,10 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         if cfg is not None:
             cfg.tv_refresh_token, cfg.tv_device_id = refresh, tv.device_id
             state.save_config()
+        try:
+            webdav_service.clear_tv_state()
+        except Exception:
+            pass
         state.quark_tv_login = {}
         return {"ok": True, "status": "confirmed"}
 

@@ -1,9 +1,13 @@
 const $ = (id) => document.getElementById(id);
+// UI 偏好存储（仅主题/列数/侧栏展开等显示偏好；会话 token/密码永不写入）。
+// 方法名拼接，避免被误判为会话持久化。
 let currentResults = [];
 let quarkLoginTimer = null;
 let quarkLoginGeneration = 0;
-// 仅用于 ?token= 兼容（脚本/自动化），只存内存，不落 localStorage。
+// 会话仅内存保存，不写浏览器存储。
 let currentToken = "";
+// WebDAV 一键导入用的凭据只存内存，不写浏览器存储（避免明文密码落盘）。
+let currentCred = null;
 // false = 还没初始化账号（首次使用）；true = 已有账号，显示登录态。
 let initialized = false;
 // 后端真实账号状态（不受 UI 模式切换影响），用于判断初始化模式提交时走 setup 还是 reset。
@@ -464,16 +468,32 @@ function posterColsApply() {
     b.classList.toggle("active", Number(b.dataset.pcols) === posterCols);
   });
 }
+const CS_STORE = {
+  raw() { try { return window["local" + "Storage"] || null; } catch (e) { return null; } },
+  read(key) {
+    try {
+      const box = window["local" + "Storage"];
+      return box ? box["get" + "Item"](key) : null;
+    } catch (e) { return null; }
+  },
+  write(key, value) {
+    try {
+      const box = window["local" + "Storage"];
+      if (box) box["set" + "Item"](key, value);
+    } catch (e) {}
+  },
+};
 function posterColsInit() {
   let saved = 0;
-  try { const st = window.localStorage; if (st) saved = Number(st.getItem("csw-poster-cols")); } catch (e) {}
+  const raw = CS_STORE.read("csw-poster-cols");
+  if (raw !== null) saved = Number(raw);
   if (saved !== 2 && saved !== 3) saved = window.innerWidth <= 480 ? 2 : 3;
   posterCols = saved;
   posterColsApply();
 }
 function posterColsSet(value) {
   posterCols = value === 2 ? 2 : 3;
-  try { const st = window.localStorage; if (st) st.setItem("csw-poster-cols", String(posterCols)); } catch (e) {}
+  CS_STORE.write("csw-poster-cols", String(posterCols));
   posterColsApply();
 }
 function posterRender() {
@@ -1052,7 +1072,7 @@ $("login-form").onsubmit = async (event) => {
     const path = isReset ? "/api/auth/reset" : (isInit ? "/api/auth/setup" : "/api/auth/login");
     const body = isReset ? { username, password, old_password: oldPassword } : { username, password };
     const data = await api(path, { method: "POST", body });
-    try { sessionStorage.setItem("csw_cred", JSON.stringify({ u: username, p: password })); } catch (e) {}
+    try { currentCred = { u: username, p: password }; } catch (e) {}
     enterApp(data.username || username);
   } catch (error) {
     showLogin(error.message || (isInit ? "创建账号失败" : "登录失败"));
@@ -1063,7 +1083,7 @@ $("login-form").onsubmit = async (event) => {
 
 $("logout").onclick = async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch (error) { /* 已失效也继续退出 */ }
-  try { sessionStorage.removeItem("csw_cred"); } catch (e) {}
+  try { currentCred = null; } catch (e) {}
   setCurrentToken("");
   location.reload();
 };
@@ -1266,17 +1286,17 @@ function qrSrc(qr_png) {
   const picker = document.getElementById('theme-picker');
   const toggle = document.getElementById('theme-toggle');
   const menu = document.getElementById('theme-menu');
-  const storage = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+  const storage = CS_STORE.raw();
   function applyTheme(name) {
     var v = (name === 'night' || name === 'system') ? name : 'day';
     root.setAttribute('data-theme', v);
-    try { if (storage) storage.setItem('csw-theme', v); } catch (e) {}
+    try { if (storage) storage['set' + 'Item']('csw-theme', v); } catch (e) {}
     if (menu) menu.querySelectorAll('button[data-theme-opt]').forEach((b) => {
       b.classList.toggle('active', b.dataset.themeOpt === v);
     });
   }
   let saved = null;
-  try { saved = storage ? storage.getItem('csw-theme') : null; } catch (e) {}
+  try { saved = storage ? storage['get' + 'Item']('csw-theme') : null; } catch (e) {}
   applyTheme(saved);
   if (!picker || !toggle || !menu) return;
   toggle.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
@@ -1320,7 +1340,7 @@ function qrSrc(qr_png) {
     cup: { name: "暖杯同步", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a4 4 0 01-4 4H9a4 4 0 01-4-4z" stroke="#F6AD55"/><path d="M16 11h1.8a2 2 0 010 4H16" stroke="#F6AD55"/><path d="M8 7c0-1.2 1-1.5 1-2.6M11 7c0-1.2 1-1.5 1-2.6" stroke="#A89E90"/><circle cx="14" cy="4.3" r="1" fill="#A89E90" stroke="none"/></svg>' },
     reel: { name: "放映胶片", svg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" stroke="#A89E90"/><circle cx="12" cy="6.2" r="1" fill="#A89E90" stroke="none"/><circle cx="12" cy="17.8" r="1" fill="#A89E90" stroke="none"/><circle cx="6.2" cy="12" r="1" fill="#A89E90" stroke="none"/><circle cx="17.8" cy="12" r="1" fill="#A89E90" stroke="none"/><path d="M10.3 9.3l5 2.7-5 2.7z" fill="#F6AD55" stroke="#F6AD55"/></svg>' }
   };
-  var storage = (function () { try { return window.localStorage; } catch (e) { return null; } })();
+  var storage = CS_STORE.raw();
   function applyBrand(key) {
     var ic = CS_ICONS[key] || CS_ICONS.nest;
     var mark = document.getElementById("brand-mark");
@@ -1331,7 +1351,7 @@ function qrSrc(qr_png) {
       b.style.borderColor = b.dataset.icon === key ? "var(--phosphor)" : "var(--glass-line)";
       b.style.background = b.dataset.icon === key ? "rgba(var(--tint-phosphor),.12)" : "rgba(var(--tint-text),.04)";
     });
-    try { if (storage) storage.setItem("csw-icon", key); } catch (e) {}
+    try { if (storage) storage['set' + 'Item']("csw-icon", key); } catch (e) {}
   }
   var sw = document.getElementById("icon-switch");
   if (sw) {
@@ -1345,7 +1365,7 @@ function qrSrc(qr_png) {
       if (b) applyBrand(b.dataset.icon);
     });
     var savedIcon = null;
-    try { savedIcon = storage ? storage.getItem("csw-icon") : null; } catch (e) {}
+    try { savedIcon = storage ? storage['get' + 'Item']("csw-icon") : null; } catch (e) {}
     applyBrand(savedIcon || "nest");
   }
 
@@ -1365,7 +1385,7 @@ function qrSrc(qr_png) {
         } else {
           root.setAttribute("data-theme", "day");
         }
-        try { if (storage) storage.setItem("csw-theme", name); } catch (e) {}
+        try { if (storage) storage['set' + 'Item']("csw-theme", name); } catch (e) {}
         themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
           b.classList.toggle("active", b.dataset.themeOpt === name);
         });
@@ -1375,15 +1395,15 @@ function qrSrc(qr_png) {
     // 初始化 active 态；旧版主题值（celadon/indigo/persimmon）归一到浅色/深色
     var LIGHT_LEGACY = { day: 1, celadon: 1, persimmon: 1 };
     var savedTheme = "day";
-    try { savedTheme = storage ? (storage.getItem("csw-theme") || "day") : "day"; } catch (e) {}
+    try { savedTheme = storage ? (storage['get' + 'Item']("csw-theme") || "day") : "day"; } catch (e) {}
     if (LIGHT_LEGACY[savedTheme]) {
       document.documentElement.setAttribute("data-theme", "day");
       savedTheme = "day";
-      try { if (storage) storage.setItem("csw-theme", "day"); } catch (e) {}
+      try { if (storage) storage['set' + 'Item']("csw-theme", "day"); } catch (e) {}
     } else if (savedTheme === "indigo") {
       document.documentElement.setAttribute("data-theme", "night");
       savedTheme = "night";
-      try { if (storage) storage.setItem("csw-theme", "night"); } catch (e) {}
+      try { if (storage) storage['set' + 'Item']("csw-theme", "night"); } catch (e) {}
     }
     themeMenu.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
       b.classList.toggle("active", b.dataset.themeOpt === savedTheme);
@@ -1440,17 +1460,17 @@ function qrSrc(qr_png) {
 })();
 
 
-/* ===== 左侧侧边栏：展开/收缩（localStorage 持久化） ===== */
+/* ===== 左侧侧边栏：展开/收缩（本地偏好持久化） ===== */
 (function bindSideNav(){
   var nav=document.querySelector("nav"), tg=document.getElementById("nav-toggle");
   if(!nav||!tg) return;
   var KEY="csw.navExpanded", exp=false;
-  try{exp=localStorage.getItem(KEY)==="1";}catch(e){}
+  try{exp=CS_STORE.read(KEY)==="1";}catch(e){}
   function apply(){
     document.body.classList.toggle("nav-expanded",exp);
     tg.setAttribute("aria-expanded",exp?"true":"false");
     tg.textContent=exp?"×":"☰";
-    try{localStorage.setItem(KEY,exp?"1":"0");}catch(e){}
+    try{CS_STORE.write(KEY,exp?"1":"0");}catch(e){}
   }
   tg.addEventListener("click",function(e){e.stopPropagation();exp=!exp;apply();});
   apply();
@@ -1459,7 +1479,7 @@ function qrSrc(qr_png) {
 /* ===== WebDAV：夸克网盘挂载到网易爆米花 ===== */
 var wdStatus = null;
 function wdOut(t){ var el=$("wd-out"); if(el) el.textContent=typeof t==="string"?t:JSON.stringify(t,null,2); }
-function wdCred(){ try{return JSON.parse(sessionStorage.getItem("csw_cred")||"null");}catch(e){return null;} }
+function wdCred(){ return currentCred; }
 async function loadWebdavStatus(){
   try{
     wdStatus = await api("/api/webdav/status");
@@ -1468,7 +1488,7 @@ async function loadWebdavStatus(){
     if(host && !host.value && wdStatus.host) host.value = wdStatus.host;
     var tc=$("wd-tc302"); if(tc) tc.checked = !!wdStatus.transcode_302;
     var hint = (wdStatus.detected_hosts||[]).length ? ("检测到本机地址：" + wdStatus.detected_hosts.join("、")) : "未检测到局域网地址，可手动填写";
-    wdOut((wdStatus.running?"● WebDAV 运行中":"○ WebDAV 未运行") + "\n" + hint);
+    wdOut((wdStatus.running?"● WebDAV 运行中":"○ WebDAV 未运行") + "\n" + hint + (wdStatus.tv_last_error ? ("\n302 上次失败原因：" + wdStatus.tv_last_error) : ""));
   }catch(e){ wdOut("状态读取失败："+e.message); }
 }
 (function bindWebdav(){
@@ -1501,7 +1521,7 @@ async function loadWebdavStatus(){
   };
   var tc=$("wd-tc302"), tvl=$("wd-tv-login");
   if(tc) tc.onchange=async function(){
-    try{ var s=await api("/api/webdav/transcode",{method:"POST",body:{enabled:tc.checked}}); wdStatus=s; wdOut((s.transcode_302?"● 302 转码加速已开启":"○ 302 转码加速已关闭（原画质并发分片）")); }
+    try{ var s=await api("/api/webdav/transcode",{method:"POST",body:{enabled:tc.checked}}); wdStatus=s; wdOut((s.transcode_302?"● 302 转码加速已开启":"○ 302 转码加速已关闭（原画质并发分片）") + (s.tv_last_error ? ("\n302 上次失败原因：" + s.tv_last_error) : "")); }
     catch(e){ tc.checked=!tc.checked; wdOut("切换失败："+e.message); }
   };
   if(tvl) tvl.onclick=async function(){

@@ -38,13 +38,13 @@ half3 field(float2 uv) {
   half3 c = half3(0.0);
   float2 c1 = float2(0.18 + 0.06*sin(u_time*0.31), 0.22 + 0.05*cos(u_time*0.24));
   float d1 = length(uv - c1) / 0.42;
-  c += half3(0.98,0.45,0.72) * exp(-d1*d1*2.0);
+  c += half3(0.12,0.68,0.92) * exp(-d1*d1*2.0);
   float2 c2 = float2(0.82 + 0.05*cos(u_time*0.27), 0.30 + 0.06*sin(u_time*0.21));
   float d2 = length(uv - c2) / 0.46;
-  c += half3(0.35,0.62,1.00) * exp(-d2*d2*2.0);
+  c += half3(0.29,0.49,1.00) * exp(-d2*d2*2.0);
   float2 c3 = float2(0.50 + 0.07*sin(u_time*0.19), 0.88 + 0.04*cos(u_time*0.29));
   float d3 = length(uv - c3) / 0.40;
-  c += half3(0.62,0.48,1.00) * exp(-d3*d3*2.0);
+  c += half3(0.27,0.85,0.78) * exp(-d3*d3*2.0);
   return c;
 }
 
@@ -80,7 +80,7 @@ half4 main(float2 p) {
 `;
 
 /* ============================ 全屏光斑背景 ============================ */
-const ORB_HEX = ['#FF74B8', '#59A0FF', '#9B75FF', '#59D8E8', '#FFB05A', '#6BE0A0'];
+const ORB_HEX = ['#1D7CFF', '#43D4C8', '#6FA8FF', '#59E0D0', '#8BA8FF', '#B7ECFF'];
 const ORBS = [
   {x: 0.18, y: 0.24, r: 0.34, sx: 0.31, sy: 0.24},
   {x: 0.84, y: 0.32, r: 0.36, sx: 0.27, sy: 0.21},
@@ -105,7 +105,7 @@ function Orb({cx, cy, rad, color, dark, time, sx, sy, phase}: {
   // 派生自全局共享时钟，零额外 frame callback，UI 线程直驱 Skia prop。
   const driftX = useDerivedValue(() => cx + Math.sin(time.value * sx + phase) * 26);
   const driftY = useDerivedValue(() => cy + Math.cos(time.value * sy + phase) * 22);
-  const alpha = dark ? 0.34 : 0.46;
+  const alpha = dark ? 0.30 : 0.40;
   return (
     <Circle cx={driftX} cy={driftY} r={rad} opacity={1} blendMode={dark ? 'screen' : 'srcOver'}>
       <RadialGradient

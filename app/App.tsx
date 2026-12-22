@@ -155,7 +155,7 @@ export default function App() {
 
   if (!ready) {
     return (
-      <View style={[s.loading, {backgroundColor: '#0d1117'}]}>
+      <View style={[s.loading, {backgroundColor: '#EAF4FF'}]}>
         <Image source={require('./src/assets/icons/flux.png')} resizeMode="contain" style={s.bootLogo} />
         <Text style={s.bootBrand}>CLOUDSAVER</Text>
         <Text style={s.bootSub}>Your media, everywhere.</Text>
@@ -192,6 +192,6 @@ const s = StyleSheet.create({
   root: {flex: 1},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center'},
   bootLogo: {width: 96, height: 96, marginBottom: 20},
-  bootBrand: {color: '#6ee7b7', fontSize: 22, fontWeight: '800', letterSpacing: 2},
-  bootSub: {color: '#7d8b88', fontSize: 12, marginTop: 10, letterSpacing: 1},
+  bootBrand: {color: '#1D7CFF', fontSize: 22, fontWeight: '800', letterSpacing: 2},
+  bootSub: {color: '#647B92', fontSize: 12, marginTop: 10, letterSpacing: 1},
 });

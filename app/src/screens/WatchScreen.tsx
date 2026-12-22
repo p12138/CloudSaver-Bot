@@ -96,17 +96,28 @@ export default function WatchScreen({embedded = false, active = true}: {embedded
     const st = stats[item.keyword];
     return (
       <ScaleDecorator>
-        <View style={s.itemWrap}>
+        <View style={[
+          s.itemWrap,
+          isActive && {
+            zIndex: 20,
+            elevation: 0,
+            shadowColor: t.accent,
+            shadowOpacity: 0.32,
+            shadowRadius: 24,
+            shadowOffset: {width: 0, height: 12},
+          },
+        ]}>
           <TouchableOpacity
             activeOpacity={0.7}
             onLongPress={() => { tick(10); drag(); }}
             disabled={isActive}
             accessibilityRole="button"
             accessibilityLabel="按住拖动排序"
-            style={s.dragHandle}>
-            <Text style={s.dragHandleText}>⠿ 按住拖动 · {item.keyword}</Text>
+            style={[s.dragHandle, isActive && {backgroundColor: t.accent, opacity: 0.9}]}>
+            <Text style={[s.dragHandleText, isActive && {color: t.onAccent}]}>{isActive ? '⠿ 拖动中 · 松手保存顺序' : `⠿ 按住拖动 · ${item.keyword}`}</Text>
           </TouchableOpacity>
-          <Card>
+          <View style={isActive && {borderColor: t.accent}}>
+            <Card>
             <View style={s.cardHead}>
               <Text style={[s.kw, {color: t.text}]}>🔖 {item.keyword}</Text>
               <View style={[s.pill, {backgroundColor: item.enabled ? t.accent : t.ghost}]}>
@@ -125,7 +136,8 @@ export default function WatchScreen({embedded = false, active = true}: {embedded
               <Btn title="立即追更" kind="primary" onPress={() => run(item.keyword)} />
               <Btn title="删除" kind="danger" onPress={() => remove(item.keyword)} />
             </View>
-          </Card>
+            </Card>
+          </View>
         </View>
       </ScaleDecorator>
     );

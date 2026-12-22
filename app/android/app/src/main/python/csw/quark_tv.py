@@ -51,6 +51,21 @@ class QuarkTVError(RuntimeError):
     pass
 
 
+def _diag_fields(data: dict) -> str:
+    """提取错误响应里可用于定位的字段（只取诊断字段，不把 token 等敏感内容写进日志）。"""
+    node = data.get("data") if isinstance(data.get("data"), dict) else {}
+    parts = []
+    for key in ("code", "status", "errno", "error_code", "error_info", "message",
+                "device_limit", "max_devices", "limit"):
+        val = data.get(key)
+        if (val is None or val == "") and key in node:
+            val = node.get(key)
+        if val is None or val == "" or val == 0 or val == "0":
+            continue
+        parts.append("%s=%s" % (key, val))
+    return ", ".join(parts)
+
+
 class QuarkTV:
     def __init__(self, refresh_token: str = "", device_id: str = "", access_token: str = ""):
         self.refresh_token = str(refresh_token or "")
@@ -116,7 +131,14 @@ class QuarkTV:
             self.refresh()
             return self._request(pathname, method, params)
         if status >= 400 or errno != 0:
-            raise QuarkTVError(error_info or ("夸克TV 请求失败 status=%s errno=%s" % (status, errno)))
+            diag = _diag_fields(data)
+            detail = error_info or ("夸克TV 请求失败 status=%s errno=%s" % (status, errno))
+            try:
+                print("[CSW-TV] %s %s error: %s" % (method, pathname, diag or detail), flush=True)
+            except Exception:
+                pass
+            raise QuarkTVError("%s（接口 %s %s%s）" % (
+                detail, method, pathname, ("，" + diag) if diag else ""))
         return data
 
     def get_login_code(self):
@@ -178,7 +200,13 @@ class QuarkTV:
         if int(data.get("code") or 0) != 200 or not (refresh or access):
             detail = (str(node.get("error_info") or node.get("message") or "")
                       or str(data.get("message") or "") or "夸克TV 令牌交换失败")
-            raise QuarkTVError(detail)
+            body_diag = _diag_fields(data)
+            try:
+                print("[CSW-TV] POST /token error: %s" % (body_diag or detail), flush=True)
+            except Exception:
+                pass
+            raise QuarkTVError("%s（接口 POST /token%s）" % (
+                detail, ("，" + body_diag) if body_diag else ""))
         self.refresh_token = refresh or self.refresh_token
         self.access_token = access
         return self.refresh_token, access

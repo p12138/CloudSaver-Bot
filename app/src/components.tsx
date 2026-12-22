@@ -9,8 +9,9 @@ import {CloudLoader, RexAtmosphere} from './rexui';
 export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail, EmptyState, Skeleton} from './rexui';
 export {ToastBridge, useToast, ToastProvider} from './toast';
 
-/** 按压回弹 + 阴影同步收缩 + 触点光斑扩散（交互 1/2/3）。
- *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。 */
+/** 按压回弹 + 光晕阴影同步收缩 + 触点光斑跟随 + 玻璃反光浮起（交互 1/2/3）。
+ *  注意：transform 只能用数值，百分比字符串会在原生层抛错导致闪退。
+ *  阴影用彩色光晕 View 模拟，不用 elevation（规避 Android 白块）。 */
 export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
   children: React.ReactNode; onPress: () => void; disabled?: boolean;
   style?: any; activeOpacity?: number;
@@ -21,42 +22,60 @@ export function Press({children, onPress, disabled, style, activeOpacity = 1}: {
   const hy = useRef(new Animated.Value(0)).current;   // 触点 Y 定位光斑
   const hs = useRef(new Animated.Value(0.2)).current; // 光斑扩散 scale（数值，非百分比）
   const ho = useRef(new Animated.Value(0)).current;   // 光斑透明度
+  const float = useRef(new Animated.Value(0)).current; // 常态轻微浮起
   const R = 72; // 光斑直径 144
   const animate = (to: number) => Animated.spring(v, {
     toValue: to, useNativeDriver: false, speed: 28, bounciness: 7,
   }).start();
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(float, {toValue: 1, duration: 2200, useNativeDriver: false}),
+      Animated.timing(float, {toValue: 0, duration: 2200, useNativeDriver: false}),
+    ]));
+    a.start();
+    return () => a.stop();
+  }, [float]);
   const onIn = (e: any) => {
     if (!disabled) tick(8); // 按下即反馈（不是松手才震），手感跟手
     const loc = e && e.nativeEvent;
     hx.setValue((loc ? loc.locationX : 0) - R);
     hy.setValue((loc ? loc.locationY : 0) - R);
     hs.setValue(0.25);
-    ho.setValue(t.dark ? 0.30 : 0.22);
+    ho.setValue(t.dark ? 0.34 : 0.26);
     Animated.timing(hs, {toValue: 1.25, duration: 440, useNativeDriver: false}).start();
-    Animated.timing(ho, {toValue: t.dark ? 0.08 : 0.05, duration: 440, useNativeDriver: false}).start();
+    Animated.timing(ho, {toValue: t.dark ? 0.10 : 0.07, duration: 440, useNativeDriver: false}).start();
     animate(1);
   };
   const onOut = () => {
     Animated.timing(ho, {toValue: 0, duration: 180, useNativeDriver: false}).start();
     animate(0);
   };
-  const scale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.955]});
+  const scale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.94]});
+  const lift = float.interpolate({inputRange: [0, 1], outputRange: [0, -2]});
+  // 按下时压缩浮起位移与光晕，松手回弹；常态保持轻微浮起呼吸
+  const y = Animated.add(lift, v.interpolate({inputRange: [0, 1], outputRange: [0, 2]}));
+  const glowScale = v.interpolate({inputRange: [0, 1], outputRange: [1, 0.9]});
+  const glowOpacity = v.interpolate({inputRange: [0, 1], outputRange: [0.55, 0.2]});
   return (
     <Animated.View style={[
       {
-        transform: [{scale}],
-        // 根治 Android "字下白卡片"：彻底移除 elevation/shadow*，
-        // Android 会为任何带 elevation 的 View 合成一层浅色 surface，transparent 也挡不住。
-        // 立体层次改由内层组件自身的描边(borderColor/borderWidth)承担。
+        transform: [{scale}, {translateY: y}],
         backgroundColor: 'transparent',
-        borderRadius: 12, overflow: 'hidden',
+        borderRadius: 12,
       },
       style,
     ]}>
+      {/* 彩色光晕阴影：浮起时更明显，按下时收缩变淡（非 elevation，Android 安全） */}
+      <Animated.View pointerEvents="none" style={{
+        position: 'absolute', left: 0, right: 0, top: 4, bottom: -4,
+        borderRadius: 16, backgroundColor: t.glow,
+        opacity: glowOpacity, transform: [{scale: glowScale}],
+      }} />
       <TouchableOpacity
         disabled={disabled} activeOpacity={activeOpacity}
         onPress={onPress}
-        onPressIn={onIn} onPressOut={onOut}>
+        onPressIn={onIn} onPressOut={onOut}
+        style={{borderRadius: 12, overflow: 'hidden'}}>
         <Animated.View pointerEvents="none" style={{
           position: 'absolute', left: 0, top: 0, width: R * 2, height: R * 2,
           borderRadius: R, backgroundColor: t.accent, opacity: ho,
@@ -166,7 +185,7 @@ export function SectionTitle({children}: {children: React.ReactNode}) {
   );
 }
 
-/** 玻璃卡片：半透明面板 + 亮边框 + 内高光 + 发光阴影（交互 3） */
+/** 玻璃卡片：半透明面板 + 亮边框 + 内高光 + 极光反光 + 发光阴影（交互 3） */
 export function Card({children, onPress, glow}: {
   children: React.ReactNode; onPress?: () => void; glow?: boolean;
 }) {
@@ -177,13 +196,14 @@ export function Card({children, onPress, glow}: {
       {
         backgroundColor: t.panel,
         borderColor: glow ? t.accent : t.glassBorder,
-        shadowColor: glow ? t.accent : (t.dark ? '#000' : 'rgba(43,39,35,0.16)'),
-        shadowOpacity: glow ? 0.34 : (t.dark ? 0.5 : 0.12),
-        shadowRadius: glow ? 18 : 12,
-        elevation: glow ? 10 : 6,
+        shadowColor: glow ? t.accent : t.glow,
+        shadowOpacity: glow ? 0.22 : 0.08,
+        shadowRadius: glow ? 20 : 12,
+        elevation: 0,
       },
     ]}>
       <LiquidGlassFill radius={14} />
+      {/* 透明反光：左上镜面高光带，随卡片浮起常驻 */}
       <View pointerEvents="none" style={[s.cardHi, {backgroundColor: t.hi}]} />
       <View pointerEvents="none" style={[s.cardRail, {backgroundColor: glow ? t.accent : t.glassBorder}]} />
       {children}
@@ -334,38 +354,42 @@ export function Segmented({items, value, onChange}: {
   );
 }
 
-/** 选项卡片：选中时边框 + 图标 + 标题 + 徽章同步反馈（交互 4） */
+/** 选项卡片：选中时边框 + 背景 + 图标 + 标题 + 徽章整卡同步反馈（交互 4） */
 export function OptionCard({title, desc, icon, selected, badge, onPress, flex}: {
   title: string; desc?: string; icon?: string; selected: boolean; badge?: string; onPress: () => void; flex?: boolean;
 }) {
   const {theme: t} = useTheme();
   const scale = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    Animated.spring(scale, {toValue: selected ? 1.05 : 1, useNativeDriver: false, speed: 24, bounciness: 6}).start();
+    Animated.spring(scale, {toValue: selected ? 1.04 : 1, useNativeDriver: false, speed: 24, bounciness: 6}).start();
   }, [selected, scale]);
+  const badgeText = badge || (selected ? '已启用' : '未启用');
   return (
-    <Press onPress={onPress} style={{borderRadius: 12, marginBottom: 14, flex: flex ? 1 : undefined}}>
+    <Press onPress={onPress} style={{borderRadius: 14, marginBottom: 12, flex: flex ? 1 : undefined}}>
       <Animated.View style={[
         s.opt, {
-          backgroundColor: selected ? (t.dark ? 'rgba(79,209,197,.09)' : 'rgba(14,156,143,.07)') : t.ghost,
+          backgroundColor: selected ? t.overlay : t.ghost,
           borderColor: selected ? t.accent : t.glassBorder,
           shadowColor: selected ? t.accent : 'transparent',
-          shadowOpacity: selected ? 0.3 : 0, shadowRadius: 14, elevation: selected ? 8 : 0,
+          shadowOpacity: selected ? 0.20 : 0, shadowRadius: 16, elevation: selected ? 6 : 0,
           transform: [{scale}],
         },
       ]}>
+        <LiquidGlassFill radius={14} />
         <Text style={[s.optBadge, {
           color: selected ? t.onAccent : t.muted,
           backgroundColor: selected ? t.accent : t.ghost,
           borderColor: selected ? t.accent : t.line,
-        }]}>{badge || (selected ? '已启用' : '未启用')}</Text>
+        }]}>{badgeText}</Text>
         {icon ? (
           <View style={[s.optIcon, {backgroundColor: selected ? t.accent : t.overlay}]}>
             <Text style={[s.optIconText, {color: selected ? t.onAccent : t.muted}]}>{icon}</Text>
           </View>
         ) : null}
         <Text style={[s.optTitle, {color: selected ? t.accent : t.text}]}>{title}</Text>
-        {desc ? <Text style={[s.optDesc, {color: t.muted}]}>{desc}</Text> : null}
+        <Text style={[s.optDesc, {color: selected ? t.textDim : t.muted}]}>
+          {selected ? `已启用 · ${desc || '当前生效'}` : (desc || '点按启用')}
+        </Text>
       </Animated.View>
     </Press>
   );
