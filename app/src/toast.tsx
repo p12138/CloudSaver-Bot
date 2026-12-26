@@ -1,5 +1,6 @@
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import {View, Text, StyleSheet, Animated} from 'react-native';
+import {BlurView} from '@react-native-community/blur';
 import {useTheme} from './ThemeContext';
 
 type Tone = 'info' | 'ok' | 'err';
@@ -54,8 +55,12 @@ function ToastRow({item}: {item: ToastItem}) {
   }, [a]);
   const c = item.tone === 'err' ? t.danger : item.tone === 'ok' ? t.ok : t.accent;
   return (
-    <Animated.View style={[s.toast, {backgroundColor: t.panel, borderColor: c,
-      opacity: a, transform: [{scale: a}]}]}>
+    <Animated.View style={[s.toast, {opacity: a, transform: [{scale: a}]}]}>
+      {/* 清透玻璃遮罩：真实模糊 + 极淡白底，外缘一圈细亮光 */}
+      <BlurView style={[StyleSheet.absoluteFill, s.toastBlur]} blurType={t.dark ? 'dark' : 'light'} blurAmount={18}
+        reducedTransparencyFallbackColor={t.dark ? 'rgba(18,30,44,.72)' : 'rgba(255,255,255,.72)'} />
+      <View pointerEvents="none" style={[s.toastTint, {backgroundColor: t.dark ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.34)'}]} />
+      <View pointerEvents="none" style={s.toastHi} />
       <View style={[s.dot, {backgroundColor: c}]} />
       <Text style={[s.text, {color: t.text}]} numberOfLines={2}>{item.text}</Text>
     </Animated.View>
@@ -64,8 +69,12 @@ function ToastRow({item}: {item: ToastItem}) {
 
 const s = StyleSheet.create({
   viewport: {position: 'absolute', left: 0, right: 0, bottom: 34, alignItems: 'center', zIndex: 9999},
-  toast: {minWidth: '58%', maxWidth: '92%', borderRadius: 12, borderWidth: 1, flexDirection: 'row',
-    alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11, marginBottom: 8},
+  toast: {minWidth: '58%', maxWidth: '92%', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,.92)',
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11, marginBottom: 8, overflow: 'hidden',
+    shadowColor: '#1B3A5E', shadowOpacity: 0.18, shadowRadius: 14, shadowOffset: {width: 0, height: 6}},
+  toastBlur: {borderRadius: 16},
+  toastTint: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0},
+  toastHi: {position: 'absolute', top: 0, left: 14, right: 14, height: 1, backgroundColor: 'rgba(255,255,255,.95)'},
   dot: {width: 7, height: 7, borderRadius: 4, marginRight: 10},
   text: {flex: 1, fontSize: 13, fontWeight: '600'},
 });

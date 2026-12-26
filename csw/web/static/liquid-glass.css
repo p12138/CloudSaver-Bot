@@ -94,6 +94,8 @@ body > header{
 .liquid-glass{ background:transparent !important; }
 /* ---------- 网盘管理：超长列表会撑大 backdrop 采样区，关掉其 backdrop 折射（实测 3fps→131fps），玻璃观感靠边框/渐变/光斑保留 ---------- */
 #tab-drive .lg-backdrop{ backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
+/* ---------- 海报墙：长网格 + 懒加载高清封面会不断撑大 section 高度，ResizeObserver 反复重建全尺寸 SDF 位移图并做 backdrop 折射，滚动卡顿根因（同 #tab-drive 方案） ---------- */
+#tab-poster .lg-backdrop{ backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
 /* 但表单可读性：输入/下拉/输出保持实底 */
 input.liquid-glass, select.liquid-glass, textarea.liquid-glass{ background:var(--input-bg) !important; }
 

@@ -1,12 +1,15 @@
 import React, {useRef, useEffect, useState} from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Animated, StyleSheet, ActivityIndicator, ScrollView, PanResponder,
+  View, Text, TextInput, TouchableOpacity, Pressable, Animated, Easing, StyleSheet, ActivityIndicator, ScrollView, PanResponder,
 } from 'react-native';
 import {useTheme} from './ThemeContext';
 import {tick} from './haptics';
 import {LiquidGlassFill} from './liquid';
-import {CloudLoader, RexAtmosphere} from './rexui';
-export {Plate, SourceBadge, Toast, CloudLoader, CompactSheet, FeatureCard, HeatGrid, DashboardHero, MetricTile, FilterChip, ProgressRail, EmptyState, Skeleton} from './rexui';
+import JellySwitch from './JellySwitch';
+import {RexAtmosphere} from './rexui';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useNavigation} from '@react-navigation/native';
+export {CompactSheet, HeatGrid} from './rexui';
 export {ToastBridge, useToast, ToastProvider} from './toast';
 
 /** 按压回弹 + 光晕阴影同步收缩 + 触点光斑跟随 + 玻璃反光浮起（交互 1/2/3）。
@@ -134,22 +137,31 @@ export function TabIcon({kind, color, size = 22}: {kind: 'netdisk' | 'setting' |
 }
 
 /** 页面容器：深海渐变底（两层模拟）+ 顶部环境光 */
-export function Screen({children, title, right, topInset = true, embedded = false, scroll = true}: {
-  children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean; scroll?: boolean;
+export function Screen({children, title, right, topInset = true, embedded = false, scroll = true, bottomPad}: {
+  children: React.ReactNode; title?: string; right?: React.ReactNode; topInset?: boolean; embedded?: boolean; scroll?: boolean; bottomPad?: number;
 }) {
   const {theme: t} = useTheme();
+  const insets = useSafeAreaInsets();
+  const nav = useNavigation();
+  const showBack = !embedded && nav.canGoBack();
   return (
     <RexAtmosphere style={s.screen}>
-      {title && !embedded ? (
-        <View style={[s.header, {borderBottomColor: t.line, backgroundColor: t.bg2}]}>
-          <Text style={[s.headerText, {color: t.text}]}>{title}</Text>
-          {right}
+      {showBack || right ? (
+        <View style={[s.topBarRow, {paddingTop: insets.top + 10, paddingHorizontal: 14}]}>
+          {showBack ? (
+            <Pressable onPress={() => nav.goBack()} hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+              style={[s.backCircle, {backgroundColor: t.panel, borderColor: t.glassBorder}]} accessibilityLabel="返回">
+              <Text style={[s.backGlyph, {color: t.text}]}>‹</Text>
+            </Pressable>
+          ) : <View />}
+          {right ? <View>{right}</View> : null}
         </View>
       ) : null}
       {scroll ? (
         <ScrollView style={s.scroll} contentContainerStyle={[
-          s.scrollContent, !embedded && topInset ? {paddingTop: 72} : null,
-        ]}>{children}</ScrollView>
+          s.scrollContent, !embedded && topInset ? {paddingTop: (showBack ? 8 : insets.top + 16)} : null,
+          bottomPad !== undefined ? {paddingBottom: bottomPad} : null,
+        ]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       ) : (
         <View style={s.scroll}>{children}</View>
       )}
@@ -185,73 +197,119 @@ export function SectionTitle({children}: {children: React.ReactNode}) {
   );
 }
 
-/** 玻璃卡片：半透明面板 + 亮边框 + 内高光 + 极光反光 + 发光阴影（交互 3） */
-export function Card({children, onPress, glow}: {
-  children: React.ReactNode; onPress?: () => void; glow?: boolean;
-}) {
-  const {theme: t} = useTheme();
-  const inner = (
-    <View style={[
-      s.card,
-      {
-        backgroundColor: t.panel,
-        borderColor: glow ? t.accent : t.glassBorder,
-        shadowColor: glow ? t.accent : t.glow,
-        shadowOpacity: glow ? 0.22 : 0.08,
-        shadowRadius: glow ? 20 : 12,
-        elevation: 0,
-      },
-    ]}>
-      <LiquidGlassFill radius={14} />
-      {/* 透明反光：左上镜面高光带，随卡片浮起常驻 */}
-      <View pointerEvents="none" style={[s.cardHi, {backgroundColor: t.hi}]} />
-      <View pointerEvents="none" style={[s.cardRail, {backgroundColor: glow ? t.accent : t.glassBorder}]} />
-      {children}
-    </View>
-  );
-  if (!onPress) return inner;
-  return <Press onPress={onPress} style={{borderRadius: 14}}>{inner}</Press>;
-}
 
-/** 数据卡：大数字 + 小标签 */
-export function StatCard({label, sub, value, unit, tone = 'accent'}: {
-  label: string; sub?: string; value: string; unit?: string; tone?: 'accent' | 'gold' | 'ok';
-}) {
-  const {theme: t} = useTheme();
-  const color = tone === 'gold' ? t.gold : tone === 'ok' ? t.ok : t.accent;
-  return (
-    <Card>
-      <Text style={[s.statLabel, {color: t.text}]}>{label}</Text>
-      {sub ? <Text style={[s.statSub, {color: t.muted}]}>{sub}</Text> : null}
-      <Text style={[s.statNum, {color}]}>{value}{unit ? <Text style={s.statUnit}> {unit}</Text> : null}</Text>
-    </Card>
-  );
-}
 
-export function Btn({title, onPress, kind = 'default', loading, disabled}: {
+
+
+/* 按钮：纯白玻璃遮罩（高对比度）+ 水滴触感
+ *  外观：纯白 1→.97 + 外侧中性暗轮廓 1px 托住白亮边 + 顶高光 + 单层柔影（无下部硬线）。
+ *  字色：危险（删除/解绑等）红色；其余默认黑（深色主题浅字），点按后变橙 #D95F08。
+ *  动效：按下 1→.91（95ms）+ 涟漪扩散（560ms）+ 最小停留 130ms → 松手 .91→1（680ms 柔和拖尾，无硬性回弹/无 1.10 过冲）+ 橙色余温 680ms 渐退。 */
+export function Btn({title, onPress, kind = 'default', loading, disabled, compact = false, lite = false}: {
   title: string; onPress: () => void; kind?: 'default' | 'primary' | 'danger' | 'glass' | 'amber';
-  loading?: boolean; disabled?: boolean;
+  loading?: boolean; disabled?: boolean; compact?: boolean; lite?: boolean;
 }) {
   const {theme: t} = useTheme();
-  const primary = kind === 'primary';
+  const scale = useRef(new Animated.Value(1)).current;
+  const rip = useRef(new Animated.Value(0)).current;
+  const [hot, setHot] = useState(false);
+  const pressToken = useRef(0);
+  const hotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
+  const downAt = useRef(0);
+
+  useEffect(() => () => { if (hotTimer.current) clearTimeout(hotTimer.current); }, []);
+
+  const pressIn = () => {
+    pressToken.current += 1;
+    downAt.current = Date.now();
+    if (hotTimer.current) { clearTimeout(hotTimer.current); hotTimer.current = null; }
+    animRef.current?.stop();
+    setHot(false);
+    animRef.current = Animated.timing(scale, {
+      toValue: 0.91, duration: 95,
+      easing: Easing.bezier(0.3, 0.8, 0.4, 1), useNativeDriver: true,
+    });
+    animRef.current.start();
+    rip.setValue(0);
+    Animated.timing(rip, {toValue: 1, duration: 560,
+      easing: Easing.bezier(0.16, 0.7, 0.3, 1), useNativeDriver: true}).start();
+  };
+  const pressOut = () => {
+    const tok = ++pressToken.current;
+    const wait = Math.max(0, 130 - (Date.now() - downAt.current));
+    const go = () => {
+      if (tok !== pressToken.current) return;
+      setHot(true);
+      animRef.current?.stop();
+      animRef.current = Animated.timing(scale, {
+        toValue: 1, duration: 680,
+        easing: Easing.bezier(0.22, 0.61, 0.36, 1), useNativeDriver: true,
+      });
+      animRef.current.start();
+      if (hotTimer.current) clearTimeout(hotTimer.current);
+      hotTimer.current = setTimeout(() => { if (tok === pressToken.current) setHot(false); }, 680);
+    };
+    if (wait > 0) setTimeout(go, wait); else go();
+  };
+
   const danger = kind === 'danger';
-  const amber = kind === 'amber';
-  // default / glass 统一为「透明底 + 青色描边 + 青字」，彻底去掉浅灰白底（白条根源）
-  const bg = primary ? t.accent : danger ? t.danger
-    : amber ? (t.dark ? 'rgba(200,200,200,.16)' : 'rgba(0,0,0,.12)')
-    : 'transparent';
-  const color = primary || danger ? t.onAccent : amber ? t.gold : t.accent;
-  const border = primary ? t.accent : danger ? t.danger : amber ? t.gold : t.accent;
+  const baseInk = danger ? (t.dark ? '#FF9A93' : '#D4383C') : (t.dark ? '#F0F7FF' : '#111C29');
+  const ink = danger ? baseInk : (hot ? '#D95F08' : baseInk);
+  const r = compact ? 13 : 16;
+  const light = !t.dark;
+
+  // lite：列表行内极简按钮，保持单色底 + 细边、无柔影/涟漪层/暗轮廓层（方案 A 视图树减重不破坏）；
+  // 但补回点按反馈：绑定 pressIn/pressOut → 原生驱动按下缩放 .91、松手 680ms 柔和回落、点按变橙 680ms，并加按下轻震动。
+  if (lite) {
+    const litePressIn = () => { tick(6); pressIn(); };
+    return (
+      <Pressable onPress={onPress} onPressIn={litePressIn} onPressOut={pressOut} disabled={disabled || loading}
+        style={{opacity: disabled ? 0.48 : 1}}>
+        <Animated.View style={[s.glassBtn, compact && s.glassBtnCompact, {
+          borderRadius: r,
+          backgroundColor: light ? 'rgba(255,255,255,.96)' : 'rgba(36,60,84,.90)',
+          borderColor: light ? 'rgba(15,32,56,.12)' : 'rgba(255,214,176,.42)',
+          elevation: 0,
+          transform: [{scale}],
+        }]}>
+          {loading ? <ActivityIndicator color={ink} size="small" /> :
+            <Text style={[s.tapLabel, {color: ink}, compact && {fontSize: 12}]}>{title}</Text>}
+        </Animated.View>
+      </Pressable>
+    );
+  }
+
   return (
-    <Press onPress={onPress} disabled={disabled || loading}
-      style={{opacity: disabled ? 0.5 : 1, borderRadius: 11}}>
-      <View style={[s.btn, {backgroundColor: bg, borderColor: border,
-        shadowColor: primary ? t.accent : 'transparent',
-        shadowOpacity: primary ? 0.3 : 0, shadowRadius: 12, elevation: primary ? 8 : 0}]}>
-        {loading ? <ActivityIndicator color={color} size="small" /> :
-          <Text style={[s.btnText, {color}]}>{title}</Text>}
-      </View>
-    </Press>
+    <Pressable onPress={onPress} onPressIn={pressIn} onPressOut={pressOut}
+      disabled={disabled || loading}
+      style={{opacity: disabled ? 0.48 : 1}}>
+      <Animated.View style={[s.glassBtn, compact && s.glassBtnCompact, {
+        borderRadius: r,
+        backgroundColor: light ? 'rgba(255,255,255,.97)' : 'rgba(52,78,106,.96)',
+        borderColor: light ? '#FFFFFF' : 'rgba(255,214,176,.46)',
+        elevation: 0,
+        transform: [{scale}],
+        shadowColor: light ? '#101A2A' : '#000000',
+        shadowOpacity: light ? 0.34 : 0.58,
+        shadowRadius: 8.5,
+        shadowOffset: {width: 0, height: 4},
+      }]}>
+        {/* 外侧中性暗轮廓 1px 托住白亮边（RN 无 outline，绝对定位外扩 1px 描边层） */}
+        <View pointerEvents="none" style={[s.btnRim, {
+          borderRadius: r + 1,
+          borderColor: light ? 'rgba(28,34,44,.16)' : 'rgba(0,0,0,.48)',
+        }]} />
+        {/* 水滴涟漪：从中心扩散的半透明水波环，原生驱动零重渲染 */}
+        <Animated.View pointerEvents="none" style={[s.btnRip, {
+          opacity: rip.interpolate({inputRange: [0, 0.55, 1], outputRange: [0.55, 0.3, 0]}),
+          transform: [{scale: rip.interpolate({inputRange: [0, 1], outputRange: [0.12, 1]})}],
+          borderColor: 'rgba(255,255,255,.6)',
+        }]} />
+        {loading ? <ActivityIndicator color={ink} size="small" /> :
+          <Text style={[s.tapLabel, {color: ink}, compact && {fontSize: 12}]}>{title}</Text>}
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -286,215 +344,17 @@ export function Row({label, value}: {label: string; value: React.ReactNode}) {
   );
 }
 
-/** 低调内联提示：小圆点 + 小字，无白底色条，不再像一块大白条 */
-export function Notice({text, tone = 'info'}: {text: string; tone?: 'info' | 'err' | 'ok'}) {
-  const {theme: t} = useTheme();
-  const color = tone === 'err' ? t.danger : tone === 'ok' ? t.ok : t.muted;
-  return (
-    <View style={s.notice}>
-      <View style={[s.noticeDot, {backgroundColor: color}]} />
-      <Text style={[s.noticeText, {color}]}>{text}</Text>
-    </View>
-  );
-}
 
-/** 标签切换：平滑滑动 + 选中发光（交互 7），transform 数值化 */
-export function Segmented({items, value, onChange}: {
-  items: {key: string; label: string}[];
-  value: string;
-  onChange: (k: string) => void;
-}) {
-  const {theme: t} = useTheme();
-  const [barWidth, setBarWidth] = React.useState(0);
-  const idx = Math.max(0, items.findIndex(it => it.key === value));
-  const slide = useRef(new Animated.Value(idx)).current;
-  useEffect(() => {
-    Animated.spring(slide, {toValue: idx, useNativeDriver: true, speed: 22, bounciness: 4}).start();
-  }, [idx, slide]);
-  const onChangeRef = React.useRef(onChange);
-  onChangeRef.current = onChange;
-  const pan = React.useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_e: any, g: any) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
-    onPanResponderRelease: (_e: any, g: any) => {
-      const cur = Math.max(0, items.findIndex(it => it.key === value));
-      if (g.dx < -28 && cur < items.length - 1) { tick(8); onChangeRef.current(items[cur + 1].key); }
-      else if (g.dx > 28 && cur > 0) { tick(8); onChangeRef.current(items[cur - 1].key); }
-    },
-  }), [items, value]);
-  const n = Math.max(1, items.length);
-  const itemW = barWidth > 0 ? (barWidth - 6) / n : 0;
-  const indicatorX = slide.interpolate({
-    inputRange: items.map((_, i) => i),
-    outputRange: items.map((_, i) => i * itemW),
-  });
-  return (
-    <View {...pan.panHandlers} onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
-      style={[s.segment, {backgroundColor: 'transparent', borderColor: t.accent}]}>
-      <Animated.View style={[s.segIndicator, {
-        backgroundColor: t.accent, width: itemW,
-        shadowColor: t.accent, shadowOpacity: 0.32, shadowRadius: 12, elevation: 0,
-        transform: [{translateX: indicatorX}],
-      }]} />
-      {items.map(it => {
-        const active = it.key === value;
-        return (
-          <Press key={it.key} onPress={() => onChange(it.key)} style={{flex: 1, borderRadius: 8}}>
-            <View style={[s.segItem, {
-              borderWidth: active ? 0 : 1,
-              borderColor: t.accent,
-              borderRadius: 8,
-            }]}>
-              <Text style={[s.segText, {color: active ? t.onAccent : t.accent}]}>{it.label}</Text>
-            </View>
-          </Press>
-        );
-      })}
-    </View>
-  );
-}
+
+
 
 /** 选项卡片：选中时边框 + 背景 + 图标 + 标题 + 徽章整卡同步反馈（交互 4） */
-export function OptionCard({title, desc, icon, selected, badge, onPress, flex}: {
-  title: string; desc?: string; icon?: string; selected: boolean; badge?: string; onPress: () => void; flex?: boolean;
-}) {
-  const {theme: t} = useTheme();
-  const scale = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    Animated.spring(scale, {toValue: selected ? 1.04 : 1, useNativeDriver: false, speed: 24, bounciness: 6}).start();
-  }, [selected, scale]);
-  const badgeText = badge || (selected ? '已启用' : '未启用');
-  return (
-    <Press onPress={onPress} style={{borderRadius: 14, marginBottom: 12, flex: flex ? 1 : undefined}}>
-      <Animated.View style={[
-        s.opt, {
-          backgroundColor: selected ? t.overlay : t.ghost,
-          borderColor: selected ? t.accent : t.glassBorder,
-          shadowColor: selected ? t.accent : 'transparent',
-          shadowOpacity: selected ? 0.20 : 0, shadowRadius: 16, elevation: selected ? 6 : 0,
-          transform: [{scale}],
-        },
-      ]}>
-        <LiquidGlassFill radius={14} />
-        <Text style={[s.optBadge, {
-          color: selected ? t.onAccent : t.muted,
-          backgroundColor: selected ? t.accent : t.ghost,
-          borderColor: selected ? t.accent : t.line,
-        }]}>{badgeText}</Text>
-        {icon ? (
-          <View style={[s.optIcon, {backgroundColor: selected ? t.accent : t.overlay}]}>
-            <Text style={[s.optIconText, {color: selected ? t.onAccent : t.muted}]}>{icon}</Text>
-          </View>
-        ) : null}
-        <Text style={[s.optTitle, {color: selected ? t.accent : t.text}]}>{title}</Text>
-        <Text style={[s.optDesc, {color: selected ? t.textDim : t.muted}]}>
-          {selected ? `已启用 · ${desc || '当前生效'}` : (desc || '点按启用')}
-        </Text>
-      </Animated.View>
-    </Press>
-  );
-}
-
-/** 开关 */
 export function Toggle({value, onChange, label}: {value: boolean; onChange: (v: boolean) => void; label?: string}) {
-  const {theme: t} = useTheme();
-  const x = useRef(new Animated.Value(value ? 20 : 0)).current;
-  useEffect(() => { Animated.spring(x, {toValue: value ? 20 : 0, useNativeDriver: false, speed: 30, bounciness: 4}).start(); }, [value, x]);
-  return (
-    <TouchableOpacity onPressIn={() => tick(8)} onPress={() => onChange(!value)} style={s.toggleRow}>
-      {label ? <Text style={[s.toggleLabel, {color: t.text}]}>{label}</Text> : null}
-      <View style={[s.switch, {backgroundColor: value ? t.accent : t.line}]}>
-        <Animated.View style={[s.knob, {transform: [{translateX: x}]}]} />
-      </View>
-    </TouchableOpacity>
-  );
+  return <JellySwitch value={value} onChange={onChange} label={label} />;
 }
 
 /** 购物车确认按钮：图标→对勾 + 角标弹跳 + 颜色跃迁（交互 6）。
  *  双模式：传 added 则受控（用于结果行逐条转存），不传则内部自管理。 */
-export function CartButton({onAdd, label = '加入转存车', added: addedProp, busy, compact}: {
-  onAdd: () => void; label?: string;
-  added?: boolean; busy?: boolean; compact?: boolean;
-}) {
-  const {theme: t} = useTheme();
-  const [selfAdded, setSelfAdded] = useState(false);
-  const [count, setCount] = useState(0);
-  const pop = useRef(new Animated.Value(1)).current;
-  const added = addedProp !== undefined ? addedProp : selfAdded;
-  const bump = () => { pop.setValue(1.5); Animated.spring(pop, {toValue: 1, useNativeDriver: false, speed: 26, bounciness: 8}).start(); };
-  const tap = () => {
-    if (busy) return;
-    if (addedProp === undefined) {
-      const next = !selfAdded;
-      setSelfAdded(next);
-      setCount(c => Math.max(0, c + (next ? 1 : -1)));
-    }
-    bump();
-    onAdd();
-  };
-  const text = busy ? '转存中…' : (added ? (compact ? '已存' : '✓ 已加入转存车') : (compact ? '转存' : label));
-  return (
-    <Press onPress={tap} style={{borderRadius: 11, minWidth: compact ? 62 : 168}}>
-      <View style={[s.btn, {
-        backgroundColor: added ? (t.dark ? 'rgba(95,208,155,.18)' : 'rgba(30,156,107,.12)') : t.ghost,
-        borderColor: added ? t.ok : t.glassBorder,
-        paddingVertical: compact ? 7 : 11, paddingHorizontal: compact ? 10 : 16, minHeight: compact ? 34 : 44,
-      }]}>
-        {!compact ? (
-          <Animated.View style={{transform: [{scale: pop}], position: 'absolute', right: 10, top: -8}}>
-            {count > 0 ? <View style={[s.cartCount, {backgroundColor: t.gold}]}>
-              <Text style={s.cartCountText}>{count}</Text>
-            </View> : null}
-          </Animated.View>
-        ) : null}
-        <Text style={[s.btnText, {color: added ? t.ok : t.gold, fontSize: compact ? 12 : 14}]}>
-          {busy ? '' : (added ? '✓ ' : '＋ ')}{text}
-        </Text>
-      </View>
-    </Press>
-  );
-}
-
-/** 搜索图标平滑展开成输入框（交互 8），展开不丢浏览位置。
- *  展开后图标兼作提交按钮，busy 时显示转圈。 */
-export function SearchExpand({placeholder = '搜索资源 / 关键词', onSubmit, busy}: {
-  placeholder?: string; onSubmit?: (q: string) => void; busy?: boolean;
-}) {
-  const {theme: t} = useTheme();
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const width = useRef(new Animated.Value(44)).current;
-  const op = useRef(new Animated.Value(0)).current;
-  const submit = () => { if (q.trim() && onSubmit) onSubmit(q.trim()); };
-  const collapse = () => {
-    Animated.spring(width, {toValue: 44, useNativeDriver: false, speed: 20, bounciness: 3}).start();
-    Animated.timing(op, {toValue: 0, duration: 200, useNativeDriver: false}).start();
-    setOpen(false);
-  };
-  const onIcon = () => {
-    if (!open) {
-      Animated.spring(width, {toValue: 240, useNativeDriver: false, speed: 20, bounciness: 3}).start();
-      Animated.timing(op, {toValue: 1, duration: 240, useNativeDriver: false}).start();
-      setOpen(true);
-    } else submit();
-  };
-  return (
-    <View style={[s.search, {borderColor: open ? t.accent : t.glassBorder, backgroundColor: t.panel}]}>
-      <TouchableOpacity onPressIn={() => tick(8)} onPress={onIcon} style={s.searchIcon}>
-        <Text style={{fontSize: 18, color: t.accent}}>{busy ? '◌' : '⌕'}</Text>
-      </TouchableOpacity>
-      <Animated.View style={{width, opacity: op}}>
-        {open ? <TextInput autoFocus value={q} onChangeText={setQ} placeholder={placeholder}
-          placeholderTextColor={t.muted} style={[s.searchInput, {color: t.text}]}
-          onSubmitEditing={submit}
-          onBlur={() => { if (!q) collapse(); }} /> : null}
-      </Animated.View>
-    </View>
-  );
-}
-
-/** 悬浮收纳菜单：一个主按钮展开多项操作（交互 9）。
- *  斜向扇面展开——各操作绝对定位到同一点后按 idx 错开，绝重叠；展开加遮罩点空白收起。 */
 export function FabMenu({actions}: {actions: {label: string; icon: string; onPress: () => void}[]}) {
   const {theme: t} = useTheme();
   const [open, setOpen] = useState(false);
@@ -544,69 +404,21 @@ export function FabMenu({actions}: {actions: {label: string; icon: string; onPre
 /** 加载 → 完成自然过渡（交互 10）。
  *  running=true 开始，转 false 后保证至少展示 minShow、完成态停留 doneHold 才隐藏，
  *  避免搜索太快时一闪而过。 */
-export function LoadDone({duration = 1600, doneText = '扫描完成', running = true,
-  minShow = 900, doneHold = 700}: {
-  duration?: number; doneText?: string; running?: boolean; minShow?: number; doneHold?: number;
-}) {
-  const {theme: t} = useTheme();
-  const [pct, setPct] = useState(0);
-  const [done, setDone] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const started = useRef(Date.now());
-  const prevRunning = useRef(running);
-  // running 上升沿：重置并开始一轮展示
-  useEffect(() => {
-    if (running && !prevRunning.current) {
-      started.current = Date.now();
-      setPct(0); setDone(false); setVisible(true);
-    }
-    prevRunning.current = running;
-  }, [running]);
-  // 进度推进（完成后停止定时器）
-  useEffect(() => {
-    if (done || !visible) return;
-    const timer = setInterval(() => {
-      setPct(Math.min(100, ((Date.now() - started.current) / duration) * 100));
-    }, 60);
-    return () => clearInterval(timer);
-  }, [duration, done, visible]);
-  // running 下降沿：补足最小展示时长 → 切完成态 → 停留后隐藏
-  useEffect(() => {
-    if (running || !visible) return;
-    const wait = Math.max(0, minShow - (Date.now() - started.current));
-    let t2: any;
-    const t1 = setTimeout(() => {
-      setPct(100); setDone(true);
-      t2 = setTimeout(() => setVisible(false), doneHold);
-    }, wait);
-    return () => { clearTimeout(t1); if (t2) clearTimeout(t2); };
-  }, [running, visible, minShow, doneHold]);
-  if (!visible) return null;
-  return (
-    <View style={[s.loader, {backgroundColor: t.ghost, borderColor: t.glassBorder}]}>
-      {!done ? (
-        <>
-          <CloudLoader label="处理中" />
-          {[0.72, 0.46, 0.88].map((w, i) => (
-            <View key={i} style={[s.skLine, {width: `${Math.round(w * 100)}%`, backgroundColor: t.overlay}]} />
-          ))}
-          <View style={[s.progress, {backgroundColor: t.overlay}]}>
-            <View style={[s.progressFill, {width: `${pct}%`, backgroundColor: t.accent}]} />
-          </View>
-        </>
-      ) : (
-        <View style={s.doneView}>
-          <View style={[s.doneCheck, {backgroundColor: t.dark ? 'rgba(95,208,155,.14)' : 'rgba(30,156,107,.10)', borderColor: t.ok}]}>
-            <Text style={{color: t.ok, fontSize: 22}}>✓</Text>
-          </View>
-          <Text style={[s.doneText, {color: t.text}]}>{doneText}</Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
+  topBarRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6},
+  backCircle: {width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
+  backGlyph: {fontSize: 28, lineHeight: 40, marginTop: 2, paddingLeft: 3, textAlign: 'center', transform: [{translateX: -8}, {translateY: -5}]},
+  // v16 玻璃镜片按钮（dock 镜片同款配方）
+  glassBtn: {borderRadius: 16, paddingVertical: 13, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center',
+    minHeight: 50, borderWidth: 1, elevation: 0, overflow: 'visible'},
+  glassBtnShadowFar: {...StyleSheet.absoluteFillObject},
+  glassBtnShadowNear: {...StyleSheet.absoluteFillObject},
+  glassBtnCompact: {minHeight: 40, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 13},
+  glassBtnFill: {position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden'},
+  btnRim: {...StyleSheet.absoluteFillObject, margin: -1, borderWidth: 1},
+  btnRip: {position: 'absolute', width: 180, height: 180, borderRadius: 90, marginLeft: -90, marginTop: -90,
+    left: '50%', top: '50%', borderWidth: 1, backgroundColor: 'rgba(255,255,255,.22)'},
+  tapLabel: {fontSize: 14, fontWeight: '700'},
   segment: {flexDirection: 'row', borderWidth: 1, borderRadius: 14, padding: 4,
     marginHorizontal: 14, marginTop: 10, marginBottom: 8, position: 'relative', overflow: 'hidden'},
   segIndicator: {position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 10, opacity: 1},
@@ -673,7 +485,7 @@ const s = StyleSheet.create({
   fabLabel: {position: 'absolute', top: 50, left: 0, width: 64, fontSize: 11, fontWeight: '600', textAlign: 'center'},
   fabSub: {width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   fabMain: {width: 54, height: 54, borderRadius: 27, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
-  fabMainIcon: {fontSize: 28, fontWeight: '300', lineHeight: 30},
+  fabMainIcon: {fontSize: 28, fontWeight: '300', lineHeight: 30, textAlign: 'center'},
   loader: {borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 12},
   skLine: {height: 12, borderRadius: 6, marginBottom: 10},
   progress: {height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 6},

@@ -1,4 +1,4 @@
-// 品牌图标系统：4 套「黑底流光白云」图标（青白/紫粉/金橙/冰蓝流光）
+// 品牌图标系统：4 套「彻底重绘」图标（轨道环 / 折射棱镜 / 云栈 / 汇聚信号）
 // 与 Android 桌面 launcher 图标同源——同一张 PNG 同时供桌面与应用内使用，保证 100% 一致。
 // 切换：应用内立即预览 + AsyncStorage 持久化；桌面图标在下次冷启动时才切换（重启生效）。
 import React, {createContext, useContext, useEffect, useState} from 'react';
@@ -20,10 +20,10 @@ export interface BrandIcon {
 }
 
 export const BRAND_ICONS: Record<BrandKey, BrandIcon> = {
-  flux: {key: 'flux', name: '流光云', sub: 'FLUX CLOUD', emoji: '☁', glyph: '✦'},
-  aurora: {key: 'aurora', name: '极光云', sub: 'AURORA', emoji: '🌌', glyph: '✧'},
-  ember: {key: 'ember', name: '熔金云', sub: 'EMBER CLOUD', emoji: '🔥', glyph: '◆'},
-  glacier: {key: 'glacier', name: '冰川云', sub: 'GLACIER', emoji: '❄', glyph: '◈'},
+  flux: {key: 'flux', name: '轨道环', sub: 'ORBIT', emoji: '◎', glyph: '◉'},
+  aurora: {key: 'aurora', name: '折射棱镜', sub: 'PRISM', emoji: '◇', glyph: '◇'},
+  ember: {key: 'ember', name: '云栈', sub: 'CLOUD STACK', emoji: '☁', glyph: '▤'},
+  glacier: {key: 'glacier', name: '汇聚信号', sub: 'SIGNAL FOLD', emoji: '➤', glyph: '➤'},
 };
 
 export const BRAND_ORDER: BrandKey[] = ['flux', 'aurora', 'ember', 'glacier'];
@@ -73,7 +73,7 @@ export function BrandGlyph({iconKey, size = 38}: {iconKey?: BrandKey; size?: num
     <View style={[bs.base, {
       width: size, height: size, borderRadius: Math.round(size * 0.24),
       borderColor: t.dark ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.12)',
-      backgroundColor: t.dark ? '#000000' : '#000000',
+      backgroundColor: 'transparent',
       shadowColor: t.accent, shadowOpacity: 0.28, shadowRadius: 12, elevation: 4,
     }]}>
       <Image source={ICON_IMG[key] || ICON_IMG.flux} resizeMode="contain"
@@ -82,7 +82,7 @@ export function BrandGlyph({iconKey, size = 38}: {iconKey?: BrandKey; size?: num
   );
 }
 
-/** 4 套图标横排切换器（设置页/顶部用） */
+
 export function BrandSwitcher({compact = false}: {compact?: boolean}) {
   const {theme: t} = useTheme();
   const {icon, setIcon} = useBrand();

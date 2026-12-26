@@ -3,7 +3,8 @@ import {View, Text, TouchableOpacity, ScrollView, StyleSheet} from 'react-native
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {tick} from '../haptics';
-import {Screen, Card, Btn, Field, PanelHead, Toggle, ToastBridge} from '../components';
+import {Screen, Btn, Field, PanelHead, Toggle, ToastBridge} from '../components';
+import GlassBottomBar, {glassLensStyle} from '../GlassBottomBar';
 
 export default function ModelScreen() {
   const {theme: t} = useTheme();
@@ -48,10 +49,11 @@ export default function ModelScreen() {
   };
 
   return (
-    <Screen title="模型配置" topInset={false}>
+    <View style={{flex: 1}}>
+    <Screen title="模型配置" topInset={false} bottomPad={112}>
       <PanelHead eyebrow="AI Engine" title="模型配置"
         desc="接入大模型，让 CloudSaver 理解自然语言指令。" />
-      <Card glow>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Toggle label="启用 AI 对话" value={enabled} onChange={setEnabled} />
 
         {presets.length ? <ScrollView horizontal style={s.presets}>
@@ -76,14 +78,15 @@ export default function ModelScreen() {
           </TouchableOpacity>)}
         </ScrollView> : null}
 
-        <View style={s.btnRow}>
-          <Btn title="拉取模型" kind="glass" onPress={fetchModels} />
-          <Btn title="保存" kind="primary" onPress={save} />
-          <Btn title="测试" onPress={test} />
-        </View>
-      </Card>
+      </View>
       <ToastBridge text={msg} tone={tone} />
     </Screen>
+    <GlassBottomBar>
+      <Btn compact title="拉取模型" kind="glass" onPress={fetchModels} />
+      <Btn compact title="测试" onPress={test} />
+      <Btn compact title="保存" kind="primary" onPress={save} />
+    </GlassBottomBar>
+    </View>
   );
 }
 

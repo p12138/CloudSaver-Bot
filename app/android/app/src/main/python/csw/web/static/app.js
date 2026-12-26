@@ -421,7 +421,7 @@ document.querySelectorAll("nav button").forEach((button) => {
 
 /* ---------- 海报墙 ---------- */
 const POSTER_TAGS = ["热门", "最新", "豆瓣高分", "经典", "冷门佳片"];
-let posterSrc = "search", posterItems = [], posterTag = "热门", posterLoading = false;
+let posterSrc = "search", posterItems = [], posterTag = "热门", posterLoading = false, posterStart = 0;
 function posterTier(rate) {
   const v = parseFloat(rate);
   if (isNaN(v)) return null;
@@ -461,25 +461,30 @@ function posterColsSet(value) {
   try { const st = window.localStorage; if (st) st.setItem("csw-poster-cols", String(posterCols)); } catch (e) {}
   posterColsApply();
 }
-function posterRender() {
+function posterRender(appendFrom) {
   const grid = $("poster-grid");
   if (!posterItems.length) { grid.innerHTML = `<p class="muted" style="grid-column:1/-1">暂无海报，换个关键词或数据源试试</p>`; return; }
-  grid.innerHTML = posterItems.map((it, i) => {
+  const renderOne = (it, i) => {
     const tier = posterTier(it.rate);
     const srcLabel = it.source === "tmdb" ? "TMDB" : (it.source || "豆瓣").startsWith("douban") ? "豆瓣" : it.source;
     return `<div class="poster-card">
-      ${it.poster_url ? `<img class="poster-cover" src="${posterEsc(it.poster_url)}" alt="${posterEsc(it.title)}" loading="lazy">` : `<div class="poster-cover poster-nocover">无海报</div>`}
+      ${it.poster_url ? `<img class="poster-cover" src="${posterEsc(it.poster_url)}" alt="${posterEsc(it.title)}" loading="lazy" decoding="async" width="200" height="300">` : `<div class="poster-cover poster-nocover">无海报</div>`}
       ${tier ? `<span class="poster-badge ${tier.cls}">${tier.label} ${posterEsc(it.rate)}</span>` : ""}
       <div class="poster-meta"><b title="${posterEsc(it.title)}">${posterEsc(it.title)}</b><small>${[it.year, srcLabel].filter(Boolean).map(posterEsc).join(" · ")}</small></div>
       <div class="poster-acts"><button type="button" onclick="posterSave(${i})">保存</button><button type="button" onclick="posterWatch(${i})">追更</button></div>
     </div>`;
-  }).join("");
+  };
+  if (typeof appendFrom === "number") {
+    grid.insertAdjacentHTML("beforeend", posterItems.slice(appendFrom).map((it, j) => renderOne(it, appendFrom + j)).join(""));
+  } else {
+    grid.innerHTML = posterItems.map(renderOne).join("");
+  }
 }
-async function posterLoad() {
+async function posterLoad(append = false) {
   if (posterLoading) return;
   posterLoading = true;
   const grid = $("poster-grid");
-  showSkeleton("poster-grid", 6);
+  if (!append) showSkeleton("poster-grid", 6);
   try {
     let data;
     if (posterSrc === "search") {
@@ -489,15 +494,18 @@ async function posterLoad() {
     } else if (posterSrc === "wish") {
       data = await api("/api/douban/wish?limit=30");
     } else {
-      data = await api("/api/douban/daily?tag=" + encodeURIComponent(posterTag) + "&limit=30");
+      data = await api("/api/douban/daily?tag=" + encodeURIComponent(posterTag) + "&limit=" + (30 + posterStart));
     }
-    posterItems = data.items || [];
-    posterRender();
+    const prevLen = append ? posterItems.length : 0;
+    let incoming = data.items || [];
+    if (append && posterSrc === "daily") incoming = incoming.slice(prevLen);
+    posterItems = append ? posterItems.concat(incoming) : incoming;
+    posterRender(append ? prevLen : undefined);
     let note = "";
     if (data.errors && Object.keys(data.errors).length) note = " · 部分源不可用（已显示成功项）";
     if (!posterItems.length) note += " · 没有拿到海报，检查媒体源配置或换个关键词";
     out("poster-out", (posterSrc === "daily" ? "每日推荐 · " + posterTag : posterSrc === "wish" ? "我的想看" : data.keyword || "") + " · " + posterItems.length + " 部" + note);
-  } catch (error) { grid.innerHTML = ""; showError("poster-out", error); }
+  } catch (error) { if (!append) grid.innerHTML = ""; showError("poster-out", error); }
   finally { posterLoading = false; }
 }
 function posterSwitch(src) {
@@ -505,7 +513,7 @@ function posterSwitch(src) {
   document.querySelectorAll("#poster-seg button").forEach((b) => b.classList.toggle("active", b.dataset.psrc === src));
   $("poster-search-row").hidden = src !== "search";
   $("poster-daily-row").hidden = src !== "daily";
-  posterItems = []; $("poster-grid").innerHTML = ""; out("poster-out", "");
+  posterStart = 0; posterItems = []; $("poster-grid").innerHTML = ""; out("poster-out", "");
   if (src !== "search") posterLoad();
 }
 window.posterSave = async (i) => {
@@ -536,6 +544,12 @@ $("poster-colseg").addEventListener("click", (e) => {
   if (b) posterColsSet(Number(b.dataset.pcols));
 });
 $("poster-search-go").onclick = posterLoad;
+if ($("poster-more")) $("poster-more").onclick = () => {
+  if (posterLoading || (posterSrc !== "daily" && posterSrc !== "recommend")) return;
+  posterStart += 30;
+  posterLoad(true);
+};
+
 $("poster-keyword").addEventListener("keydown", (e) => { if (e.key === "Enter") posterLoad(); });
 
 async function loadLlm(data) {
@@ -1256,4 +1270,212 @@ function qrSrc(qr_png) {
       b.classList.toggle("active", b.dataset.themeOpt === savedTheme);
     });
   }
+})();
+
+
+/* ===== 网盘目录：上一级 + 复选框多选批量 + 即时反馈（2026-12-22） ===== */
+let driveAllowedRoots = [], driveCurPath = "", driveSelected = new Set(), driveBusy = false;
+function driveParent(p) {
+  p = (p || "").replace(/\/+$/, "");
+  if (!p || p === "/") return "";
+  const i = p.lastIndexOf("/");
+  return i <= 0 ? "/" : p.slice(0, i);
+}
+function driveNormRoot(r) { return (r || "").replace(/\/+$/, "") || "/"; }
+function driveEscAttr(s) { return String(s == null ? "" : s).replace(/["'<>]/g, ""); }
+function driveSelectedPaths() { return Array.from(driveSelected).map(decodeURIComponent); }
+function driveToast(msg, kind, ms){
+  let box=document.getElementById("csw-toast");
+  if(!box){box=document.createElement("div");box.id="csw-toast";box.className="csw-toast";document.body.appendChild(box);}
+  const el=document.createElement("div");
+  el.className="csw-toast-item "+(kind||"info");
+  el.textContent=msg;
+  box.appendChild(el);
+  setTimeout(()=>{el.classList.add("out");setTimeout(()=>el.remove(),260);},ms||3200);
+  return el;
+}
+function driveBusyStart(label){
+  const el=driveToast(label+"…","wait",600000);
+  const t0=Date.now();
+  const timer=setInterval(()=>{el.textContent=label+"… 已用 "+((Date.now()-t0)/1000).toFixed(1)+"s";},400);
+  return {el:el,stop:()=>{clearInterval(timer);el.remove();},elapsed:()=>(Date.now()-t0)/1000};
+}
+function driveLock(on){
+  driveBusy=on;
+  ["drive-list","drive-up","drive-all","drive-batch-share","drive-batch-move",
+   "drive-batch-del","drive-batch-del-confirm","drive-batch-move-go"].forEach((id)=>{
+    const b=$(id); if(b) b.disabled=on;
+  });
+  if(!on) driveSelRefresh();
+}
+async function driveAction(label, fn){
+  if(driveBusy) return null;
+  driveLock(true);
+  const prog=driveBusyStart(label);
+  try{
+    const r=await fn();
+    prog.stop();
+    const suffix=r&&r.elapsed_ms!=null?("（"+((r.elapsed_ms)/1000).toFixed(1)+"s）"):("（"+prog.elapsed().toFixed(1)+"s）");
+    driveToast(label+"完成"+suffix,"ok");
+    return r;
+  }catch(err){
+    prog.stop();
+    driveToast(label+"失败："+err.message,"err",5000);
+    showError("drive-out",err);
+    return null;
+  }finally{
+    driveLock(false);
+  }
+}
+async function drivePollTask(taskId, label){
+  const prog=driveBusyStart(label);
+  const t0=Date.now();
+  while(Date.now()-t0<90000){
+    try{
+      const st=await api("/api/drive/task/status?task_id="+encodeURIComponent(taskId));
+      if(st.done){prog.stop();return true;}
+      if(st.failed){prog.stop();driveToast(label+"失败："+(st.message||"夸克任务失败"),"err",6000);return false;}
+    }catch(e){prog.stop();driveToast(label+"状态查询失败："+e.message,"err",5000);return false;}
+    await new Promise((r)=>setTimeout(r,350));
+  }
+  prog.stop();
+  driveToast(label+"超时（90s），夸克后台可能仍在处理","err",6000);
+  return false;
+}
+function driveLocalRemove(paths){
+  const set=new Set((paths||[]).map(encodeURIComponent));
+  document.querySelectorAll("#drive-items .drive-row").forEach((row)=>{
+    const chk=row.querySelector("input.drive-chk");
+    if(chk && set.has(chk.dataset.path)){ row.remove(); driveSelected.delete(chk.dataset.path); }
+  });
+  driveSelRefresh();
+  if(!document.querySelector("#drive-items .drive-row") && $("drive-items")) $("drive-items").innerHTML="空目录";
+}
+function driveSelRefresh() {
+  if(driveBusy) return;
+  const n = driveSelected.size;
+  const c = $("drive-sel-count"); if (c) c.textContent = "已选 " + n + " 项";
+  ["drive-batch-share", "drive-batch-move", "drive-batch-del"].forEach((id) => {
+    const b = $(id); if (b) b.disabled = n === 0;
+  });
+  const dc = $("drive-batch-del-confirm"); if (dc) dc.hidden = true;
+}
+function driveRenderItems(data) {
+  const container = $("drive-items");
+  driveCurPath = data.path || "";
+  driveAllowedRoots = data.allowed_roots || [];
+  driveSelected.clear();
+  const up = $("drive-up");
+  if (up) up.disabled = !driveCurPath || driveAllowedRoots.some((r) => driveNormRoot(r) === driveNormRoot(driveCurPath));
+  $("drive-path").value = driveCurPath;
+  $("drive-target-path").value = driveCurPath;
+  container.innerHTML = (data.items || []).map((item, idx) =>
+    `<div class="item drive-row" data-idx="${idx}"><input type="checkbox" class="drive-chk" data-path="${encodeURIComponent(item.path)}" aria-label="选择 ${driveEscAttr(item.name)}"><a href="javascript:void(0)" onclick="enterDir('${encodeURIComponent(item.path)}')">${item.type === "dir" ? "📁" : "📄"} ${item.name}</a> <small>${item.size}</small></div>`
+  ).join("") || "空目录";
+  container.classList.add("fade-in");
+  driveSelRefresh();
+  out("drive-out", data);
+}
+$("drive-list").onclick = async () => {
+  const container = $("drive-items");
+  showSkeleton("drive-items", 3);
+  const prog = driveBusyStart("正在加载目录");
+  try {
+    const data = await api("/api/drive?path=" + encodeURIComponent($("drive-path").value));
+    prog.stop();
+    driveRenderItems(data);
+    driveToast("目录已加载（"+(data.elapsed_ms!=null?(data.elapsed_ms/1000).toFixed(1):prog.elapsed().toFixed(1))+"s）","ok",1800);
+  } catch (error) { prog.stop(); container.innerHTML = ""; showError("drive-out", error); driveToast("加载目录失败："+error.message,"err",5000); }
+};
+window.enterDir = (path) => {
+  $("drive-path").value = decodeURIComponent(path);
+  $("drive-list").click();
+};
+if ($("drive-up")) $("drive-up").onclick = () => {
+  $("drive-path").value = driveParent(driveCurPath);
+  $("drive-list").click();
+};
+$("drive-items").addEventListener("change", (e) => {
+  const chk = e.target.closest && e.target.closest("input.drive-chk");
+  if (!chk) return;
+  const p = chk.dataset.path;
+  if (chk.checked) { driveSelected.add(p); chk.closest(".drive-row").classList.add("selected"); }
+  else { driveSelected.delete(p); chk.closest(".drive-row").classList.remove("selected"); }
+  driveSelRefresh();
+});
+if ($("drive-all")) $("drive-all").onclick = (e) => {
+  const on = e.currentTarget.checked;
+  document.querySelectorAll("#drive-items input.drive-chk").forEach((chk) => {
+    chk.checked = on;
+    const row = chk.closest(".drive-row");
+    if (on) { driveSelected.add(chk.dataset.path); row.classList.add("selected"); }
+    else { driveSelected.delete(chk.dataset.path); row.classList.remove("selected"); }
+  });
+  driveSelRefresh();
+};
+if ($("drive-batch-share")) $("drive-batch-share").onclick = async () => {
+  const paths = driveSelectedPaths(); if (!paths.length) return;
+  const r = await driveAction("正在创建分享", () => api("/api/drive/share", { method: "POST", body: { paths } }));
+  if (!r) return;
+  out("drive-out", r);
+  if (r.share_url) driveToast("分享已创建："+r.share_url,"ok",6000);
+};
+if ($("drive-batch-del")) $("drive-batch-del").onclick = async () => {
+  const paths = driveSelectedPaths();
+  if (!paths.length || !confirm("确定删除选中的 " + paths.length + " 项？文件将进入夸克回收站。")) return;
+  const r = await driveAction("正在提交删除", () => api("/api/drive/delete", { method: "POST", body: { paths } }));
+  if (!r) return;
+  out("drive-out", r);
+  const dc = $("drive-batch-del-confirm"); if (dc) dc.hidden = false;
+  driveToast("已生成待确认删除，请点「确认删除」","ok");
+};
+if ($("drive-batch-del-confirm")) $("drive-batch-del-confirm").onclick = async () => {
+  if (!confirm("最后确认：立即删除已提交的选中项？")) return;
+  const delPaths = driveSelectedPaths();
+  const r = await driveAction("正在提交删除任务", () => api("/api/drive/delete/confirm", { method: "POST" }));
+  if (!r) return;
+  out("drive-out", r);
+  $("drive-batch-del-confirm").hidden = true;
+  let ok = true;
+  if (r.task_id) {
+    driveLock(true);
+    ok = await drivePollTask(r.task_id, "夸克正在删除");
+    driveLock(false);
+    if (ok) driveLocalRemove(delPaths);
+    driveToast(ok ? "删除完成" : "删除未完成或失败，请查看输出", ok ? "ok" : "err", 5000);
+  }
+  // 后台静默刷新目录，不阻塞交互、不覆盖"删除完成"提示
+  if (ok) api("/api/drive?path=" + encodeURIComponent($("drive-path").value)).then(driveRenderItems).catch(()=>{});
+};
+if ($("drive-batch-move")) $("drive-batch-move").onclick = () => {
+  const row = $("drive-batch-move-row");
+  if (!row) return;
+  row.hidden = !row.hidden;
+  if (!row.hidden) $("drive-batch-target").value = driveCurPath;
+};
+if ($("drive-batch-move-go")) $("drive-batch-move-go").onclick = async () => {
+  const paths = driveSelectedPaths();
+  const target = $("drive-batch-target").value.trim();
+  if (!paths.length || !target) { driveToast("请先勾选并填写目标目录","err"); return; }
+  const r = await driveAction("正在移动", () => api("/api/drive/move", { method: "POST", body: { paths, target } }));
+  if (!r) return;
+  out("drive-out", r);
+  $("drive-batch-move-row").hidden = true;
+  await $("drive-list").click();
+};
+
+/* ===== 左侧常展开侧边栏：默认展开，点击图标收起为 50px（2026-12-22） ===== */
+(function bindSideNav(){
+  var nav=document.querySelector("nav"), tg=document.getElementById("nav-toggle");
+  if(!nav||!tg) return;
+  var KEY="csw.navCollapsed", collapsed=false;
+  try{collapsed=localStorage.getItem(KEY)==="1";}catch(e){}
+  function apply(){
+    document.body.classList.toggle("nav-collapsed",collapsed);
+    tg.setAttribute("aria-expanded",collapsed?"false":"true");
+    tg.setAttribute("title",collapsed?"展开导航":"收起导航");
+    try{localStorage.setItem(KEY,collapsed?"1":"0");}catch(e){}
+  }
+  tg.addEventListener("click",function(e){e.stopPropagation();collapsed=!collapsed;apply();});
+  apply();
 })();

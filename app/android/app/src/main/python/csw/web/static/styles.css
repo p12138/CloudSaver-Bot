@@ -387,12 +387,12 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
 @keyframes posterIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .poster-card{position:relative;border:1px solid var(--glass-line);border-radius:14px;overflow:hidden;
   background:rgba(var(--tint-text),.03);transition:transform .2s var(--ease-spring),box-shadow .2s;
-  animation:posterIn .35s var(--ease-spring) both}
+  content-visibility:auto;contain-intrinsic-size:auto 300px}
 .poster-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-deep)}
 .poster-cover{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:var(--bg2)}
 .poster-nocover{display:grid;place-items:center;color:var(--faint);font:11px var(--mono)}
 .poster-badge{position:absolute;top:6px;left:6px;font:700 10px/1 var(--sans);
-  padding:5px 7px;border-radius:8px;color:#fff;backdrop-filter:blur(6px)}
+  padding:5px 7px;border-radius:8px;color:#fff}
 .tier-gold{background:linear-gradient(135deg,#B4762F,#8a5a1f)}
 .tier-accent{background:linear-gradient(135deg,#5C554C,#413B34)}
 .tier-ok{background:#4A8C6B}
@@ -405,6 +405,17 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
 .poster-acts{display:flex;gap:6px;padding:2px 9px 10px}
 .poster-acts button{flex:1;padding:7px 4px;font-size:12px;min-height:34px}
 .poster-acts button.busy{opacity:.55;pointer-events:none}
+/* 海报墙性能：长列表 section 不做 backdrop 模糊（同 #tab-drive） */
+section#tab-poster.active{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+/* 网盘目录：上一级 + 复选框多选工具条 */
+.drive-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px;padding:8px 10px;border:1px solid var(--glass-line);border-radius:10px;background:var(--surface-2)}
+.drive-bar button:disabled{opacity:.45;cursor:not-allowed}
+.drive-bar .drive-sel-count{font:11px var(--mono);color:var(--muted);margin-left:auto}
+.drive-row{display:flex;align-items:center;gap:8px}
+.drive-row input[type=checkbox]{width:16px;height:16px;flex:0 0 auto;margin:0;cursor:pointer}
+.drive-row a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drive-row small{flex:0 0 auto;color:var(--muted)}
+.drive-row.selected{background:rgba(var(--tint-phosphor),.08)}
 @media(max-width:480px){
   .poster-grid{grid-template-columns:repeat(3,1fr);gap:8px}
   .poster-meta b{font-size:12px}
@@ -437,3 +448,71 @@ img.poster{width:96px;border-radius:10px;box-shadow:var(--shadow)}
 /* 纯白毛玻璃：浅色主题去背景彩色光斑，深色保留氛围层次 */
 [data-theme="night"] body{background-image:none}
 @media (prefers-color-scheme: light){[data-theme="system"] body{background-image:none}}
+
+/* ===== 左侧常展开侧边栏：50px 收起 / 176px 展开，上下与网页平齐（2026-12-22） ===== */
+body:has(#app:not([hidden])) main#app{padding-left:246px}
+body.nav-collapsed main#app{padding-left:66px}
+body > main > nav[data-liquid-glass]{
+  position:fixed !important; top:0 !important; bottom:0 !important; left:0 !important;
+  display:flex; flex-direction:column; align-items:stretch; gap:6px;
+  width:230px; height:100dvh; max-height:none; overflow-y:auto; overflow-x:hidden;
+  padding:10px 8px; margin:0; z-index:41 !important; scrollbar-width:none;
+  background:var(--panel); backdrop-filter:blur(18px) saturate(150%);
+  border:0; border-right:1px solid var(--glass-line); border-radius:0;
+  box-shadow:var(--shadow);
+  transition:width .28s var(--ease-spring),padding .28s var(--ease-spring)}
+body > main > nav[data-liquid-glass]::-webkit-scrollbar{display:none}
+body.nav-collapsed > main > nav[data-liquid-glass]{width:50px;padding:10px 3px}
+#nav-toggle{flex:0 0 auto;height:34px;min-height:34px;padding:0;margin:0 0 4px;
+  display:flex;align-items:center;justify-content:center;
+  color:var(--phosphor);cursor:pointer;
+  background:rgba(var(--tint-phosphor),.12);border:1px solid var(--glass-line);
+  border-radius:10px;backdrop-filter:blur(12px) saturate(150%);
+  transition:transform .2s var(--ease-spring),background .2s,border-color .2s}
+#nav-toggle:hover{transform:scale(1.06);background:rgba(var(--tint-phosphor),.22);border-color:rgba(var(--tint-phosphor),.45)}
+body > main > nav button[data-tab]{flex:0 0 auto;width:100%;min-height:40px;padding:0 12px;margin:0;
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  font-size:13px;color:var(--muted);text-align:left;white-space:nowrap;
+  background:rgba(var(--tint-text),.05);border:1px solid var(--glass-line);border-radius:11px;
+  backdrop-filter:blur(14px) saturate(150%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4);
+  transition:transform .22s var(--ease-spring),background .2s,border-color .2s,color .2s}
+body > main > nav button[data-tab]::before{display:none}
+body > main > nav button[data-tab]:hover{transform:scale(1.03);color:var(--text);
+  background:rgba(var(--tint-phosphor),.14);border-color:rgba(var(--tint-phosphor),.4)}
+body > main > nav button[data-tab].active,
+body > main > nav button[data-tab].active:hover{color:var(--phosphor);
+  background:rgba(var(--tint-phosphor),.18);border-color:rgba(var(--tint-phosphor),.55);
+  font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 14px rgba(var(--tint-text),.12)}
+body.nav-collapsed > main > nav button[data-tab]{justify-content:center;padding:0;font-size:0;gap:0}
+body.nav-collapsed > main > nav button[data-tab]::before{display:block;content:attr(data-ico);flex:0 0 auto;width:auto;font-size:14px}
+#tab-indicator{display:none !important}
+nav.nav-dragging{cursor:default}
+@media(max-width:480px){
+  body:has(#app:not([hidden])) main#app{padding-left:246px}
+  body.nav-collapsed main#app{padding-left:66px}
+}
+/* ===== /左侧常展开侧边栏 ===== */
+
+/* ===== PC 宽屏排版（UA 识别，2026-12-22） ===== */
+html[data-ua="pc"] body:has(#app:not([hidden])) main#app{max-width:1680px;margin:0 auto;padding-left:246px}
+html[data-ua="pc"] body.nav-collapsed main#app{padding-left:66px}
+html[data-ua="pc"] header{max-width:1680px;margin:0 auto 2px;padding-left:calc(246px + 14px);transition:padding .28s var(--ease-spring)}
+html[data-ua="pc"] body.nav-collapsed header{padding-left:calc(66px + 14px)}
+/* ===== /PC 宽屏排版 ===== */
+
+/* 修复：解除 main 堆叠上下文，使侧边栏 fixed z-index:41 进入根层压过 header(z40)，
+   否则 header 盖住顶部收起按钮导致无法收起（2026-12-22） */
+body:has(#app:not([hidden])) main#app{position:relative;z-index:auto}
+
+/* ===== 网盘操作即时反馈 toast（2026-12-22） ===== */
+.csw-toast{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:min(420px,90vw)}
+.csw-toast-item{padding:10px 14px;border-radius:10px;font:13px/1.5 var(--sans);color:var(--text);
+  background:var(--panel);border:1px solid var(--glass-line);box-shadow:var(--shadow);
+  backdrop-filter:blur(14px) saturate(150%);animation:toastIn .22s var(--ease-spring) both;word-break:break-all}
+.csw-toast-item.ok{border-color:rgba(var(--tint-phosphor),.55);color:var(--phosphor)}
+.csw-toast-item.err{border-color:rgba(220,60,60,.55);color:#e55353}
+.csw-toast-item.wait{border-color:rgba(var(--tint-amber),.5)}
+.csw-toast-item.out{opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+/* ===== /网盘操作即时反馈 toast ===== */

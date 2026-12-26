@@ -136,13 +136,29 @@ class SavePayload(BaseModel):
     index: int
 
 
+def _payload_paths(payload):
+    """兼容单 path 与多 paths：合并去重保序。"""
+    vals = list(getattr(payload, "paths", None) or [])
+    p = getattr(payload, "path", "")
+    if p:
+        vals.append(p)
+    seen, out = set(), []
+    for v in vals:
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+    return out
+
+
 class PathPayload(BaseModel):
-    path: str
+    path: str = ""
+    paths: list[str] = []
 
 
 class TargetPayload(BaseModel):
-    path: str
-    target: str
+    path: str = ""
+    paths: list[str] = []
+    target: str = ""
 
 
 class RenamePayload(BaseModel):
@@ -491,7 +507,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.get("/api/version")
     async def version():
-        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.31"}
+        return {"name": "CloudSaver-Bot Web UI", "version": "0.3.32"}
 
     @app.get("/api/llm")
     async def get_llm():
@@ -1373,29 +1389,43 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.post("/api/drive/delete")
     async def drive_delete(request: Request, payload: PathPayload):
+        t0 = time.monotonic()
         state.prune_pending()
-        path = state.active_mods()["norm_path"](payload.path)
-        if not state.allowed(path):
-            raise ApiError("路径不在白名单内，允许的根目录：" + "、".join(state.roots()), status=403)
-        if path in [state.active_mods()["norm_path"](root) for root in state.roots()]:
-            raise ApiError("不允许删除白名单根目录本身")
-        try:
-            item = await state.stat(path)
-        except Exception as exc:
-            raise ApiError(f"找不到路径：{exc}") from exc
+        raw_paths = _payload_paths(payload)
+        if not raw_paths:
+            raise ApiError("未指定路径")
+        norm = state.active_mods()["norm_path"]
+        roots_norm = [norm(root) for root in state.roots()]
+        items = []
+        for rp in raw_paths:
+            path = norm(rp)
+            if not state.allowed(path):
+                raise ApiError("路径不在白名单内，允许的根目录：" + "、".join(state.roots()), status=403)
+            if path in roots_norm:
+                raise ApiError("不允许删除白名单根目录本身")
+            try:
+                items.append(await state.stat(path))
+            except Exception as exc:
+                raise ApiError(f"找不到路径：{exc}") from exc
         origin = _origin(request)
         state.pending[origin] = {
-            "fids": [item.fid], "paths": [item.path or path], "names": [item.name],
+            "fids": [it.fid for it in items],
+            "paths": [it.path or norm(rp) for it, rp in zip(items, raw_paths)],
+            "names": [it.name for it in items],
             "created": time.time(),
         }
+        names = "、".join(str(it.path or "") for it in items)
         return {
             "ok": True, "pending": True,
-            "message": f"待确认删除：{item.path or path}（10 分钟内有效，文件将进入回收站）",
-            "item": {"name": item.name, "path": item.path or path},
+            "message": f"待确认删除：{names}（10 分钟内有效，文件将进入回收站）",
+            "items": [{"name": it.name, "path": it.path or ""} for it in items],
+            "elapsed_ms": int((time.monotonic() - t0) * 1000),
         }
 
     @app.post("/api/drive/delete/confirm")
     async def drive_delete_confirm(request: Request):
+        """提交即返回 task_id，由前端轮询 /api/drive/task/status，避免长时间无反馈。"""
+        t0 = time.monotonic()
         state.prune_pending()
         origin = _origin(request)
         pending = state.pending.pop(origin, None)
@@ -1403,10 +1433,32 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             raise ApiError("没有待确认的删除操作")
         drive = await state.drive()
         try:
-            await asyncio.to_thread(drive.delete_sync, pending["fids"])
+            task_id = await asyncio.to_thread(drive.delete, pending["fids"])
         except Exception as exc:
-            raise ApiError(f"删除失败：{exc}") from exc
-        return {"ok": True, "message": f"已删除：{'、'.join(pending['names'])}（已进回收站）"}
+            raise ApiError(f"删除提交失败：{exc}") from exc
+        return {
+            "ok": True, "submitted": True, "task_id": str(task_id),
+            "message": f"删除已提交：{'、'.join(pending['names'])}（夸克后台处理中）",
+            "elapsed_ms": int((time.monotonic() - t0) * 1000),
+        }
+
+    @app.get("/api/drive/task/status")
+    async def drive_task_status(task_id: str):
+        """非阻塞单次查询夸克任务状态：2=完成，3/4/-1=失败，其余=进行中。"""
+        drive = await state.drive()
+        try:
+            data = await asyncio.to_thread(
+                drive._request, "GET", "/task",
+                params={"task_id": str(task_id), "retry_index": 0},
+            )
+        except Exception as exc:
+            raise ApiError(f"任务状态查询失败：{exc}") from exc
+        status = int(data.get("status") or 0)
+        return {
+            "ok": True, "status": status,
+            "done": status == 2, "failed": status in (3, 4, -1),
+            "message": str(data.get("message") or ""),
+        }
 
     @app.post("/api/drive/delete/cancel")
     async def drive_delete_cancel(request: Request):
@@ -1415,39 +1467,57 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
 
     @app.post("/api/drive/share")
     async def drive_share(payload: PathPayload):
-        path = state.active_mods()["norm_path"](payload.path)
-        if not state.allowed(path):
-            raise ApiError("路径不在白名单内", status=403)
+        t0 = time.monotonic()
+        raw_paths = _payload_paths(payload)
+        if not raw_paths:
+            raise ApiError("未指定路径")
+        norm = state.active_mods()["norm_path"]
+        items = []
+        for rp in raw_paths:
+            path = norm(rp)
+            if not state.allowed(path):
+                raise ApiError("路径不在白名单内", status=403)
+            try:
+                items.append(await state.stat(path))
+            except Exception as exc:
+                raise ApiError(f"找不到路径：{exc}") from exc
         try:
-            item = await state.stat(path)
             drive = await state.drive()
-            result = await asyncio.to_thread(drive.share, [item.fid], item.name or "分享")
+            result = await asyncio.to_thread(drive.share, [it.fid for it in items], items[0].name or "分享")
             return {
                 "ok": True, "share_url": result.url, "passcode": result.passcode,
+                "elapsed_ms": int((time.monotonic() - t0) * 1000),
             }
         except Exception as exc:
             raise ApiError(f"分享失败：{exc}") from exc
 
     @app.post("/api/drive/move")
     async def drive_move(payload: TargetPayload):
-        path = state.active_mods()["norm_path"](payload.path)
-        target = state.active_mods()["norm_path"](payload.target)
-        if not state.allowed(path) or not state.allowed(target):
+        t0 = time.monotonic()
+        raw_paths = _payload_paths(payload)
+        if not raw_paths:
+            raise ApiError("未指定路径")
+        norm = state.active_mods()["norm_path"]
+        target = norm(payload.target)
+        paths = [norm(rp) for rp in raw_paths]
+        if any(not state.allowed(p) for p in paths) or not state.allowed(target):
             raise ApiError("路径或目标不在白名单内", status=403)
         try:
-            item = await state.stat(path)
+            items = [await state.stat(p) for p in paths]
             drive = await state.drive()
             target_fid = await asyncio.to_thread(drive.resolve_path, target)
-            await asyncio.to_thread(drive.move, [item.fid], target_fid)
-            webdav_service.invalidate_paths(
-                path, target, target.rstrip("/") + "/" + str(item.name or ""),
-            )
-            return {"ok": True, "message": f"已移动：{item.name} → {target}"}
+            await asyncio.to_thread(drive.move, [it.fid for it in items], target_fid)
+            inv = list(paths) + [target, target.rstrip("/") + "/"]
+            for it in items:
+                inv.append(target.rstrip("/") + "/" + str(it.name or ""))
+            webdav_service.invalidate_paths(*inv)
+            return {"ok": True, "message": f"已移动：{'、'.join(str(it.name) for it in items)} → {target}", "elapsed_ms": int((time.monotonic() - t0) * 1000)}
         except Exception as exc:
             raise ApiError(f"移动失败：{exc}") from exc
 
     @app.post("/api/drive/rename")
     async def drive_rename(payload: RenamePayload):
+        t0 = time.monotonic()
         path = state.active_mods()["norm_path"](payload.path)
         if not state.allowed(path):
             raise ApiError("路径不在白名单内", status=403)
@@ -1457,7 +1527,7 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             item = await state.stat(path)
             drive = await state.drive()
             await asyncio.to_thread(drive.rename, item.fid, payload.new_name.strip())
-            return {"ok": True, "message": f"已重命名：{item.name} → {payload.new_name.strip()}"}
+            return {"ok": True, "message": f"已重命名：{item.name} → {payload.new_name.strip()}", "elapsed_ms": int((time.monotonic() - t0) * 1000)}
         except Exception as exc:
             raise ApiError(f"重命名失败：{exc}") from exc
 

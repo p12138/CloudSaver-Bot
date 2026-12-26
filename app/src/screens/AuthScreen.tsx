@@ -4,7 +4,7 @@ import {api, ApiError} from '../api';
 import {useTheme} from '../ThemeContext';
 import {tick} from '../haptics';
 import {BrandGlyph} from '../brand';
-import {Card, Btn, Field, Notice, CompactSheet} from '../components';
+import {Btn, Field, CompactSheet} from '../components';
 import {useLocalService} from '../hooks/useLocalService';
 
 type Mode = 'loading' | 'needBase' | 'setup' | 'login';
@@ -108,12 +108,12 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
         <Text style={[s.sub, {color: t.muted}]}>{title}</Text>
 
         {mode === 'needBase' ? (
-          <Card>
+          <View style={{marginBottom: 14, borderRadius: 20, padding: 16, backgroundColor: t.panel}}>
             <Text style={[s.hint, {color: t.muted}]}>
               填写后端地址连接已有服务器。
             </Text>
             <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
-            {err ? <Notice text={err} tone="err" /> : null}
+            {err ? <Text style={{color: t.danger, fontSize: 12, lineHeight: 18, marginBottom: 10}}>{err}</Text> : null}
             <Btn title="连接" kind="primary" onPress={saveBase} />
             {Platform.OS === 'android' ? (<>
             <View style={s.sep} />
@@ -135,15 +135,15 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
               <Btn title="⏹ 停止" loading={local.busy} onPress={async () => { await local.stop(); }} />
             </View>
             </>) : null}
-          </Card>
+          </View>
         ) : (
-          <Card>
+          <View style={{marginBottom: 14, borderRadius: 20, padding: 16, backgroundColor: t.panel}}>
             <Field label="用户名" value={user} onChange={setUser} placeholder="用户名" />
             <Field label="密码" value={pass} onChange={setPass} placeholder="至少 6 位" secure />
             {mode === 'setup' ? (
               <Field label="确认密码" value={pass2} onChange={setPass2} secure />
             ) : null}
-            {err ? <Notice text={err} tone="err" /> : null}
+            {err ? <Text style={{color: t.danger, fontSize: 12, lineHeight: 18, marginBottom: 10}}>{err}</Text> : null}
             <Btn
               title={mode === 'setup' ? '注册并登录' : '登录'}
               kind="primary" onPress={submit} loading={busy}
@@ -151,7 +151,7 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
             {api.isLocalBackend() && mode === 'login' ? (
               <Btn title="忘记密码？重置管理员账号" kind="danger" onPress={() => setResetOpen(true)} />
             ) : null}
-          </Card>
+          </View>
         )}
 
         {mode !== 'needBase' ? (
@@ -159,10 +159,10 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
             <TouchableOpacity onPressIn={() => tick(8)} onPress={() => setShowServer(v => !v)} style={s.toggle}>
               <Text style={[s.toggleText, {color: t.muted}]}>服务器地址：{api.base}</Text>
             </TouchableOpacity>
-            {showServer ? <Card>
+            {showServer ? <View style={{marginBottom: 14, borderRadius: 20, padding: 16, backgroundColor: t.panel}}>
               <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
               <Btn title="保存地址" onPress={saveBase} />
-            </Card> : null}
+            </View> : null}
           </View>
         ) : null}
       </View>
@@ -173,7 +173,7 @@ export default function AuthScreen({onDone}: {onDone: () => void}) {
         <Field label="新用户名" value={resetUser} onChange={setResetUser} placeholder="用户名" />
         <Field label="新密码（至少 6 位）" value={resetPass} onChange={setResetPass} secure />
         <Field label="确认新密码" value={resetPass2} onChange={setResetPass2} secure />
-        {err ? <Notice text={err} tone="err" /> : null}
+        {err ? <Text style={{color: t.danger, fontSize: 12, lineHeight: 18, marginBottom: 10}}>{err}</Text> : null}
         <Btn title={resetBusy ? '处理中…' : '确认重置'} kind="danger" loading={resetBusy} onPress={doResetAdmin} />
       </CompactSheet>
     </View>

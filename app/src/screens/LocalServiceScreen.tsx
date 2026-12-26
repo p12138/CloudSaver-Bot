@@ -2,7 +2,9 @@ import React, {useRef} from 'react';
 import {View, Text, StyleSheet, Platform, Linking, Clipboard, Modal, TouchableOpacity, Image} from 'react-native';
 import {useTheme} from '../ThemeContext';
 import {api} from '../api';
-import {Screen, Card, Btn, Field, Notice, PanelHead, SectionTitle, StatCard, ToastBridge, Row, Toggle} from '../components';
+import {Screen, Btn, Field, PanelHead, SectionTitle, ToastBridge, Row, Toggle} from '../components';
+import QrGlassModal from '../QrGlassModal';
+import GlassBottomBar, {glassLensStyle} from '../GlassBottomBar';
 import {useLocalService} from '../hooks/useLocalService';
 import {BootSetting} from '../native/BootSetting';
 
@@ -112,24 +114,24 @@ export default function LocalServiceScreen() {
   const running = local.status === 'running';
 
   return (
-    <Screen>
+    <View style={{flex: 1}}>
+    <Screen bottomPad={112}>
       <PanelHead eyebrow="Local Engine" title="本机服务"
         desc="把手机变成服务器，局域网内其他设备也能访问。" />
 
       <View style={s.statRow}>
         <View style={s.statCell}>
-          <StatCard label="服务状态" sub="内置后端" value={running ? '●' : '○'}
-            tone={running ? 'ok' : 'gold'} />
+<View><Text style={{fontSize: 11, color: t.muted}}>服务状态 · 内置后端</Text><Text style={{fontSize: 24, fontWeight: '800', color: running ? t.ok : t.gold, marginTop: 4}}>{running ? '运行中' : '未运行'}</Text></View>
         </View>
         <View style={s.statCell}>
-          <StatCard label="监听地址" sub="回环端口" value=":8790" tone="accent" />
+          <View><Text style={{fontSize: 11, color: t.muted}}>监听地址 · 回环端口</Text><Text style={{fontSize: 24, fontWeight: '800', color: t.text, marginTop: 4}}>:8790</Text></View>
         </View>
       </View>
 
       {Platform.OS === 'android' ? (
         <>
           <SectionTitle>运行控制</SectionTitle>
-          <Card glow>
+          <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
             <Field label="内网地址" value={local.address} onChange={local.setAddress} placeholder="http://127.0.0.1:8790" />
             <View style={s.stateRow}>
               <View style={[s.dot, {backgroundColor: running ? t.ok : t.gold}]} />
@@ -138,25 +140,13 @@ export default function LocalServiceScreen() {
                 {local.error ? ' · ' + local.error : ''}
               </Text>
             </View>
-            <View style={s.btnRow}>
-              <Btn title="▶ 运行" kind="primary" loading={local.busy} onPress={async () => {
-                const b = await local.start();
-                if (b) {
-                  await api.setBase(b);
-                  setMsg(`服务已运行：${b}`); setTone('ok');
-                } else { setMsg(local.error || '启动失败'); setTone('err'); }
-              }} />
-              <Btn title="⏹ 停止" loading={local.busy} onPress={async () => {
-                await local.stop(); setMsg('本机服务已停止'); setTone('info');
-              }} />
-            </View>
-          </Card>
+          </View>
         </>
       ) : (
-        <Notice text="本机后端服务仅在 Android 可用；iOS 请连接外部服务器。" />
+        <Text style={{color: t.muted, fontSize: 13, lineHeight: 20, paddingVertical: 12}}>提示：本机后端服务仅在 Android 可用；iOS 请连接外部服务器。</Text>
       )}
       <SectionTitle>夸克网盘 WebDAV · 网易爆米花挂载</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Text style={[s.hintCenter, {color: t.muted}]}>
           账号密码自动用当前登录态，不另填。填端口点「运行」，再点「一键推送」即可在爆米花直接观看。
         </Text>
@@ -200,12 +190,12 @@ export default function LocalServiceScreen() {
         <View style={s.btnRow}>
           <Btn title="夸克TV 扫码授权" kind="glass" onPress={() => startTvQr(false)} />
         </View>
-      </Card>
+      </View>
 
       {Platform.OS === 'android' ? (
         <>
           <SectionTitle>开机自启 · 常驻保活</SectionTitle>
-          <Card>
+          <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
             <Text style={[s.hintCenter, {color: t.muted}]}>
               开启后，手机重启会自动拉起本机后端(:8790)与 WebDAV(:5246)。
               小米/红米还需点下方按钮，在 MIUI「自启动管理」里放行 CloudSaver，开机广播才能送达。
@@ -225,25 +215,25 @@ export default function LocalServiceScreen() {
                 try { await BootSetting.openAppDetails(); } catch (e: any) { flash(e.message || String(e), 'err'); }
               }} />
             </View>
-          </Card>
+          </View>
         </>
       ) : null}
 
-      <Modal visible={qrOpen} transparent animationType="fade" onRequestClose={closeQr}>
-        <TouchableOpacity activeOpacity={1} onPress={closeQr} style={[s.qrMask, {backgroundColor: t.dark ? 'rgba(0,0,0,.6)' : 'rgba(0,0,0,.42)'}]} />
-        <View style={[s.qrBox, {backgroundColor: t.dark ? '#1A1A1A' : '#FFFFFF', borderColor: t.glassBorder}]}>
-          <Text style={[s.qrTitle, {color: t.text}]}>夸克TV 扫码授权</Text>
-          {qrUri ? <Image source={{uri: qrUri}} style={s.qrImg} /> : null}
-          <Text style={[s.qrTip, {color: t.muted}]}>{qrMsg || (qrBusy ? '正在获取二维码…' : '')}</Text>
-          {qrError ? <Text style={[s.qrErr, {color: t.danger}]}>{qrError}</Text> : null}
-          <View style={s.qrBtnRow}>
-            {qrError ? <Btn title="重试" kind="primary" onPress={() => startTvQr(false)} /> : null}
-            <Btn title="关闭" kind="glass" onPress={closeQr} />
-          </View>
-        </View>
-      </Modal>
+      <QrGlassModal visible={qrOpen} title="夸克TV 扫码授权" uri={qrUri}
+        tip={qrMsg || (qrBusy ? '正在获取二维码…' : '')} error={qrError} busy={qrBusy}
+        onClose={closeQr} onRetry={() => startTvQr(false)} />
       <ToastBridge text={msg} tone={tone} />
     </Screen>
+    <GlassBottomBar>
+      <Btn compact title="▶ 运行" kind="primary" loading={local.busy} onPress={async () => {
+        const b = await local.start();
+        if (b) { await api.setBase(b); setMsg(`服务已运行：${b}`); setTone('ok'); }
+        else { setMsg(local.error || '启动失败'); setTone('err'); }
+      }} />
+      <Btn compact title="⏹ 停止" loading={local.busy} onPress={async () => { await local.stop(); setMsg('本机服务已停止'); setTone('info'); }} />
+      <Btn compact title="刷新状态" kind="glass" onPress={loadWd} />
+    </GlassBottomBar>
+    </View>
   );
 }
 

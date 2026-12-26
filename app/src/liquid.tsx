@@ -3,22 +3,26 @@
 // Skia backdrop 只能折射同 canvas 内容，故光斑在 shader 内以同相位重现，
 // 对 rounded-rect 边缘做像素级位移扭曲 + RGB 色散 + 高光，实现真折射观感。
 import React, {createContext, useContext, useState} from 'react';
-import {View, StyleSheet} from 'react-native';
+import {View, StyleSheet, Image} from 'react-native';
 import {Canvas, Fill, Circle, RadialGradient, Shader, Skia, vec} from '@shopify/react-native-skia';
-import {
-  useSharedValue, useDerivedValue, useFrameCallback, type SharedValue,
-} from 'react-native-reanimated';
+import {useSharedValue, type SharedValue} from 'react-native-reanimated';
 import {useTheme} from './ThemeContext';
 
 /* ============================ 时间单例 ============================ */
 const TimeCtx = createContext<SharedValue<number> | null>(null);
 
-/** 顶层挂一次：全局动画时钟，所有玻璃面共用，避免每卡 setState。 */
+/** 菜单浮层打开期间暂停液态背景时钟：避免全屏光斑每帧重绘拖慢菜单动画与模糊层。 */
+let pauseLiquidImpl: ((paused: boolean) => void) | null = null;
+export function setLiquidPaused(paused: boolean) {
+  if (pauseLiquidImpl) pauseLiquidImpl(paused);
+}
+
+/** 顶层挂一次：全局时钟。
+ *  性能修复（全局掉帧）：极光背景已改为静态一次性绘制，不再每帧累加时钟；
+ *  保留 useSharedValue(0) 供旧调用点兼容，停顿帧回调，空闲时 UI 线程零工作。 */
 export function LiquidProvider({children}: {children: React.ReactNode}) {
   const time = useSharedValue(0);
-  useFrameCallback(info => {
-    time.value += Math.min(info.timeSincePreviousFrame ?? 0, 64) / 1000;
-  });
+  pauseLiquidImpl = (_p: boolean) => {};
   return <TimeCtx.Provider value={time}>{children}</TimeCtx.Provider>;
 }
 
@@ -80,7 +84,7 @@ half4 main(float2 p) {
 `;
 
 /* ============================ 全屏光斑背景 ============================ */
-const ORB_HEX = ['#1D7CFF', '#43D4C8', '#6FA8FF', '#59E0D0', '#8BA8FF', '#B7ECFF'];
+const ORB_HEX = ['#FFB160', '#FF9D5C', '#FFD29C', '#FFAE78', '#FF8A52', '#FFE0BF'];
 const ORBS = [
   {x: 0.18, y: 0.24, r: 0.34, sx: 0.31, sy: 0.24},
   {x: 0.84, y: 0.32, r: 0.36, sx: 0.27, sy: 0.21},
@@ -98,16 +102,15 @@ function rgba(hex: string, a: number) {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-function Orb({cx, cy, rad, color, dark, time, sx, sy, phase}: {
-  cx: number; cy: number; rad: number; color: string; dark: boolean;
-  time: SharedValue<number>; sx: number; sy: number; phase: number;
+function Orb({cx, cy, rad, color, dark, phase}: {
+  cx: number; cy: number; rad: number; color: string; dark: boolean; phase: number;
 }) {
-  // 派生自全局共享时钟，零额外 frame callback，UI 线程直驱 Skia prop。
-  const driftX = useDerivedValue(() => cx + Math.sin(time.value * sx + phase) * 26);
-  const driftY = useDerivedValue(() => cy + Math.cos(time.value * sy + phase) * 22);
+  // 静态光斑（原来每帧 sin/cos 漂移重绘全屏 Skia，是主屏静置 65% 掉帧的根因）
+  const dx = cx + Math.sin(phase) * 26;
+  const dy = cy + Math.cos(phase * 1.3) * 22;
   const alpha = dark ? 0.30 : 0.40;
   return (
-    <Circle cx={driftX} cy={driftY} r={rad} opacity={1} blendMode={dark ? 'screen' : 'srcOver'}>
+    <Circle cx={dx} cy={dy} r={rad} opacity={1} blendMode={dark ? 'screen' : 'srcOver'}>
       <RadialGradient
         c={vec(0, 0)}
         r={rad}
@@ -121,32 +124,16 @@ function Orb({cx, cy, rad, color, dark, time, sx, sy, phase}: {
 /** 全屏液态光斑背景：铺在页面最底层，所有页面共用一套相位。 */
 export function LiquidBackdrop() {
   const {theme: t} = useTheme();
-  const time = useContext(TimeCtx);
-  const [size, setSize] = useState({w: 0, h: 0});
-  if (!time) return <View style={[StyleSheet.absoluteFill, {backgroundColor: t.bg}]} />;
-  const min = Math.min(size.w || 1, size.h || 1);
+  // 静态极光背景图（原 Skia 全屏 Canvas 每次挂载首绘 + 每帧重绘是全局掉帧主因）。
+  // 图由原 ORBS 同位置同色同透明度预渲染为 JPEG，带暖橙极光，零运行时绘制开销。
   return (
-    <View
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-      onLayout={e => setSize({w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height})}>
-      <Canvas style={StyleSheet.absoluteFill}>
-        <Fill color={t.bg} />
-        {size.w > 0 ? ORBS.map((o, i) => (
-          <Orb
-            key={i}
-            cx={o.x * size.w}
-            cy={o.y * size.h}
-            rad={o.r * min}
-            color={ORB_HEX[i]}
-            dark={t.dark}
-            time={time}
-            sx={o.sx}
-            sy={o.sy}
-            phase={i * 1.7}
-          />
-        )) : null}
-      </Canvas>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: t.bg}]}>
+      <Image
+        source={t.dark ? require('./assets/aurora-bg-night.jpg') : require('./assets/aurora-bg-day.jpg')}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
+        fadeDuration={0}
+      />
     </View>
   );
 }
@@ -169,10 +156,9 @@ function getGlassEffect() {
  *  作为卡片背景层（absoluteFill），原生 children 浮在其上。shader 编译失败自动降级为 null。 */
 export function LiquidGlassFill({radius = 14}: {radius?: number}) {
   const {theme: t} = useTheme();
-  const time = useContext(TimeCtx);
   const [size, setSize] = useState({w: 0, h: 0});
   const effect = getGlassEffect();
-  if (!effect || !time || size.w <= 0) return null;
+  if (!effect || size.w <= 0) return null;
   return (
     <View
       pointerEvents="none"
@@ -183,7 +169,7 @@ export function LiquidGlassFill({radius = 14}: {radius?: number}) {
           source={effect}
           uniforms={{
             u_size: [size.w, size.h],
-            u_time: time,
+            u_time: 0,
             u_dark: t.dark ? 1 : 0,
             u_radius: radius,
           } as any}

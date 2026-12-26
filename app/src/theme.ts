@@ -31,31 +31,31 @@ export interface Theme {
 
 const night: Theme = {
   name: 'night', label: '深色', dark: true,
-  bg: '#07131D', bg2: '#0B1B26',
+  bg: '#08121E', bg2: '#0D1B29',
   text: '#EEFBFF', textDim: '#B9D2DF', muted: '#8EA9B9',
-  accent: '#6FE7D2', accentDeep: '#3DBEAD', gold: '#F4C878',
-  panel: 'rgba(20,52,68,0.58)', inputBg: 'rgba(3,14,22,0.42)',
-  line: 'rgba(161,226,255,0.26)', danger: '#FF7B73', onAccent: '#04141C',
-  glassBorder: 'rgba(161,226,255,0.32)',
-  hi: 'rgba(255,255,255,0.14)',
-  glow: 'rgba(111,231,210,0.24)',
-  overlay: 'rgba(111,231,210,0.09)',
-  ok: '#66DFA5', ghost: 'rgba(255,255,255,0.06)',
+  accent: '#FF9F4A', accentDeep: '#F07F2B', gold: '#F4C878',
+  panel: 'rgba(26,44,62,0.74)', inputBg: 'rgba(8,18,30,0.55)',
+  line: 'rgba(255,190,140,0.24)', danger: '#FF7B73', onAccent: '#06121C',
+  glassBorder: 'rgba(255,214,176,0.30)',
+  hi: 'rgba(255,255,255,0.16)',
+  glow: 'rgba(255,151,70,0.26)',
+  overlay: 'rgba(255,151,70,0.13)',
+  ok: '#66DFA5', ghost: 'rgba(255,170,100,0.08)',
 };
 
 const day: Theme = {
   name: 'day', label: '浅色', dark: false,
-  // 方向一：极光玻璃舱——浅冷底、通透白玻璃、青蓝强调。
-  bg: '#EAF4FF', bg2: '#F3F9FF',
+  // 暖橙玻璃：浅冷底略加深、白玻璃卡更亮、暖橙强调（2026-12-25 去蓝改橙+拉开层次）。
+  bg: '#DEE9F5', bg2: '#ECF3FB',
   text: '#10243A', textDim: '#3D5872', muted: '#647B92',
-  accent: '#1D7CFF', accentDeep: '#1264D8', gold: '#C68A2E',
-  panel: 'rgba(255,255,255,0.62)', inputBg: 'rgba(255,255,255,0.66)',
-  line: 'rgba(255,255,255,0.86)', danger: '#D84A55', onAccent: '#FFFFFF',
-  glassBorder: 'rgba(255,255,255,0.92)',
-  hi: 'rgba(255,255,255,0.78)',
-  glow: 'rgba(29,124,255,0.18)',
-  overlay: 'rgba(29,124,255,0.07)',
-  ok: '#12A87A', ghost: 'rgba(29,124,255,0.07)',
+  accent: '#D95F08', accentDeep: '#B24A07', gold: '#C68A2E',
+  panel: 'rgba(255,255,255,0.84)', inputBg: 'rgba(255,255,255,0.90)',
+  line: 'rgba(255,255,255,0.94)', danger: '#D84A55', onAccent: '#FFFFFF',
+  glassBorder: 'rgba(255,255,255,0.98)',
+  hi: 'rgba(255,255,255,0.86)',
+  glow: 'rgba(232,106,12,0.20)',
+  overlay: 'rgba(232,106,12,0.10)',
+  ok: '#12A87A', ghost: 'rgba(232,106,12,0.08)',
 };
 
 export const THEMES: Record<ThemeName, Theme> = { day, night };

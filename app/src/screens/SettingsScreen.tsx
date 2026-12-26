@@ -4,18 +4,15 @@ import {useNavigation} from '@react-navigation/native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
 import {useAuth} from '../AuthContext';
-import {BrandSwitcher, BRAND_ICONS, useBrand} from '../brand';
-import {THEME_ORDER, THEME_LABELS, ThemeChoice} from '../theme';
-import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, OptionCard, ToastBridge, CompactSheet, Segmented, Toggle} from '../components';
-import {useGlass, GlassSlider} from '../glass';
+import {Screen, Btn, Field, Row, PanelHead, SectionTitle, ToastBridge, CompactSheet, Toggle} from '../components';
 import {useHaptics} from '../HapticsContext';
 import {checkUpdate, startDownload, queryDownload, installApk, UpdateInfo, DownloadProgress} from '../updater';
+import HoldConfirm from '../HoldConfirm';
+import GlassBottomBar, {glassLensStyle} from '../GlassBottomBar';
 
 export default function SettingsScreen({embedded = false}: {embedded?: boolean}) {
-  const {theme: t, name: themeName, setTheme} = useTheme();
-  const {blur, mode, setMode} = useGlass();
+  const {theme: t} = useTheme();
   const {enabled: hapticOn, setEnabled: setHapticOn} = useHaptics();
-  const {icon} = useBrand();
   const navigation = useNavigation();
   const {signOut} = useAuth();
   const [base, setBase] = useState(api.base);
@@ -39,6 +36,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   const [extSources, setExtSources] = useState<Array<{name: string; url_template: string; enabled: boolean}>>([]);
   const [extName, setExtName] = useState('');
   const [extTpl, setExtTpl] = useState('');
+  const [delSrcIdx, setDelSrcIdx] = useState<number | null>(null);
   // 在线更新
   const [updInfo, setUpdInfo] = useState<UpdateInfo | null>(null);
   const [updBusy, setUpdBusy] = useState(false);
@@ -131,54 +129,21 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
   };
 
   return (
-    <Screen title="设置" embedded={embedded}>
+    <View style={{flex: 1}}>
+    <Screen title="设置" embedded={embedded} bottomPad={112}>
       <PanelHead eyebrow="Settings" title="设置"
-        desc="品牌图标、主题、连接与网盘凭证，都在这里。" />
-
-      <SectionTitle>应用图标 · 内置 4 套可切换</SectionTitle>
-      <Card glow>
-        <BrandSwitcher />
-        <Text style={[s.hintCenter, {color: t.muted}]}>当前：{BRAND_ICONS[icon].name} · {BRAND_ICONS[icon].sub}</Text>
-        <Text style={[s.hintCenter, {color: t.muted}]}>{Platform.OS === 'android' ? '点按立即预览应用内图标，桌面图标下次重启 App 后生效' : 'iOS 不支持更换桌面图标，此处仅切换应用内徽标'}</Text>
-      </Card>
-
-      <SectionTitle>主题 · 浅色 / 深色 / 跟随系统</SectionTitle>
-      <View style={s.themeRow}>
-        {THEME_ORDER.map(n => {
-          const active = n === themeName;
-          return (
-            <OptionCard key={n}
-              title={THEME_LABELS[n]}
-              icon={n === 'day' ? '☀' : n === 'night' ? '☾' : '◐'}
-              badge={active ? '使用中' : '选择'}
-              selected={active} flex
-              onPress={() => { setTheme(n as ThemeChoice); flash(`已切换到「${THEME_LABELS[n]}」`); }}
-            />
-          );
-        })}
-      </View>
-
-      <SectionTitle>玻璃质感 · 导航毛玻璃强度</SectionTitle>
-      <Card>
-        <Segmented items={[{key: 'blur', label: '仅模糊'}, {key: 'glass', label: '玻璃质感'}]}
-          value={mode} onChange={k => setMode(k as 'blur' | 'glass')} />
-        <GlassSlider />
-        <Text style={[s.hintCenter, {color: t.muted}]}>
-          {mode === 'glass' ? '玻璃质感：模糊 + 玻璃叠层' : '仅模糊：只调模糊强度'}
-          {' · '}当前 {blur}/25（越大越毛，越小越透明）
-        </Text>
-      </Card>
+        desc="连接、搜索源、媒体源与账号管理。" />
 
       <SectionTitle>震动反馈 · 全局开关</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Toggle label="点按按钮 / 开关时轻震" value={hapticOn} onChange={setHapticOn} />
         <Text style={[s.hintCenter, {color: t.muted}]}>
           {hapticOn ? '已开启：顶部导航、子导航、悬浮菜单与所有开关按钮都有轻震反馈' : '已关闭：所有控件不再震动'}
         </Text>
-      </Card>
+      </View>
 
       <SectionTitle>连接</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Row label="后端地址" value={base || '未设置'} />
         <Row label="访问令牌" value={token ? '••••••' : '未设置'} />
         <View style={s.btnRow}>
@@ -197,10 +162,10 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         {connItems ? connItems.map((it: any, i: number) => (
           <Row key={i} label={it.name} value={`${it.ok ? '正常' : '不可用'} · ${it.latency_ms}ms · ${it.message}`} />
         )) : null}
-      </Card>
+      </View>
 
       <SectionTitle>搜索源</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Row label="内置搜索" value={builtinOn ? '开启（免配置，推荐）' : '已关闭'} />
         <Row label="PanSou" value={pansou || '未配置'} />
         <Row label="超时" value={`${timeout} 秒`} />
@@ -208,28 +173,30 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         <View style={s.btnRow}>
           <Btn title="编辑搜索源" kind="glass" onPress={() => setSheet('search')} />
         </View>
-      </Card>
+      </View>
 
       <SectionTitle>媒体源 · 豆瓣 / TMDB（用于海报墙高清海报）</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Row label="豆瓣账号" value={mediaState.douban} />
         <Row label="TMDB API Key" value={mediaState.tmdb} />
         <Row label="想看清单" value={mediaState.wish} />
         <View style={s.btnRow}>
           <Btn title="编辑媒体源" kind="glass" onPress={() => setSheet('media')} />
         </View>
-      </Card>
+      </View>
 
       <SectionTitle>管理</SectionTitle>
-      <Card>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <View style={s.btnRow}>
           <Btn title="模型配置" kind="glass" onPress={() => (navigation as any).navigate('Model')} />
+          <Btn title="本机服务" kind="glass" onPress={() => (navigation as any).navigate('Local')} />
+          <Btn title="微信绑定" kind="glass" onPress={() => (navigation as any).navigate('Wechat')} />
           <Btn title="退出登录" kind="danger" onPress={() => signOut()} />
           {api.isLocalBackend() ? (
             <Btn title="重置管理员账号" kind="danger" onPress={() => setResetOpen(true)} />
           ) : null}
         </View>
-      </Card>
+      </View>
 
       <CompactSheet visible={sheet === 'conn'} title="编辑连接" onClose={() => setSheet(null)}>
         <Field label="后端地址" value={base} onChange={setBase} placeholder="https://your-server.com" />
@@ -259,8 +226,7 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
             </View>
             <Btn title={x.enabled ? '停用' : '启用'} kind="glass" onPress={() =>
               setExtSources(prev => prev.map((y, j) => j === i ? {...y, enabled: !y.enabled} : y))} />
-            <Btn title="删除" kind="danger" onPress={() =>
-              setExtSources(prev => prev.filter((_, j) => j !== i))} />
+<Btn title="删除" kind="danger" onPress={() => setDelSrcIdx(i)} />
           </View>
         ))}
         <Field label="站点名称" value={extName} onChange={setExtName} placeholder="如：海搜" />
@@ -334,9 +300,12 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
           } catch (e: any) { flash(e.message || String(e), 'err'); }
         }} />
       </CompactSheet>
+      <HoldConfirm visible={delSrcIdx !== null} name={delSrcIdx !== null ? (extSources[delSrcIdx]?.name || '') : ''}
+        title="删除搜索源" desc="从自定义站点列表移除该站点（保存后生效）。按住圆形按钮 1.5 秒确认。"
+        onCancel={() => setDelSrcIdx(null)}
+        onDone={() => { const i = delSrcIdx; setDelSrcIdx(null); if (i !== null) setExtSources(prev => prev.filter((_, j) => j !== i)); }} />
       <ToastBridge text={msg} tone={tone} />
-      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.31 (iOS)' : 'CloudSaver 0.3.31 (原生 · 内置服务)'} />
-      {Platform.OS === 'android' ? <Btn title={updBusy ? '检查中…' : '检查更新'} kind="glass" loading={updBusy} onPress={doCheckUpdate} /> : null}
+      <Row label="版本" value={Platform.OS === 'ios' ? 'CloudSaver 0.3.32 (iOS)' : 'CloudSaver 0.3.32 (原生 · 内置服务)'} />
       <CompactSheet visible={!!updInfo} title="发现新版本" onClose={() => setUpdInfo(null)}>
         {updInfo ? <View>
           <Text style={{color: t.text, fontSize: 15, fontWeight: '700', marginBottom: 8}}>CloudSaver {updInfo.version}</Text>
@@ -355,11 +324,15 @@ export default function SettingsScreen({embedded = false}: {embedded?: boolean})
         <Btn title={resetBusy ? '处理中…' : '确认重置'} kind="danger" loading={resetBusy} onPress={doResetAdmin} />
       </CompactSheet>
     </Screen>
+    <GlassBottomBar>
+      <Btn compact title="返回" kind="glass" onPress={() => (navigation as any).goBack?.()} />
+      {Platform.OS === 'android' ? <Btn compact title={updBusy ? '检查中…' : '检查更新'} kind="primary" loading={updBusy} onPress={doCheckUpdate} /> : null}
+    </GlassBottomBar>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  themeRow: {flexDirection: 'row'},
   btnRow: {gap: 28, flexDirection: 'row', flexWrap: 'wrap', marginTop: 20, marginBottom: 20},
   hintCenter: {fontSize: 11, textAlign: 'center', marginTop: 10},
 });

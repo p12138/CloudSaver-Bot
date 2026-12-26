@@ -2,7 +2,9 @@ import React, {useEffect, useRef, useState} from 'react';
 import {View, Text, StyleSheet, Image} from 'react-native';
 import {api} from '../api';
 import {useTheme} from '../ThemeContext';
-import {Screen, Card, Btn, Field, Row, PanelHead, SectionTitle, ToastBridge, EmptyState} from '../components';
+import {Screen, Btn, Field, Row, PanelHead, SectionTitle, ToastBridge} from '../components';
+import QrGlassModal from '../QrGlassModal';
+import GlassBottomBar, {glassLensStyle} from '../GlassBottomBar';
 
 interface Account { bot_id: string; note?: string; }
 
@@ -11,6 +13,7 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [status, setStatus] = useState('idle');
   const [qr, setQr] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState('');
   const timer = useRef<any>(null);
@@ -27,7 +30,7 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
         setStatus(d.status);
         if (d.status === 'confirmed' || d.status === 'idle') {
           clearInterval(timer.current);
-          if (d.status === 'confirmed') { setMsg('绑定成功'); loadAccounts(); }
+          if (d.status === 'confirmed') { setMsg('绑定成功'); loadAccounts(); setQrOpen(false); }
         }
       } catch (_) {}
     }, 1500);
@@ -37,7 +40,7 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
     setMsg(''); setCode('');
     try {
       const d = await api.post('/api/bind/start');
-      setStatus(d.status); setQr(api.mediaUrl('/qr/current.png')); poll();
+      setStatus(d.status); setQr(api.mediaUrl('/qr/current.png')); setQrOpen(true); poll();
     } catch (e: any) { setMsg(e.message || String(e)); }
   };
 
@@ -55,13 +58,14 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
   };
 
   return (
-    <Screen title="微信绑定" embedded={embedded}>
+    <View style={{flex: 1}}>
+    <Screen title="微信绑定" embedded={embedded} bottomPad={112}>
       <PanelHead eyebrow="WeChat Bridge" title="微信绑定"
         desc="绑定微信机器人，把分享链接和指令接进 CloudSaver。" />
 
       <SectionTitle>已绑定账号 · {accounts.length}</SectionTitle>
-      <Card>
-        {accounts.length === 0 ? <EmptyState icon="◉" title="暂无绑定账号" desc="点下方「开始绑定」扫码接入微信机器人。" compact /> : null}
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
+        {accounts.length === 0 ? <Text style={{color: t.muted, fontSize: 13, lineHeight: 20, paddingVertical: 12}}>暂无绑定账号 · 点下方「开始绑定」扫码接入微信机器人。</Text> : null}
         {accounts.map(a => (
           <View key={a.bot_id} style={s.acc}>
             <View style={s.accInfo}>
@@ -71,26 +75,29 @@ export default function WechatScreen({embedded = false}: {embedded?: boolean}) {
             <Btn title="解绑" kind="danger" onPress={() => unbind(a.bot_id)} />
           </View>
         ))}
-      </Card>
+      </View>
 
       <SectionTitle>扫码绑定新账号</SectionTitle>
-      <Card glow>
+      <View style={[glassLensStyle(t.dark), {marginBottom: 14, padding: 16}]}>
         <Row label="状态" value={statusText[status] || status} />
-        {qr && status !== 'idle' && status !== 'confirmed' ? (
-          <Image source={{uri: qr}} style={s.qr} />
-        ) : null}
-        <View style={s.btnRow}>
-          <Btn title="开始绑定" kind="primary" onPress={start} />
-          <Btn title="取消" onPress={async () => { await api.post('/api/bind/cancel'); clearInterval(timer.current); setStatus('idle'); setQr(''); }} />
-        </View>
-        {status === 'need_verifycode' ? <View style={s.codeRow}>
+
+      </View>
+
+      <QrGlassModal visible={qrOpen} title="微信扫码绑定" uri={qr} tip={statusText[status] || status}
+        onClose={async () => { await api.post('/api/bind/cancel'); clearInterval(timer.current); setStatus('idle'); setQr(''); setQrOpen(false); }}>
+        {status === 'need_verifycode' ? <View style={{width: '100%'}}>
           <Field label="配对码" value={code} onChange={setCode} placeholder="输入微信显示的配对码" />
           <Btn title="提交" kind="primary" onPress={submitCode} />
         </View> : null}
-      </Card>
+      </QrGlassModal>
 
       <ToastBridge text={msg} />
     </Screen>
+    <GlassBottomBar>
+      <Btn compact title="开始绑定" kind="primary" onPress={start} />
+      <Btn compact title="取消" kind="glass" onPress={async () => { await api.post('/api/bind/cancel'); clearInterval(timer.current); setStatus('idle'); setQr(''); setQrOpen(false); }} />
+    </GlassBottomBar>
+    </View>
   );
 }
 

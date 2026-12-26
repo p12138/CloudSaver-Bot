@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CloudSaver-Bot 控制台</title>
   <script>try{var t=localStorage.getItem('csw-theme');var v=(t||'day');document.documentElement.setAttribute('data-theme',v==='night'?'night':(v==='system'?'system':'day'));}catch(e){}</script>
-  <link rel="stylesheet" href="/styles.css?v=20261217g">
-  <link rel="stylesheet" href="/liquid-glass.css?v=20261217g">
+  <script>try{var u=navigator.userAgent||"";var mob=/Android|iPhone|iPad|iPod|Mobile|Windows Phone|webOS|BlackBerry/i.test(u);var pc=!mob&&window.innerWidth>=900;document.documentElement.setAttribute("data-ua",pc?"pc":"mobile");}catch(e){document.documentElement.setAttribute("data-ua","pc");}</script>
+  <link rel="stylesheet" href="/styles.css?v=20261222c">
+  <link rel="stylesheet" href="/liquid-glass.css?v=20261222c">
 </head>
 <body>
 <div class="lg-orbs" aria-hidden="true"><i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i><i class="lg-orb o4"></i><i class="lg-orb o5"></i><i class="lg-orb o6"></i></div>
@@ -39,14 +40,15 @@
 </div>
 <main id="app" hidden>
   <nav data-liquid-glass data-refraction="22" data-edge-width="20" data-blur="2" data-saturate="1.35">
+    <button id="nav-toggle" type="button" aria-label="收起导航" aria-expanded="true" title="收起导航"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
     <span id="tab-indicator"></span>
-    <button data-tab="llm" class="active">模型配置</button>
-    <button data-tab="account">微信绑定</button>
-    <button data-tab="search">搜索转存</button>
-    <button data-tab="watch">追更</button>
-    <button data-tab="drive">网盘管理</button>
-    <button data-tab="poster">海报墙</button>
-    <button data-tab="settings">设置</button>
+    <button data-tab="llm" data-ico="模" class="active">模型配置</button>
+    <button data-tab="account" data-ico="微">微信绑定</button>
+    <button data-tab="search" data-ico="搜">搜索转存</button>
+    <button data-tab="watch" data-ico="追">追更</button>
+    <button data-tab="drive" data-ico="盘">网盘管理</button>
+    <button data-tab="poster" data-ico="海">海报墙</button>
+    <button data-tab="settings" data-ico="设">设置</button>
   </nav>
 
   <section data-liquid-glass data-refraction="24" data-edge-width="22" data-blur="2" data-saturate="1.4" id="tab-llm" class="active">
@@ -111,6 +113,16 @@
     <div id="quark-qr"></div>
     <pre id="quark-out"></pre>
     <div class="row"><input id="drive-path" placeholder="目录路径，留空查看允许的根目录"><button class="primary glow" id="drive-list">列目录</button></div>
+    <div id="drive-bar" class="drive-bar">
+      <button id="drive-up" type="button" title="返回上一级">⬆ 上一级</button>
+      <label class="check-row" style="margin:0"><input id="drive-all" type="checkbox" style="width:auto"> 全选</label>
+      <span id="drive-sel-count" class="drive-sel-count">已选 0 项</span>
+      <button id="drive-batch-share" type="button" disabled>批量分享</button>
+      <button id="drive-batch-move" type="button" disabled>批量移动</button>
+      <button id="drive-batch-del" class="danger" type="button" disabled>批量删除</button>
+      <button id="drive-batch-del-confirm" class="danger" type="button" hidden>确认删除</button>
+    </div>
+    <div class="row" id="drive-batch-move-row" hidden><input id="drive-batch-target" placeholder="批量移动目标目录"><button id="drive-batch-move-go" type="button">确认移动</button></div>
     <div id="drive-items"></div>
     <pre id="drive-out"></pre>
   </section>
@@ -146,8 +158,9 @@
       <input id="poster-keyword" placeholder="输入片名，例如：盗梦空间">
       <button class="primary glow" id="poster-search-go">搜海报</button>
     </div>
-    <div id="poster-daily-row" class="row" hidden>
+    <div id="poster-daily-row" hidden>
       <div id="poster-tags" class="ptags"></div>
+      <div class="row" style="margin-top:8px"><button id="poster-more" type="button">加载更多</button></div>
     </div>
     <div id="poster-grid" class="poster-grid"></div>
     <pre id="poster-out"></pre>
@@ -163,7 +176,7 @@
       </div>
     </div>
 </main>
-<script src="/liquid-glass.js?v=20261217g"></script>
-<script src="/app.js?v=20261217g"></script>
+<script src="/liquid-glass.js?v=20261222c"></script>
+<script src="/app.js?v=20261222c"></script>
 </body>
 </html>

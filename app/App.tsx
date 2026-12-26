@@ -3,19 +3,15 @@ import {Image, Platform, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
-import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 
 import {ThemeProvider, useTheme} from './src/ThemeContext';
 import {LiquidProvider} from './src/liquid';
 import {ToastProvider} from './src/toast';
 import {GlassProvider} from './src/glass';
 import {HapticsProvider} from './src/HapticsContext';
-import {LiquidTabBar} from './src/liquidNav';
 import {BrandProvider} from './src/brand';
 import {AuthProvider} from './src/AuthContext';
 import {api} from './src/api';
-import {TabIcon} from './src/components';
 import {
   PythonService,
   LOCAL_HOST,
@@ -25,41 +21,8 @@ import {
 } from './src/native/PythonService';
 
 import AuthScreen from './src/screens/AuthScreen';
-import {NetdiskGroup, SettingsGroup} from './src/screens/Groups';
-import LocalServiceScreen from './src/screens/LocalServiceScreen';
-import ModelScreen from './src/screens/ModelScreen';
-import HeroScreen from './src/screens/HeroScreen';
+import AppStack from './src/AppStack';
 
-const Stack = createNativeStackNavigator();
-const Tab = createBottomTabNavigator();
-
-function MainTabs() {
-  const {theme: t} = useTheme();
-  return (
-    <Tab.Navigator
-      tabBar={(props: any) => <LiquidTabBar {...props} />}
-      screenOptions={{
-        // 各 Screen 已自带标题栏，隐藏导航 header 避免双重标题
-        headerShown: false,
-        headerStyle: {backgroundColor: t.panel},
-        headerTintColor: t.text,
-        headerTitleStyle: {fontWeight: '700'},
-      }}>
-      <Tab.Screen name="Netdisk" component={NetdiskGroup} options={{
-        title: '网盘',
-        tabBarIcon: ({focused, color}) => <TabIcon kind="netdisk" color={focused ? t.accent : color} size={22} />,
-      }} />
-      <Tab.Screen name="Settings" component={SettingsGroup} options={{
-        title: '设置',
-        tabBarIcon: ({focused, color}) => <TabIcon kind="setting" color={focused ? t.accent : color} size={22} />,
-      }} />
-      <Tab.Screen name="Local" component={LocalServiceScreen} options={{
-        title: '本机服务',
-        tabBarIcon: ({focused, color}) => <TabIcon kind="local" color={focused ? t.accent : color} size={22} />,
-      }} />
-    </Tab.Navigator>
-  );
-}
 
 function RootStack({loggedIn, onLogin, onLogout}: {
   loggedIn: boolean; onLogin: () => void; onLogout: () => void;
@@ -85,21 +48,9 @@ function RootStack({loggedIn, onLogin, onLogout}: {
       <NavigationContainer theme={navTheme}>
         <AuthProvider value={{signOut: onLogout}}>
           {loggedIn ? (
-            <Stack.Navigator>
-              <Stack.Screen
-                name="Main"
-                component={MainTabs}
-                options={{headerShown: false, title: 'CloudSaver'}}
-              />
-              <Stack.Screen name="Model" component={ModelScreen} options={{title: '模型配置'}} />
-              <Stack.Screen name="Hero" component={HeroScreen} options={{headerShown: false}} />
-            </Stack.Navigator>
+            <AppStack />
           ) : (
-            <Stack.Navigator>
-              <Stack.Screen name="Auth" options={{headerShown: false}}>
-                {() => <AuthScreen onDone={onLogin} />}
-              </Stack.Screen>
-            </Stack.Navigator>
+            <AuthScreen onDone={onLogin} />
           )}
         </AuthProvider>
       </NavigationContainer>
@@ -192,6 +143,6 @@ const s = StyleSheet.create({
   root: {flex: 1},
   loading: {flex: 1, alignItems: 'center', justifyContent: 'center'},
   bootLogo: {width: 96, height: 96, marginBottom: 20},
-  bootBrand: {color: '#1D7CFF', fontSize: 22, fontWeight: '800', letterSpacing: 2},
+  bootBrand: {color: '#D95F08', fontSize: 22, fontWeight: '800', letterSpacing: 2},
   bootSub: {color: '#647B92', fontSize: 12, marginTop: 10, letterSpacing: 1},
 });
