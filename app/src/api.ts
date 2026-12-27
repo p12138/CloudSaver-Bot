@@ -9,6 +9,92 @@ const KEY_THEME = 'csw.theme';
 // 不预置任何后端地址：首次打开必须由用户填写，避免把个人服务器地址打包分发
 export const DEFAULT_BASE = '';
 
+export interface MediaFileItem {
+  name: string;
+  path: string;
+  url: string;
+  size: number;
+  is_dir: boolean;
+  fid: string;
+}
+export interface MediaFilesResult {
+  path: string;
+  items: MediaFileItem[];
+  dirs: MediaFileItem[];
+  count: number;
+  error?: string;
+}
+export interface MediaFileEntry {
+  name: string;
+  path: string;
+  url: string;
+  size: number;
+  season: number | null;
+  episode: number | null;
+  label: string;
+}
+export interface MediaItem {
+  id: string;
+  title: string;
+  year: string;
+  type: 'movie' | 'tv' | 'unmatched';
+  rate: string;
+  genres: string[];
+  summary: string;
+  actors: string[];
+  directors: string[];
+  duration: string;
+  region: string;
+  source: 'douban' | 'tmdb' | 'unmatched';
+  source_label: string;
+  poster_key: string;
+  poster_url: string;
+  dedupe_key: string;
+  files: MediaFileEntry[];
+  seasons: {[key: string]: MediaFileEntry[]};
+  progress?: number;
+  progress_pct?: number;
+  skip?: MediaSkipRecord | null;
+}
+export interface MediaProgressRecord {
+  time: number;
+  duration: number;
+  updated_at?: number;
+}
+export interface MediaSkipRecord {
+  introEnd: number;
+  outroStart: number;
+  autoSkip: boolean;
+  updated_at?: number;
+}
+export interface MediaStateResult {
+  version?: number;
+  progress: {[path: string]: MediaProgressRecord};
+  skip: {[path: string]: MediaSkipRecord};
+  progress_count?: number;
+  skip_count?: number;
+  updated_at?: string | number;
+}
+export interface MediaScrapeResult {
+  ok: boolean;
+  total_files: number;
+  groups: number;
+  douban: number;
+  tmdb: number;
+  unmatched: number;
+  rows: Array<{file: string; title: string; source: string}>;
+}
+export interface MediaSubtitleTrack {
+  name: string;
+  path: string;
+  url: string;
+  title: string;
+  language: string;
+  type: string;
+  match?: string;
+}
+export type SubtitleAutoLoad = 'same' | 'all' | 'off';
+
 // 兼容旧调用：WebDAV 凭据改由会话派生（webdavCred），此内存变量仅保留 API 兼容。
 let sessionCred: {u: string; p: string} | null = null;
 
@@ -148,6 +234,48 @@ class Api {
   }
 
   /** 夸克网盘 WebDAV（网易爆米花挂载） */
+  /** P1 媒体库：列出本机 WebDAV /dav 视频文件 */
+  mediaFiles(path = '/', recursive = true) {
+    return this.get<MediaFilesResult>('/api/media/files', {path, recursive: String(recursive)});
+  }
+  /** P2 刮削：豆瓣优先 → TMDB 兜底，海报缓存 + 索引落盘 */
+  mediaScrape(path = '/', recursive = true) {
+    return this.post<MediaScrapeResult>('/api/media/scrape', {path, recursive});
+  }
+  mediaItems(query: {type?: string; q?: string; source?: string} = {}) {
+    const q: Record<string, string> = {};
+    if (query.type) q.type = query.type;
+    if (query.q) q.q = query.q;
+    if (query.source) q.source = query.source;
+    return this.get<{items: MediaItem[]; updated_at: string}>('/api/media/items', q);
+  }
+  mediaDetail(id: string) {
+    return this.get<MediaItem>(`/api/media/detail/${encodeURIComponent(id)}`);
+  }
+  mediaPosterUrl(key: string): string {
+    return key ? this.mediaUrl(`/api/media/poster/${encodeURIComponent(key)}`) : '';
+  }
+  /** F14 同目录外置字幕(SRT/VTT/TTML) */
+  mediaSubtitles(path: string, mode: SubtitleAutoLoad = 'same') {
+    return this.get<{path: string; mode: string; items: MediaSubtitleTrack[]; count: number}>(
+      '/api/media/subtitles', {path, mode},
+    );
+  }
+  /** P3 后端媒体状态（进度 + 单片 F06） */
+  mediaState() {
+    return this.get<MediaStateResult>('/api/media/state');
+  }
+  mediaSaveProgress(path: string, time: number, duration = 0) {
+    return this.post<{progress: {[path: string]: MediaProgressRecord}}>(
+      '/api/media/progress', {path, time, duration},
+    );
+  }
+  mediaSaveSkip(path: string, cfg: {
+    intro_end?: number; outro_start?: number; auto_skip?: boolean; clear?: boolean;
+  }) {
+    return this.post<{skip: {[path: string]: MediaSkipRecord}}>('/api/media/skip', {path, ...cfg});
+  }
+
   webdavCred() { return this.get<any>('/api/webdav/cred'); }
   webdavStatus() { return this.get<any>('/api/webdav/status'); }
   webdavStart(port: number, host: string) { return this.post<any>('/api/webdav/start', {port, host}); }

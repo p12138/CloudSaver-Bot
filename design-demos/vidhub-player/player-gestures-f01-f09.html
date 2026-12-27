@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloudSaver 自研播放器 · F01–F09 手势矩阵原型</title>
+<style>
+:root{
+  --orange:#FF9D3D; --orange2:#FF6F0F;
+  --orange-dim:rgba(255,157,61,.16); --orange-line:rgba(255,157,61,.45);
+  --glass:rgba(255,255,255,.05); --line:rgba(255,255,255,.08);
+  --txt:#fff; --sub:#9aa3af; --mute:#6b7582; --ok:#67d99a; --red:#ff6b6b;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%;background:#0c1016;color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{display:flex;gap:26px;align-items:flex-start;justify-content:center;padding:22px 18px;flex-wrap:wrap}
+
+.phone{width:390px;min-height:840px;border-radius:32px;background:#000;overflow:hidden;position:relative;
+  border:1px solid rgba(255,255,255,.16);box-shadow:0 28px 80px rgba(0,0,0,.65)}
+.root{display:flex;flex-direction:column;min-height:840px}
+
+/* F09 顶栏 + 信息条 */
+.topBar{display:flex;align-items:center;padding:40px 14px 8px;background:rgba(255,255,255,.04)}
+.backBtn{min-width:52px;font-size:15px;cursor:pointer;color:#fff}
+.title{flex:1;text-align:center;font-size:15px;font-weight:600}
+.iconBtn{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--glass);
+  color:var(--sub);font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;margin-left:6px}
+.iconBtn.active{color:var(--orange);border-color:var(--orange-line);background:var(--orange-dim)}
+.infoBar{display:flex;gap:12px;padding:0 14px 8px;font-size:10.5px;color:var(--sub);background:rgba(255,255,255,.04);
+  font-variant-numeric:tabular-nums}
+.infoBar span b{color:#cfd8e3;font-weight:600}
+
+/* 舞台与手势层 */
+.stage{height:230px;margin:8px 14px 0;border-radius:14px;background:#0b0f14;
+  border:1px solid var(--line);position:relative;overflow:hidden;cursor:pointer;user-select:none;touch-action:none}
+.stage::before{content:"";position:absolute;inset:0;
+  background:radial-gradient(80% 90% at 25% 25%,rgba(255,157,61,.20),transparent 60%),
+             radial-gradient(70% 80% at 80% 80%,rgba(111,177,255,.16),transparent 60%);opacity:0;transition:.25s}
+.stage.loaded::before{opacity:1}
+.brightMask{position:absolute;inset:0;background:#000;pointer-events:none;opacity:0}
+.stagePlaceholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1}
+.stageTime{font-size:22px;font-weight:700}
+.stageHint{font-size:12px;color:#8a93a0;margin-top:8px;text-align:center;padding:0 20px}
+.osd{position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 18px;border-radius:22px;
+  background:rgba(0,0,0,.74);border:1px solid var(--orange-line);color:var(--orange);font-size:14px;font-weight:700;
+  opacity:0;transition:.16s;pointer-events:none;white-space:nowrap}
+.osd.show{opacity:1}
+.hud{position:absolute;z-index:8;left:50%;top:16px;transform:translateX(-50%);width:120px;padding:8px 12px;
+  border-radius:12px;background:rgba(0,0,0,.76);border:1px solid var(--line);display:none}
+.hud.show{display:block}
+.hudTitle{font-size:11px;color:var(--sub);margin-bottom:6px;text-align:center}
+.hudTrack{height:5px;border-radius:3px;background:rgba(255,255,255,.16);overflow:hidden}
+.hudFill{height:100%;background:var(--orange);width:50%}
+.centerPlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;width:58px;height:58px;
+  border-radius:50%;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.26);color:#fff;
+  font-size:22px;display:none;align-items:center;justify-content:center;pointer-events:none}
+.stage.paused .centerPlay{display:flex}
+.lockVeil{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.28)}
+.stage.locked .lockVeil{display:flex}
+.unlockBtn{padding:8px 16px;border-radius:20px;background:rgba(0,0,0,.7);border:1px solid var(--orange-line);
+  color:var(--orange);font-size:13px;font-weight:600;cursor:pointer}
+
+/* 控制栏（F01 单击显隐） */
+.controls{position:absolute;z-index:7;left:0;right:0;bottom:0;padding:26px 12px 10px;
+  background:linear-gradient(transparent,rgba(0,0,0,.84));transition:opacity .18s;opacity:1}
+.controls.hide{opacity:0;pointer-events:none}
+.ctrlRow{display:flex;align-items:center;gap:8px;font-size:11px;color:#cfd8e3}
+.ctrlBtn{border:1px solid var(--line);background:var(--glass);color:#fff;border-radius:8px;padding:5px 8px;
+  font-size:11px;cursor:pointer;white-space:nowrap}
+.ctrlBtn.on{border-color:var(--orange-line);color:var(--orange);background:var(--orange-dim)}
+.ctrlTime{flex:1;text-align:center;font-variant-numeric:tabular-nums;font-size:11.5px}
+.miniTrack{height:4px;background:rgba(255,255,255,.18);border-radius:2px;margin-bottom:8px;cursor:pointer;overflow:hidden}
+.miniFill{height:100%;background:var(--orange);width:0}
+
+/* F06 跳过区 + 进度条 */
+.skipRow{display:flex;justify-content:space-between;align-items:flex-start;min-height:44px;padding:8px 14px 0}
+.skipBtn{padding:9px 16px;border-radius:20px;background:var(--orange-dim);border:1px solid var(--orange-line);
+  color:var(--orange);font-size:14px;font-weight:600;cursor:pointer}
+.hidden{visibility:hidden}
+.barWrap{margin-top:10px;padding:0 14px}
+.barTrack{width:300px;height:22px;border-radius:11px;background:rgba(255,255,255,.10);
+  position:relative;overflow:hidden;cursor:pointer}
+.barIntro,.barPlayed,.barOutro{position:absolute;top:0;bottom:0}
+.barIntro{left:0;background:rgba(255,178,122,.28)}
+.barPlayed{left:0;background:var(--orange)}
+.barOutro{background:rgba(255,90,90,.25)}
+.barLabels{width:300px;display:flex;justify-content:space-between;margin-top:4px;font-size:11px;
+  color:#8a93a0;font-variant-numeric:tabular-nums}
+
+/* 设置面板 */
+.panel{margin:12px 14px 0;padding:14px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+.panelTitle{font-size:13px;font-weight:600;color:#cfd6df;margin-bottom:10px}
+.cfgRow{display:flex;align-items:center;margin-bottom:10px;gap:10px}
+.cfgLabel{color:var(--sub);font-size:13px;white-space:nowrap}
+.input{flex:1;min-width:0;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.08);
+  border:1px solid transparent;color:#fff;font-size:14px;outline:none}
+.input:focus{border-color:var(--orange-line)}
+.input::placeholder{color:#5a6472}
+.portInput{width:68px;flex:none}
+.cfgBtn{padding:7px 10px;border-radius:8px;background:var(--orange-dim);color:var(--orange);
+  font-size:12px;cursor:pointer;white-space:nowrap;border:none}
+.loadBtn{width:100%;padding:9px;border-radius:9px;background:rgba(255,157,61,.22);
+  border:1px solid var(--orange-line);color:var(--orange);font-size:14px;font-weight:700;cursor:pointer}
+.hint{color:var(--mute);font-size:11px;margin-top:8px;line-height:1.5;word-break:break-all}
+.autoRow{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;
+  background:var(--glass);cursor:pointer;border:1px solid transparent;margin-top:4px}
+.autoRow.on{background:rgba(103,217,154,.12);border-color:rgba(103,217,154,.28)}
+.autoVal{color:var(--orange);font-size:13px;font-weight:700}
+
+/* 参数与弹窗 */
+.paramRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;font-size:12px;color:var(--sub)}
+.paramRow input[type=range]{width:130px;accent-color:var(--orange)}
+.paramRow select{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px}
+.modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:20px}
+.modal.show{display:flex}
+.modalBox{width:min(100%,340px);border-radius:16px;background:#151a23;border:1px solid var(--line);padding:20px}
+.modalBox h3{font-size:15px;margin-bottom:8px}
+.modalBox p{font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:14px}
+.modalBtns{display:flex;gap:8px}
+.modalBtns button{flex:1;padding:9px;border-radius:9px;border:1px solid var(--orange-line);
+  background:var(--orange-dim);color:var(--orange);font-size:13px;font-weight:600;cursor:pointer}
+.pipWin{position:fixed;right:22px;bottom:22px;width:220px;height:130px;border-radius:12px;z-index:40;
+  background:radial-gradient(90% 90% at 30% 30%,rgba(255,157,61,.35),#141a28 70%);
+  border:1px solid var(--orange-line);box-shadow:0 18px 50px rgba(0,0,0,.8);display:none;
+  align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:12px;color:#fff}
+.pipWin.show{display:flex}
+.pipWin button{padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:rgba(0,0,0,.5);
+  color:#fff;font-size:11px;cursor:pointer}
+
+/* 右侧矩阵说明 */
+.side{width:min(100%,460px);background:rgba(255,255,255,.04);border:1px solid var(--line);
+  border-radius:18px;padding:20px 22px;font-size:12.5px;line-height:1.65;color:#c8d0da}
+.side h1{font-size:17px;color:#fff;margin-bottom:6px}
+.side h2{font-size:13px;color:var(--orange);margin:18px 0 8px}
+.side code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px;color:#ffd1a1;font-size:11.5px}
+.matrix{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}
+.matrix th,.matrix td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:top}
+.matrix th{color:var(--orange);font-weight:600}
+.matrix td:first-child{color:#fff;font-weight:700;white-space:nowrap}
+.chip{display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;white-space:nowrap}
+.chip.js{background:rgba(103,217,154,.14);color:var(--ok);border:1px solid rgba(103,217,154,.3)}
+.chip.native{background:rgba(255,157,61,.14);color:var(--orange);border:1px solid var(--orange-line)}
+.chip.done{background:rgba(111,177,255,.14);color:#a8ccff;border:1px solid rgba(111,177,255,.3)}
+.badge{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:11px;
+  background:rgba(103,217,154,.14);border:1px solid rgba(103,217,154,.35);color:var(--ok)}
+.note{font-size:11.5px;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="phone">
+<div class="root">
+  <div class="topBar">
+    <div class="backBtn">‹ 返回</div>
+    <div class="title">自研播放器 · ExoPlayer</div>
+    <button class="iconBtn" id="btnLock" title="F05 锁定">锁</button>
+    <button class="iconBtn" id="btnRotate" title="F05 方向">↻</button>
+  </div>
+  <div class="infoBar" id="infoBar">
+    <span>Wi-Fi <b id="wifi">已连接</b></span>
+    <span>网速 <b id="netSpeed">0 KB/s</b></span>
+    <span>时钟 <b id="clock">--:--</b></span>
+    <span>电量 <b id="battery">86%</b></span>
+  </div>
+
+  <div class="stage paused" id="stage">
+    <div class="brightMask" id="brightMask"></div>
+    <div class="stagePlaceholder">
+      <div class="stageTime" id="stageTime">未载入片源</div>
+      <div class="stageHint" id="stageHint">点按载入片源；载入后可用手势矩阵操作</div>
+    </div>
+    <div class="centerPlay">▶</div>
+    <div class="hud" id="hud">
+      <div class="hudTitle" id="hudTitle">亮度</div>
+      <div class="hudTrack"><div class="hudFill" id="hudFill"></div></div>
+    </div>
+    <div class="osd" id="osd"></div>
+    <div class="controls hide" id="controls">
+      <div class="miniTrack" id="miniTrack"><div class="miniFill" id="miniFill"></div></div>
+      <div class="ctrlRow">
+        <button class="ctrlBtn" id="btnPlay">▶</button>
+        <div class="ctrlTime" id="ctrlTime">0:00 / 3:00</div>
+        <button class="ctrlBtn" id="btnTimeMode">当前</button>
+        <button class="ctrlBtn" id="btnSpeed">1.0x</button>
+        <button class="ctrlBtn" id="btnPip">PiP</button>
+      </div>
+    </div>
+    <div class="lockVeil">
+      <button class="unlockBtn" id="btnUnlock">🔒 点击解锁</button>
+    </div>
+  </div>
+
+  <div class="skipRow">
+    <button class="skipBtn hidden" id="skipIntro">跳过片头 ›</button>
+    <button class="skipBtn hidden" id="skipOutro">跳过片尾 ›</button>
+  </div>
+
+  <div class="barWrap">
+    <div class="barTrack" id="barTrack">
+      <div class="barIntro" id="barIntro"></div>
+      <div class="barPlayed" id="barPlayed"></div>
+      <div class="barOutro" id="barOutro"></div>
+    </div>
+    <div class="barLabels"><span id="tCur">0:00</span><span id="tRem">-3:00</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="panelTitle">片源 · 本机 WebDAV / 直链</div>
+    <input class="input" id="urlInput" placeholder="如 /夸克/4K(1).mp4 或 https://.../a.mp4">
+    <div class="cfgRow" style="margin-top:10px">
+      <input class="input" id="wdHost" placeholder="WebDAV 主机(可留空自动)">
+      <input class="input portInput" id="wdPort" placeholder="5246" inputmode="numeric">
+    </div>
+    <button class="loadBtn" id="loadBtn">载入并播放</button>
+    <div class="hint" id="urlHint">自动检测主机：192.168.1.91 · 凭据自动取自登录会话</div>
+  </div>
+
+  <div class="panel">
+    <div class="panelTitle">片头片尾标记(持久化 · F06)</div>
+    <div class="cfgRow">
+      <div class="cfgLabel">片头结束(秒)</div>
+      <input class="input" id="introText" placeholder="如 90" inputmode="numeric">
+      <button class="cfgBtn" id="useIntro">用当前时间</button>
+    </div>
+    <div class="cfgRow">
+      <div class="cfgLabel">片尾开始(秒)</div>
+      <input class="input" id="outroText" placeholder="如 165" inputmode="numeric">
+      <button class="cfgBtn" id="useOutro">用当前时间</button>
+    </div>
+    <div class="autoRow on" id="autoRow">
+      <div class="cfgLabel">自动跳过片头片尾</div>
+      <div class="autoVal" id="autoVal">开</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="side">
+  <h1>F01–F09 手势矩阵 · 交互确认</h1>
+  基于已确认的 <code>player-screen-rn-baseline.html</code> 布局补齐手势层；左侧可直接用鼠标/触摸演示。
+  <div class="badge">确认后再经 Hermesh global → Codex 落 RN</div>
+
+  <h2>手势与落地层矩阵</h2>
+  <table class="matrix">
+    <tr><th>编号</th><th>交互定义</th><th>RN 落地层</th></tr>
+    <tr><td>F01</td><td>单击显隐控制栏；播放/暂停；进度拖拽；左侧当前/剩余时间切换</td><td><span class="chip js">JS + Video</span></td></tr>
+    <tr><td>F02</td><td>双击中央暂停；双击左/右侧 ∓N 秒（1–60s 可设）+ OSD</td><td><span class="chip js">JS 手势</span></td></tr>
+    <tr><td>F03</td><td>长按临时倍速 2x–8x，松开恢复；倍速弹窗与记住倍速</td><td><span class="chip js">JS + Video.rate</span></td></tr>
+    <tr><td>F04</td><td>左半屏上下滑调屏幕亮度；右半屏上下滑调媒体音量 + HUD</td><td><span class="chip native">音量 JS / 亮度原生</span></td></tr>
+    <tr><td>F05</td><td>锁定按钮屏蔽全部手势仅留解锁钮；横竖屏切换</td><td><span class="chip native">锁定 JS / 旋转原生</span></td></tr>
+    <tr><td>F06</td><td>跳过片头片尾（自动/手动/自定义起止 + 进度条标记）</td><td><span class="chip done">已落盘基线</span></td></tr>
+    <tr><td>F07</td><td>续播询问（Resume / Replay / Ask）+ 播放进度回写</td><td><span class="chip js">JS + AsyncStorage</span></td></tr>
+    <tr><td>F08</td><td>画中画按钮 + 退后台自动进入（可开关）</td><td><span class="chip native">原生 PiP 模块</span></td></tr>
+    <tr><td>F09</td><td>顶栏信息条：Wi-Fi、实时网速、时钟、电量</td><td><span class="chip native">原生/网络信息</span></td></tr>
+  </table>
+
+  <h2>手势优先级与冲突处理</h2>
+  <ul style="padding-left:18px">
+    <li>锁定态（F05）：拦截全部手势，仅响应解锁按钮。</li>
+    <li>单指按下 450ms 内无位移 → F03 长按倍速；有位移 → F04 纵向亮度/音量或 F01 横向进度。</li>
+    <li>280ms 内两次点击 → F02 双击（按 x 相对舞台 1/3、2/3 分区判定中央/左/右）；否则单击 → F01 显隐控制栏。</li>
+    <li>F06 自动跳过与 F01 拖拽、F02 快进退共用同一个 <code>seek()</code> 入口，避免时间回跳。</li>
+  </ul>
+
+  <h2>手势参数（左侧演示可实时调）</h2>
+  <div class="paramRow"><span>F02 双击快进/快退间隔</span><input type="range" id="pJump" min="1" max="60" value="10"><b id="vJump">10s</b></div>
+  <div class="paramRow"><span>F03 长按临时倍速</span>
+    <select id="pSpeed"><option>2</option><option selected>3</option><option>4</option><option>6</option><option>8</option></select>
+  </div>
+  <div class="paramRow"><span>F07 续播策略</span>
+    <select id="pResume"><option value="ask" selected>询问</option><option value="resume">直接续播</option><option value="replay">从头播放</option></select>
+  </div>
+  <div class="paramRow"><span>F08 退后台自动 PiP</span><input type="checkbox" id="pAutoPip"></div>
+  <div class="paramRow"><button class="ctrlBtn" id="btnSimBg">模拟退后台</button><button class="ctrlBtn" id="btnResetProgress">清除续播进度</button></div>
+
+  <div class="note">标注 <span class="chip native">原生</span> 的项目在现有 <code>app/package.json</code> 中尚无对应依赖，Codex 任务书需明确是否新增原生模块或用等价方案替代；不推真机、不发版。</div>
+</div>
+</div>
+
+<div class="modal" id="resumeModal">
+  <div class="modalBox">
+    <h3>继续播放？</h3>
+    <p id="resumeDesc">上次看到 1:12，是否从该位置继续？</p>
+    <div class="modalBtns">
+      <button id="btnResume">续播</button>
+      <button id="btnReplay">重播</button>
+    </div>
+  </div>
+</div>
+
+<div class="pipWin" id="pipWin">
+  <div>画中画 (F08)</div>
+  <div id="pipTime">0:00</div>
+  <button id="btnPipClose">返回全屏</button>
+</div>
+
+<script>
+(function(){
+  var DUR = 180;
+  var $ = function(id){ return document.getElementById(id); };
+  var cfg = {introEnd: 0, outroStart: 0, autoSkip: true};
+  var prefs = {jump: 10, holdRate: 3, resume: 'ask', autoPip: false};
+  var st = {
+    uri: '', loaded: false, playing: false, time: 0, duration: DUR,
+    brightness: 1, volume: 0.7, rate: 1, holdActive: false,
+    locked: false, rotated: false, pip: false, timeMode: 'cur',
+    rememberRate: false, savedRate: 1, lastProgress: 72
+  };
+  var osdTimer = null, hudTimer = null, downAt = 0, downX = 0, downY = 0;
+  var lastTapAt = 0, moved = false, holdTimer = null, dragging = false;
+
+  function fmt(s){ var n = Math.max(0, Math.floor(s || 0)); return Math.floor(n/60) + ':' + String(n%60).padStart(2,'0'); }
+  function clamp(t, d){ return Math.max(0, Math.min(d, t)); }
+  function showOsd(msg){
+    $('osd').textContent = msg; $('osd').classList.add('show');
+    if (osdTimer) clearTimeout(osdTimer);
+    osdTimer = setTimeout(function(){ $('osd').classList.remove('show'); }, 1100);
+  }
+  function showHud(title, ratio){
+    $('hudTitle').textContent = title;
+    $('hudFill').style.width = Math.round(clamp(ratio, 1) * 100) + '%';
+    $('hud').classList.add('show');
+    if (hudTimer) clearTimeout(hudTimer);
+    hudTimer = setTimeout(function(){ $('hud').classList.remove('show'); }, 800);
+  }
+  function autoSkipTarget(t){
+    if (!cfg.autoSkip) return null;
+    if (cfg.outroStart > 0 && t > cfg.outroStart) return st.duration;
+    if (cfg.introEnd > 0 && t < cfg.introEnd) return cfg.introEnd;
+    return null;
+  }
+  function seek(t, label){
+    st.time = clamp(t, st.duration);
+    if (label) showOsd(label + ' ' + fmt(st.time));
+    render();
+  }
+  function togglePlay(){
+    if (!st.loaded) return;
+    st.playing = !st.playing;
+    showOsd(st.playing ? ('播放 ' + st.rate.toFixed(1) + 'x') : '暂停');
+    render();
+  }
+  function buildUrl(raw){
+    var s = String(raw || '').trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    var host = $('wdHost').value.trim() || '192.168.1.91';
+    var port = Number($('wdPort').value) || 5246;
+    var rel = s.replace(/^\/+/, '');
+    return encodeURI('http://' + host + ':' + port + '/dav' + (rel ? '/' + rel : '')).replace(/#/g, '%23');
+  }
+  function render(){
+    var d = st.duration || 1;
+    var pct = clamp(st.time / d, 1);
+    $('barPlayed').style.width = (pct * 300) + 'px';
+    $('miniFill').style.width = (pct * 100) + '%';
+    $('barIntro').style.width = (cfg.introEnd > 0 ? clamp(cfg.introEnd / d, 1) * 300 : 0) + 'px';
+    if (cfg.outroStart > 0){
+      var left = clamp(cfg.outroStart / d, 1) * 300;
+      $('barOutro').style.display = 'block';
+      $('barOutro').style.left = left + 'px';
+      $('barOutro').style.width = Math.max(0, 300 - left) + 'px';
+    } else { $('barOutro').style.display = 'none'; }
+    $('tCur').textContent = fmt(st.time);
+    $('tRem').textContent = '-' + fmt(Math.max(0, d - st.time));
+    $('ctrlTime').textContent = st.timeMode === 'cur' ? (fmt(st.time) + ' / ' + fmt(d)) : ('-' + fmt(d - st.time));
+    $('btnTimeMode').textContent = st.timeMode === 'cur' ? '当前' : '剩余';
+    $('btnSpeed').textContent = st.rate.toFixed(1) + 'x';
+    $('autoRow').classList.toggle('on', cfg.autoSkip);
+    $('autoVal').textContent = cfg.autoSkip ? '开' : '关';
+    $('skipIntro').classList.toggle('hidden', !(cfg.introEnd > 0 && st.time < cfg.introEnd));
+    $('skipOutro').classList.toggle('hidden', !(cfg.outroStart > 0 && st.time > cfg.outroStart));
+    $('stage').classList.toggle('loaded', st.loaded);
+    $('stage').classList.toggle('paused', st.loaded && !st.playing);
+    $('stage').classList.toggle('locked', st.locked);
+    $('btnLock').classList.toggle('active', st.locked);
+    $('btnRotate').classList.toggle('active', st.rotated);
+    $('btnPlay').textContent = st.playing ? '❚❚' : '▶';
+    $('brightMask').style.opacity = String(1 - st.brightness);
+    $('pipTime').textContent = fmt(st.time);
+    $('pipWin').classList.toggle('show', st.pip);
+    if (st.loaded){
+      $('stageTime').textContent = fmt(st.time);
+      $('stageHint').textContent = st.uri + ' · ' + fmt(st.time) + ' / ' + fmt(d);
+    } else {
+      $('stageTime').textContent = '未载入片源';
+      $('stageHint').textContent = '点按载入片源；载入后可用手势矩阵操作';
+    }
+  }
+  function loadSource(startAt){
+    var raw = $('urlInput').value.trim();
+    if (!raw){ showOsd('请输入 WebDAV 路径或完整视频地址'); return; }
+    st.uri = buildUrl(raw); st.loaded = true; st.duration = DUR;
+    st.time = startAt || 0; st.playing = true;
+    showOsd('已载入片源' + (startAt ? ' · 续播 ' + fmt(startAt) : ''));
+    render();
+  }
+  function askResume(){
+    if (prefs.resume === 'resume'){ loadSource(st.lastProgress); return; }
+    if (prefs.resume === 'replay'){ loadSource(0); return; }
+    $('resumeDesc').textContent = '上次看到 ' + fmt(st.lastProgress) + '，是否从该位置继续？';
+    $('resumeModal').classList.add('show');
+  }
+  $('btnResume').addEventListener('click', function(){ $('resumeModal').classList.remove('show'); loadSource(st.lastProgress); });
+  $('btnReplay').addEventListener('click', function(){ $('resumeModal').classList.remove('show'); loadSource(0); });
+
+  // F01 载入 / 播放 / 时间模式
+  $('loadBtn').addEventListener('click', askResume);
+  $('btnPlay').addEventListener('click', togglePlay);
+  $('btnTimeMode').addEventListener('click', function(){ st.timeMode = st.timeMode === 'cur' ? 'rem' : 'cur'; render(); });
+  $('btnSpeed').addEventListener('click', function(){
+    var opts = [0.5, 1, 1.25, 1.5, 2, 3];
+    st.rate = opts[(opts.indexOf(st.rate) + 1) % opts.length];
+    st.rememberRate = true; st.savedRate = st.rate;
+    showOsd('倍速 ' + st.rate.toFixed(2).replace(/0$/, '') + 'x（已记住）'); render();
+  });
+  $('btnPip').addEventListener('click', function(){ st.pip = !st.pip; showOsd(st.pip ? '进入画中画' : '退出画中画'); render(); });
+  $('btnPipClose').addEventListener('click', function(){ st.pip = false; render(); });
+
+  // F05 锁定 / 旋转
+  $('btnLock').addEventListener('click', function(){ st.locked = !st.locked; showOsd(st.locked ? '手势已锁定' : '手势已解锁'); render(); });
+  $('btnUnlock').addEventListener('click', function(e){ e.stopPropagation(); st.locked = false; showOsd('手势已解锁'); render(); });
+  $('btnRotate').addEventListener('click', function(){ st.rotated = !st.rotated; showOsd(st.rotated ? '横屏' : '竖屏'); render(); });
+  $('btnSimBg').addEventListener('click', function(){
+    if (prefs.autoPip && st.loaded){ st.pip = true; showOsd('退后台 · 自动进入 PiP'); render(); }
+    else showOsd('退后台 · 自动 PiP 未开启');
+  });
+  $('btnResetProgress').addEventListener('click', function(){ st.lastProgress = 0; showOsd('已清除续播进度'); });
+
+  // F01 进度拖拽
+  function bindTrack(el){
+    el.addEventListener('click', function(e){
+      if (!st.loaded) return;
+      var r = this.getBoundingClientRect();
+      seek(((e.clientX - r.left) / r.width) * st.duration, '跳转');
+    });
+  }
+  bindTrack($('barTrack')); bindTrack($('miniTrack'));
+
+  // F02 / F03 / F04 手势捕获
+  var stage = $('stage');
+  stage.addEventListener('pointerdown', function(e){
+    if (st.locked) return;
+    if (e.target.closest('button') || e.target.closest('.controls')) return;
+    downAt = Date.now(); downX = e.clientX; downY = e.clientY; moved = false; dragging = true;
+    if (st.loaded){
+      holdTimer = setTimeout(function(){
+        if (!moved && dragging){
+          st.holdActive = true; st.rate = prefs.holdRate;
+          showOsd('长按临时 ' + prefs.holdRate + 'x'); render();
+        }
+      }, 450);
+    }
+    try { stage.setPointerCapture(e.pointerId); } catch(err) {}
+  });
+  stage.addEventListener('pointermove', function(e){
+    if (!dragging || st.locked) return;
+    var dx = e.clientX - downX, dy = e.clientY - downY;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10){
+      moved = true;
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
+    if (!moved || !st.loaded) return;
+    if (Math.abs(dy) > Math.abs(dx)){
+      var r = stage.getBoundingClientRect();
+      var leftHalf = (downX - r.left) < r.width / 2;
+      var delta = -dy / 180;
+      if (leftHalf){
+        st.brightness = clamp(st.brightness + delta, 0.15, 1);
+        showHud('亮度 ' + Math.round(st.brightness * 100) + '%', st.brightness);
+      } else {
+        st.volume = clamp(st.volume + delta, 0, 1);
+        showHud('音量 ' + Math.round(st.volume * 100) + '%', st.volume);
+      }
+    } else {
+      st.time = clamp(st.time + dx / stage.getBoundingClientRect().width * st.duration, st.duration);
+      render();
+    }
+    downX = e.clientX; downY = e.clientY;
+  });
+  stage.addEventListener('pointerup', function(e){
+    if (!dragging) return;
+    dragging = false;
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (st.holdActive){
+      st.holdActive = false;
+      st.rate = st.rememberRate ? st.savedRate : 1;
+      showOsd('松开恢复 ' + st.rate.toFixed(1) + 'x'); render(); return;
+    }
+    if (moved) return;
+    var now = Date.now();
+    if (!st.loaded){ loadSource(0); return; }
+    var r = stage.getBoundingClientRect();
+    var xRatio = (e.clientX - r.left) / r.width;
+    if (now - lastTapAt < 280){
+      lastTapAt = 0;
+      if (xRatio < 0.33) seek(st.time - prefs.jump, '-' + prefs.jump + 's');
+      else if (xRatio > 0.67) seek(st.time + prefs.jump, '+' + prefs.jump + 's');
+      else togglePlay();
+    } else {
+      lastTapAt = now;
+      $('controls').classList.toggle('hide');
+    }
+  });
+  stage.addEventListener('pointercancel', function(){ dragging = false; if (holdTimer) clearTimeout(holdTimer); });
+
+  // F06 跳过与设置
+  $('skipIntro').addEventListener('click', function(){ seek(cfg.introEnd, '已跳过片头'); });
+  $('skipOutro').addEventListener('click', function(){ seek(st.duration, '已跳过片尾'); });
+  $('useIntro').addEventListener('click', function(){
+    cfg.introEnd = clamp(Math.round(st.time), st.duration - 1);
+    $('introText').value = String(cfg.introEnd);
+    showOsd('以当前时间设为片头结束 ' + fmt(cfg.introEnd)); render();
+  });
+  $('useOutro').addEventListener('click', function(){
+    cfg.outroStart = clamp(Math.round(st.time), st.duration);
+    $('outroText').value = String(cfg.outroStart);
+    showOsd('以当前时间设为片尾开始 ' + fmt(cfg.outroStart)); render();
+  });
+  $('introText').addEventListener('change', function(e){
+    var v = parseInt(e.target.value, 10); cfg.introEnd = isFinite(v) ? clamp(v, st.duration - 1) : 0; render();
+  });
+  $('outroText').addEventListener('change', function(e){
+    var v = parseInt(e.target.value, 10); cfg.outroStart = isFinite(v) ? clamp(v, st.duration) : 0; render();
+  });
+  $('autoRow').addEventListener('click', function(){ cfg.autoSkip = !cfg.autoSkip; render(); });
+
+  // 参数控制
+  $('pJump').addEventListener('input', function(e){ prefs.jump = Number(e.target.value); $('vJump').textContent = prefs.jump + 's'; });
+  $('pSpeed').addEventListener('change', function(e){ prefs.holdRate = Number(e.target.value); });
+  $('pResume').addEventListener('change', function(e){ prefs.resume = e.target.value; });
+  $('pAutoPip').addEventListener('change', function(e){ prefs.autoPip = e.target.checked; });
+
+  // F09 信息条模拟
+  function tickClock(){
+    var d = new Date();
+    $('clock').textContent = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+    if (st.loaded && st.playing){
+      var kb = Math.round(700 + Math.random() * 500);
+      $('netSpeed').textContent = kb + ' KB/s';
+      st.lastProgress = Math.round(st.time);
+    } else { $('netSpeed').textContent = '0 KB/s'; }
+  }
+  setInterval(tickClock, 1000); tickClock();
+  setInterval(function(){
+    if (st.loaded && st.playing && st.time < st.duration){
+      st.time = Math.min(st.duration, st.time + 0.25 * st.rate);
+      var target = autoSkipTarget(st.time);
+      if (target != null && target > st.time + 1e-6){
+        st.time = target;
+        showOsd(target >= st.duration ? '已自动跳过片尾' : '已自动跳过片头');
+      }
+      if (st.time >= st.duration) st.playing = false;
+      render();
+    }
+  }, 250);
+  render();
+})();
+</script>
+</body>
+</html>

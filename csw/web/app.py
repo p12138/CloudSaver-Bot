@@ -25,6 +25,16 @@ from csw.im import Account, AccountStore, ImService, qr_png_bytes
 from csw.im.ilink import ILinkError
 from csw.web.auth import AuthError, AuthStore
 from csw.quark_tv import QuarkTV
+from csw.media_files import scan_webdav_videos
+from csw.media_subtitles import list_webdav_subtitles
+from csw.media_state import (
+    clear_skip, load_state, merge_progress, merge_skip, save_state,
+    set_progress, set_skip, state_path, state_summary,
+)
+from csw.media_scrape import (
+    POSTER_KEY_RE, data_dirs, get_detail, load_index, poster_file_path,
+    query_items, scrape_media,
+)
 from csw.webdav import WebDAVService
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -62,6 +72,25 @@ class WebDAVStartPayload(BaseModel):
 
 class WebDAVTranscodePayload(BaseModel):
     enabled: bool = False
+
+
+class ScrapePayload(BaseModel):
+    path: str = "/"
+    recursive: bool = True
+
+
+class MediaProgressPayload(BaseModel):
+    path: str
+    time: float = 0
+    duration: float = 0
+
+
+class MediaSkipPayload(BaseModel):
+    path: str
+    intro_end: int = 0
+    outro_start: int = 0
+    auto_skip: bool = True
+    clear: bool = False
 
 
 class LlmPayload(BaseModel):
@@ -399,6 +428,8 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
         Path(auth_path or Path(runtime.config.path).parent / "data" / "web_auth.json")
     )
     webdav_service = WebDAVService(runtime, auth)
+    media_data_dir = Path(runtime.config.path).parent / "data"
+    media_state_path = state_path(media_data_dir)
 
     def media_settings_dict() -> dict:
         cfg = state.config
@@ -1720,6 +1751,109 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             "tv_authorized": bool(getattr(cfg, "tv_refresh_token", "")),
             **webdav_service.tv_status_dict(),
         }
+
+    @app.get("/api/media/files")
+    async def media_files(path: str = "/", recursive: bool = True):
+        """P1 媒体库：列出本机 WebDAV /dav 下的视频文件。"""
+        try:
+            return await asyncio.to_thread(scan_webdav_videos, webdav_service, path, recursive)
+        except Exception as exc:
+            raise ApiError(f"扫描 WebDAV 媒体失败：{exc}") from exc
+
+    @app.post("/api/media/scrape")
+    async def media_scrape(payload: ScrapePayload = ScrapePayload()):
+        """P2 刮削：豆瓣优先 → TMDB 兜底，海报缓存 + 索引落盘。"""
+        cfg = state.config
+        media = getattr(cfg, "media", None)
+        cookie = getattr(media, "douban_cookie", "") if media else ""
+        api_key = getattr(media, "tmdb_api_key", "") if media else ""
+        mods = state.active_mods()
+        douban = mods["DoubanClient"](timeout=8, cookie=cookie)
+        tmdb = None
+        if api_key:
+            try:
+                tmdb = mods["TMDBClient"](api_key, timeout=8)
+            except Exception:
+                tmdb = None
+        try:
+            return await asyncio.to_thread(
+                scrape_media, webdav_service, douban, tmdb, media_data_dir,
+                payload.path, payload.recursive,
+            )
+        except Exception as exc:
+            raise ApiError(f"刮削失败：{exc}") from exc
+
+    @app.get("/api/media/items")
+    async def media_items(type: str = "", q: str = "", source: str = ""):
+        _, index_path = data_dirs(media_data_dir)
+        index = await asyncio.to_thread(load_index, index_path)
+        st = await asyncio.to_thread(load_state, media_state_path)
+        items = merge_skip(merge_progress(query_items(index, type, q, source), st), st)
+        return {"items": items, "updated_at": index.get("updated_at", "")}
+
+    @app.get("/api/media/detail/{item_id}")
+    async def media_detail(item_id: str):
+        _, index_path = data_dirs(media_data_dir)
+        index = await asyncio.to_thread(load_index, index_path)
+        item = get_detail(index, item_id)
+        if item is None:
+            raise ApiError("未找到媒体条目", 404)
+        st = await asyncio.to_thread(load_state, media_state_path)
+        return merge_skip(merge_progress([item], st), st)[0]
+
+    @app.get("/api/media/subtitles")
+    async def media_subtitles(path: str = "", mode: str = "same"):
+        """F14 字幕：发现同目录可挂载字幕(SRT/VTT/TTML)，url 为 /dav 路径。"""
+        try:
+            return await asyncio.to_thread(list_webdav_subtitles, webdav_service, path, mode)
+        except Exception as exc:
+            raise ApiError(f"字幕扫描失败：{exc}") from exc
+
+    @app.get("/api/media/state")
+    async def media_state_get():
+        data = await asyncio.to_thread(load_state, media_state_path)
+        return {**data, **state_summary(data)}
+
+    @app.post("/api/media/progress")
+    async def media_progress_post(payload: MediaProgressPayload):
+        """P3 播放进度回写；time<=0 或临近结尾视为清空。"""
+        def work():
+            data = load_state(media_state_path)
+            set_progress(data, payload.path, payload.time, payload.duration)
+            save_state(media_state_path, data)
+            return {"progress": data["progress"], **state_summary(data)}
+        try:
+            return await asyncio.to_thread(work)
+        except Exception as exc:
+            raise ApiError(f"进度回写失败：{exc}") from exc
+
+    @app.post("/api/media/skip")
+    async def media_skip_post(payload: MediaSkipPayload):
+        """P3 单片 F06 片头片尾配置；clear=true 清除单片配置回退全局。"""
+        def work():
+            data = load_state(media_state_path)
+            if payload.clear:
+                clear_skip(data, payload.path)
+            else:
+                set_skip(data, payload.path, payload.intro_end,
+                         payload.outro_start, payload.auto_skip)
+            save_state(media_state_path, data)
+            return {"skip": data["skip"], **state_summary(data)}
+        try:
+            return await asyncio.to_thread(work)
+        except Exception as exc:
+            raise ApiError(f"单片跳过配置保存失败：{exc}") from exc
+
+    @app.get("/api/media/poster/{key}")
+    async def media_poster(key: str):
+        if not POSTER_KEY_RE.match(key or ""):
+            raise ApiError("无效海报键", 404)
+        poster_dir, _ = data_dirs(media_data_dir)
+        target = poster_file_path(poster_dir, key)
+        if not target.is_file():
+            raise ApiError("海报未缓存", 404)
+        return Response(target.read_bytes(), media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/api/webdav/cred")
     async def webdav_cred(request: Request):

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>媒体库 P3 · 进度回写 / 单片 F06 / 全屏与 PiP（HTML 确认稿）</title>
+<style>
+  :root{
+    --bg:#e9f0f8; --ink:#10243a; --muted:#647b93;
+    --card:rgba(255,255,255,.90); --card-border:transparent;
+    --page-bg:linear-gradient(160deg,#dce8f6 0%,#eef4fb 46%,#d9e7f6 100%);
+  }
+  body.dark{
+    --bg:#0d1a28; --ink:#e8f1fa; --muted:#8fa6bd;
+    --card:rgba(26,44,62,.86); --card-border:transparent;
+    --page-bg:linear-gradient(160deg,#0a1826 0%,#12253a 55%,#0c1b2b 100%);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);transition:background .25s}
+  .layout{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:28px 24px 40px;flex-wrap:wrap}
+  .stage{display:flex;flex-direction:column;align-items:center;gap:12px}
+  .hint{font-size:12px;color:var(--muted);text-align:center;max-width:420px}
+  .phone{position:relative;width:390px;height:844px;border-radius:42px;overflow:hidden;
+    background:var(--page-bg);box-shadow:0 26px 70px rgba(9,30,58,.28),0 0 0 8px rgba(255,255,255,.36);user-select:none;transition:width .35s,height .35s,border-radius .35s}
+  body.dark .phone{box-shadow:0 26px 70px rgba(0,0,0,.6),0 0 0 8px rgba(255,255,255,.07)}
+  .phone.landscape{width:660px;height:390px;border-radius:26px}
+  .phone::before{content:"";position:absolute;inset:-20% -30%;pointer-events:none;
+    background:radial-gradient(circle at 22% 16%,rgba(255,178,112,.28),transparent 42%),
+               radial-gradient(circle at 80% 32%,rgba(106,174,240,.30),transparent 46%),
+               radial-gradient(circle at 45% 88%,rgba(120,196,236,.24),transparent 48%)}
+  body.dark .phone::before{opacity:.55}
+  .status{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 24px;font-size:12px;font-weight:700;color:var(--ink);z-index:8;pointer-events:none}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:104px;height:24px;border-radius:14px;background:#0b1220;z-index:9}
+  .content{position:absolute;inset:0;z-index:2}
+  .page{position:absolute;inset:0;display:none;flex-direction:column;padding:52px 18px 100px;overflow-y:auto}
+  .page.active{display:flex}
+  .kicker{font-size:10px;font-weight:800;letter-spacing:1.8px;color:#E86A0C}
+  .title{font-size:28px;font-weight:900;letter-spacing:-.8px;margin:2px 0 6px}
+  .desc{font-size:12px;color:var(--muted);margin-bottom:12px}
+  .btn{border:0;border-radius:12px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;
+    background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(236,242,249,.92));color:#10243a;
+    box-shadow:0 4px 10px rgba(13,43,82,.16)}
+  .btn.orange{background:linear-gradient(180deg,#FF9C4D,#F07B26);color:#fff}
+  .btn.on{background:linear-gradient(180deg,#FF9C4D,#F07B26);color:#fff}
+  .row{display:flex;align-items:center;gap:8px}
+  .sec-title{font-size:13px;font-weight:800;margin:12px 0 8px;display:flex;justify-content:space-between;align-items:center}
+  .sec-title small{font-size:10.5px;font-weight:600;color:var(--muted)}
+  .continue{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+  .cont-card{width:168px;flex:0 0 168px;border-radius:16px;overflow:hidden;background:var(--card);cursor:pointer;
+    box-shadow:0 5px 12px rgba(13,43,82,.18)}
+  .cont-img{height:86px;position:relative;display:flex;align-items:flex-end;padding:8px;color:#fff;font-size:11px;font-weight:800}
+  .cont-meta{padding:7px 9px 9px}
+  .cont-meta b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cont-meta span{font-size:10px;color:var(--muted)}
+  .pbar{height:3px;border-radius:2px;background:rgba(140,165,195,.28);margin-top:6px;overflow:hidden;position:relative}
+  .pbar i{display:block;height:100%;background:linear-gradient(90deg,#FF7A1A,#FFAE5C)}
+  .state-line{font-size:11px;color:var(--muted);background:var(--card);border-radius:12px;padding:9px 12px;margin:6px 0}
+
+  /* ---------- 播放器（嵌入态 / 全屏态） ---------- */
+  .player-page{background:linear-gradient(160deg,#0d1d30,#172b42 55%,#0b1726);color:#e8f1fa;padding:0;overflow:hidden}
+  .p-top{position:absolute;top:48px;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:3}
+  .p-title{font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+  .p-actions{display:flex;gap:8px}
+  .p-ico{width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;cursor:pointer}
+  .p-ico.on{background:rgba(255,138,51,.30);border-color:rgba(255,138,51,.7);color:#FFB35C}
+  .p-stage{height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:radial-gradient(circle at 50% 42%,rgba(255,154,72,.16),transparent 60%)}
+  .phone.landscape .p-stage{height:210px}
+  .big{font-size:40px;font-weight:900;letter-spacing:-1px}
+  .sub{font-size:11px;color:#9db6ce}
+  .p-play{width:64px;height:64px;border-radius:99px;background:rgba(255,138,51,.92);display:flex;align-items:center;justify-content:center;
+    font-size:24px;cursor:pointer;box-shadow:0 8px 22px rgba(255,122,26,.38)}
+  .f06{background:rgba(10,22,36,.66);border:1px solid rgba(255,214,176,.24);border-radius:14px;padding:10px 12px;margin:0 16px 10px;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px}
+  .f06 small{display:block;font-size:10px;color:#9db6ce;margin-top:2px}
+  .tag{font-size:10px;font-weight:800;color:#FFB35C;background:rgba(255,138,51,.16);border-radius:99px;padding:3px 8px;white-space:nowrap;cursor:pointer}
+  .p-prog{padding:0 16px 8px}
+  .p-bar{height:6px;border-radius:4px;background:rgba(255,255,255,.18);position:relative;cursor:pointer}
+  .p-fill{height:100%;width:42%;border-radius:4px;background:linear-gradient(90deg,#FF7A1A,#FFB35C)}
+  .p-mark{position:absolute;top:-3px;width:2px;height:12px;background:#FFD8A8;border-radius:1px}
+  .p-times{display:flex;justify-content:space-between;font-size:10.5px;color:#9db6ce;margin-top:5px}
+  .p-ctrl{display:flex;align-items:center;justify-content:space-around;padding:6px 6px 2px;font-size:12px;font-weight:700}
+  .p-ctrl .main{width:46px;height:46px;border-radius:99px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:18px}
+  .p-rows{margin:6px 16px;background:rgba(10,22,36,.56);border-radius:14px;padding:8px 12px}
+  .p-row{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#9db6ce;padding:5px 0}
+  .p-row b{color:#e8f1fa;font-weight:700;text-align:right}
+  .dock{position:absolute;left:0;right:0;bottom:0;height:88px;display:flex;align-items:center;justify-content:space-around;
+    background:rgba(255,255,255,.76);backdrop-filter:blur(22px);border-top:1px solid rgba(255,255,255,.95);z-index:6}
+  body.dark .dock{background:rgba(16,30,46,.76);border-top-color:rgba(255,214,176,.28)}
+  .dock-item{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--muted);cursor:pointer}
+  .dock-item.lit{color:#E86A0C;font-weight:800}
+  .dock-ico{font-size:19px}
+
+  /* ---------- 右侧说明 ---------- */
+  .spec{width:450px;background:var(--card);border:1px solid var(--card-border);border-radius:20px;padding:20px 22px;
+    box-shadow:0 8px 22px rgba(13,43,82,.14);color:var(--ink)}
+  .spec h2{margin:0 0 6px;font-size:18px}
+  .spec h3{margin:18px 0 8px;font-size:13px;letter-spacing:.4px;color:#E86A0C}
+  .spec p{margin:6px 0;font-size:12.5px;color:var(--muted)}
+  .spec ul{margin:6px 0;padding-left:18px;font-size:12.5px;color:var(--muted)}
+  .spec li{margin:4px 0}
+  code{font:11.5px/1.5 Consolas,"Cascadia Mono",monospace;background:rgba(120,150,190,.14);padding:1px 5px;border-radius:5px;color:var(--ink)}
+  .pill{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px;background:rgba(255,138,51,.14);color:#E86A0C;margin-right:6px}
+  .diff{font-size:11.5px;color:var(--muted);border-left:2px solid rgba(255,138,51,.5);padding-left:10px;margin:8px 0}
+  .switch{border:1px solid rgba(120,150,190,.3);background:transparent;color:var(--ink);border-radius:10px;padding:6px 12px;font-size:12px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="stage">
+    <div class="row" style="width:390px;justify-content:space-between">
+      <strong style="font-size:14px">P3 · 进度回写 / 单片 F06 / 全屏与 PiP</strong>
+      <button class="switch" id="themeBtn">切换深色 / 浅色</button>
+    </div>
+    <div class="phone" id="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span>●●● ▰</span></div>
+      <div class="content">
+        <!-- Tab 2 媒体库：继续观看来自后端 state -->
+        <div class="page lib-page active" id="libPage">
+          <div class="row" style="justify-content:space-between">
+            <div><div class="kicker">MEDIA LIBRARY</div><div class="title" style="margin-bottom:0">媒体库</div></div>
+            <span class="src-chip">已回写后端</span>
+          </div>
+          <div class="state-line" id="stateLine">data/media_state.json · 进度 2 条 · 单片 F06 配置 1 条</div>
+          <div class="sec-title">继续观看 <small>2 条（读取后端 state）</small></div>
+          <div class="continue">
+            <div class="cont-card" data-open="m1"><div class="cont-img" style="background:linear-gradient(150deg,#263b63,#0e1b33)">▶ 续播</div>
+              <div class="cont-meta"><b>星际穿越</b><span id="c1">正片 · 已看 12:34 · 42%</span><div class="pbar"><i style="width:42%"></i></div></div></div>
+            <div class="cont-card" data-open="m4"><div class="cont-img" style="background:linear-gradient(150deg,#1e4d6b,#0b2236)">▶ 续播</div>
+              <div class="cont-meta"><b>三体 · 第一季</b><span>S01E03 · 已看 24:10 · 68%</span><div class="pbar"><i style="width:68%"></i></div></div></div>
+          </div>
+          <div class="sec-title">全部媒体 <small>6 部</small></div>
+          <div class="grid">
+            <div class="poster" data-open="m1"><div class="poster-img" style="background:linear-gradient(150deg,#263b63,#0e1b33 55%,#5a3b28)">星际穿越<span class="poster-src db">豆瓣</span><span class="poster-rating">9.4</span></div><div class="poster-foot"><b>星际穿越</b><span>2014</span></div></div>
+            <div class="poster" data-open="m2"><div class="poster-img" style="background:linear-gradient(150deg,#b4743a,#6b3b1e 55%,#241a14)">沙丘 2<span class="poster-src tm">TMDB</span><span class="poster-rating">8.1</span></div><div class="poster-foot"><b>沙丘 2</b><span>2024</span></div></div>
+            <div class="poster" data-open="m4"><div class="poster-img" style="background:linear-gradient(150deg,#1e4d6b,#0b2236 60%,#4b5868)">三体 · 第一季<span class="poster-src db">豆瓣</span><span class="poster-rating">8.7</span></div><div class="poster-foot"><b>三体 · 第一季</b><span>S01 · 8 集</span></div></div>
+          </div>
+          <div class="state-line" id="hintLine">点「继续观看」进入播放器；全屏时隐藏底栏并自动横屏。</div>
+        </div>
+
+        <!-- 嵌入态 / 全屏态播放器 -->
+        <div class="page player-page" id="playerPage">
+          <div class="p-top">
+            <div style="width:34px"></div>
+            <div class="p-title" id="pTitle">星际穿越 · 正片</div>
+            <div class="p-actions">
+              <div class="p-ico" id="lockBtn">锁</div>
+              <div class="p-ico" id="pipBtn">PiP</div>
+              <div class="p-ico" id="fsBtn">⛶</div>
+            </div>
+          </div>
+          <div class="p-stage">
+            <div class="big" id="stageTime">12:34</div>
+            <div class="sub" id="stageSub">进度每 2 秒回写后端 · 退后台/卸载/播完即写</div>
+            <div class="p-play" id="playBtn">▶</div>
+          </div>
+          <div class="f06">
+            <div><b>F06 本片片头片尾</b><small id="f06Desc">片头 00:00–01:30 · 片尾 41:30–45:00 · 自动跳过 开</small></div>
+            <span class="tag" id="f06Tag">本片配置 · 点此切换</span>
+          </div>
+          <div class="p-prog">
+            <div class="p-bar" id="pBar"><div class="p-fill" id="pFill"></div>
+              <div class="p-mark" style="left:6%"></div><div class="p-mark" style="left:92%"></div></div>
+            <div class="p-times"><span id="curTxt">12:34</span><span>45:00</span></div>
+          </div>
+          <div class="p-ctrl"><span>⟲ 15</span><span>▼ 亮度</span><span class="main" id="ctrlPlay">❚❚</span><span>▲ 音量</span><span>15 ⟳</span></div>
+          <div class="p-rows">
+            <div class="p-row"><span>片源</span><b id="pSource">豆瓣 · /dav/Interstellar.2014.mkv</b></div>
+            <div class="p-row"><span>进度回写</span><b id="pState">已同步 data/media_state.json</b></div>
+            <div class="p-row"><span>显示模式</span><b id="pMode">嵌入态 · 底栏可见</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="dock" id="dock">
+        <div class="dock-item"><div class="dock-ico">⌂</div><div>片库</div></div>
+        <div class="dock-item"><div class="dock-ico">▤</div><div>追更</div></div>
+        <div class="dock-item lit"><div class="dock-ico">▶</div><div>媒体库</div></div>
+        <div class="dock-item"><div class="dock-ico">◫</div><div>网盘</div></div>
+        <div class="dock-item"><div class="dock-ico">◎</div><div>设置</div></div>
+      </div>
+    </div>
+    <div class="hint">操作演示：点「继续观看」→ 点 ⛶ 全屏（底栏隐藏 + 横屏）→ 点「本片配置」切换单片/全局 F06 → 点 PiP。</div>
+  </div>
+
+  <aside class="spec">
+    <h2>P3 · 进度回写 · 单片 F06 · 全屏/PiP</h2>
+    <p><span class="pill">后端 state</span><span class="pill">单片 F06</span><span class="pill">沉浸全屏</span><span class="pill">PiP 保持</span></p>
+    <p>补齐 P2 留下的三项闭环：跨端进度续播、按影片独立的跳过片头片尾配置、以及全屏/PiP 播放形态。仍不改变豆瓣/TMDB 刮削优先级与 /dav 扫描范围。</p>
+
+    <h3>一、播放进度回写</h3>
+    <ul>
+      <li><strong>落盘</strong>：<code>data/media_state.json</code>（独立于 <code>media_library.json</code>），<code>progress</code> 映射以规范化 <code>/dav</code> 路径为键，记录 <code>time / duration / updated_at</code>。</li>
+      <li><strong>接口</strong>：<code>POST /api/media/progress</code>（写/清 progress）、<code>GET /api/media/state</code>（一次性返回 progress + skip）；<code>GET /api/media/items</code> 与 <code>/api/media/detail/{id}</code> 合并 <code>progress</code> 字段（秒 / 百分比）。</li>
+      <li><strong>RN 回写</strong>：<code>PlayerScreen</code> 沿用 2 秒节流，在播放中、退后台、组件卸载时写后端；播完清进度；新增 <code>app/src/player/progressWriteback.ts</code> 纯逻辑（节流判定、临近结尾清除、进度百分比）与 Jest。</li>
+      <li><strong>继续观看</strong>：<code>MediaLibraryScreen</code> 以 <code>GET /api/media/state</code> 为主、本地 AsyncStorage 兜底，时间戳较新者生效；跨设备可续播。</li>
+    </ul>
+
+    <h3>二、单片 F06 片头片尾联动</h3>
+    <ul>
+      <li><strong>落盘</strong>：<code>data/media_state.json</code> 的 <code>skip</code> 映射，按 <code>/dav</code> 路径保存 <code>introEnd / outroStart / autoSkip / updated_at</code>。</li>
+      <li><strong>接口</strong>：<code>POST /api/media/skip</code>（写入或清空单片配置，<code>clear: true</code> 清除）；随 <code>GET /api/media/state</code> 返回。</li>
+      <li><strong>优先级</strong>：单片配置 &gt; 全局默认配置（现有 <code>skipStore</code>）&gt; 未设置；<code>skipScope.ts</code> 纯函数解析有效配置与「本片 / 全局」来源角标。</li>
+      <li><strong>UI</strong>：播放器载入 <code>sourcePath</code> 时按片读取 F06；设置面板显示来源角标与「清除本片」按钮；自动跳过/手动「跳过片头 ›」继续复用现有 F06 逻辑。</li>
+    </ul>
+
+    <h3>三、全屏 / PiP</h3>
+    <ul>
+      <li><strong>全屏</strong>：<code>GlassNavShell</code> 维护 <code>immersive</code> 状态，<code>PlayerScreen</code> 新增 <code>onFullscreenChange</code>；全屏时隐藏 <code>GlassDock</code>、铺满屏幕、调用 <code>PlayerNative.setOrientation('landscape')</code>；退出恢复自动方向并回到嵌入态，底栏重现。</li>
+      <li><strong>PiP</strong>：沿用既有原生 <code>isPipSupported</code> / <code>enterPictureInPicture</code> 与 <code>autoPip</code> 退后台自动进入；在全屏态保留 PiP 按钮与状态高亮，不支持时提示降级，不阻断播放。</li>
+      <li>全屏/PiP 切换不重置 <code>time / duration</code>，不改变已回写进度。</li>
+    </ul>
+
+    <h3>四、测试与边界</h3>
+    <div class="diff">后端 <code>tests/test_media_state.py</code>（进度与单片 F06 读写、清除、合并进 items/detail，全 fake 不联网）；RN Jest（<code>progressWriteback</code>、<code>skipScope</code>）；本地 <code>tsc --noEmit</code> + Jest。不联网实测豆瓣/TMDB；不推真机、不打包、不 commit/push。</div>
+
+    <h3>五、待确认</h3>
+    <ul>
+      <li>是否按上述「<code>data/media_state.json</code> 统一承载 progress + skip、单片 F06 优先于全局、全屏隐藏底栏并自动横屏」执行？</li>
+      <li>确认后由 dsh（<code>wb / global:hy4flash-free</code>）落码并完成本地验证。</li>
+    </ul>
+  </aside>
+</div>
+<script>
+(function(){
+  var phone=document.getElementById('phone'), dock=document.getElementById('dock'),
+      lib=document.getElementById('libPage'), player=document.getElementById('playerPage');
+  var full=false, inPlayer=false, playing=true, scope='local', pct=42, sec=754;
+  function fmt(s){ var m=Math.floor(s/60); return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+  function render(){
+    lib.classList.toggle('active', !inPlayer);
+    player.classList.toggle('active', inPlayer);
+    phone.classList.toggle('landscape', full && inPlayer);
+    dock.style.display = (full && inPlayer) ? 'none' : 'flex';
+    document.getElementById('pMode').textContent = full ? '全屏 · 底栏隐藏 · 自动横屏' : '嵌入态 · 底栏可见';
+    document.getElementById('fsBtn').classList.toggle('on', full);
+    document.getElementById('pipBtn').classList.toggle('on', document.getElementById('pipBtn').classList.contains('on'));
+  }
+  [].slice.call(document.querySelectorAll('[data-open]')).forEach(function(el){
+    el.addEventListener('click',function(){ inPlayer=true; render(); });
+  });
+  document.getElementById('fsBtn').addEventListener('click',function(){ full=!full;
+    document.getElementById('pState').textContent = full ? '全屏态 · 进度继续回写' : '已同步 data/media_state.json';
+    render(); });
+  document.getElementById('pipBtn').addEventListener('click',function(){ this.classList.toggle('on'); });
+  document.getElementById('lockBtn').addEventListener('click',function(){ this.classList.toggle('on'); });
+  document.getElementById('f06Tag').addEventListener('click',function(){
+    scope = scope==='local' ? 'global' : 'local';
+    this.textContent = scope==='local' ? '本片配置 · 点此切换' : '全局默认 · 点此切换';
+    document.getElementById('f06Desc').textContent = scope==='local'
+      ? '片头 00:00–01:30 · 片尾 41:30–45:00 · 自动跳过 开'
+      : '全局默认 00:00–00:00 · 自动跳过 开';
+  });
+  document.getElementById('playBtn').addEventListener('click',function(){ playing=!playing;
+    this.textContent=playing?'▶':'❚❚'; document.getElementById('ctrlPlay').textContent=playing?'❚❚':'▶'; });
+  document.getElementById('pBar').addEventListener('click',function(e){
+    var r=this.getBoundingClientRect(), q=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+    pct=Math.round(q*100); sec=Math.round(q*2700);
+    document.getElementById('pFill').style.width=pct+'%';
+    document.getElementById('stageTime').textContent=fmt(sec);
+    document.getElementById('curTxt').textContent=fmt(sec);
+    document.getElementById('c1').textContent='正片 · 已看 '+fmt(sec)+' · '+pct+'%';
+    document.getElementById('pState').textContent='已回写 12:34 → '+fmt(sec);
+  });
+  document.getElementById('themeBtn').addEventListener('click',function(){ document.body.classList.toggle('dark'); });
+  render();
+})();
+</script>
+</body>
+</html>

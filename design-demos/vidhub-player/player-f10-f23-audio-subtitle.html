@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>F10–F23 音轨与字幕 · 交互确认稿</title>
+<style>
+  :root{
+    --bg:#080b10; --panel:rgba(255,255,255,.055); --panel2:rgba(255,255,255,.085);
+    --line:rgba(255,255,255,.10); --txt:#eef2f8; --dim:#8e9aab; --accent:#ff9447;
+    --accent2:#ffb37a; --ok:#4fd39a; --warn:#ffd06b; --off:#647182;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 20% -10%,#182334 0%,var(--bg) 60%);
+    color:var(--txt);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1360px;margin:0 auto;padding:26px 22px 60px}
+  h1{font-size:22px;margin:0 0 6px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:13px;margin:0 0 22px}
+  .grid{display:grid;grid-template-columns:400px 1fr;gap:22px;align-items:start}
+  @media(max-width:1000px){.grid{grid-template-columns:1fr}}
+
+  .phone{background:linear-gradient(160deg,#151b26,#0d121a);border:1px solid var(--line);
+    border-radius:24px;padding:14px;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .phone-bar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px;font-size:12px;color:var(--dim)}
+  .phone-bar b{color:var(--txt);font-weight:600}
+  .stage{position:relative;height:228px;border-radius:14px;overflow:hidden;
+    background:linear-gradient(135deg,#1d3a5c 0%,#0e1b2c 45%,#301f2b 100%);
+    border:1px solid rgba(255,255,255,.08);transition:all .25s}
+  .stage.ratio-stretch{filter:none}
+  .stage .scene{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:rgba(255,255,255,.22);font-size:44px;letter-spacing:6px}
+  .stage.ratio-filling .scene{transform:scale(1.25)}
+  .stage.ratio-stretch .scene{transform:scaleX(1.4) scaleY(.85)}
+  .stage.ratio-default .scene{transform:none}
+  .eq-tint{position:absolute;inset:0;pointer-events:none;mix-blend-mode:overlay;opacity:.55}
+  .sub-box{position:absolute;left:8%;right:8%;bottom:14px;text-align:center;pointer-events:none}
+  .sub-main{font-size:16px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000,0 0 6px #000;line-height:1.35}
+  .sub-second{font-size:13px;color:#ffe0a8;text-shadow:0 1px 3px #000;line-height:1.35;margin-top:3px}
+  .sub-osd{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.72);
+    border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:11px;color:var(--accent2);opacity:0;transition:opacity .2s}
+  .sub-osd.show{opacity:1}
+  .ctrl{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .cbtn{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:9px;
+    padding:6px 10px;font-size:12px;cursor:pointer;transition:.15s}
+  .cbtn:hover{background:var(--panel2)}
+  .cbtn.on{border-color:var(--accent);color:var(--accent2);background:rgba(255,148,71,.14)}
+  .mini-track{height:4px;border-radius:3px;background:rgba(255,255,255,.14);margin-top:10px;position:relative}
+  .mini-fill{height:100%;width:38%;border-radius:3px;background:var(--accent)}
+  .times{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:4px}
+
+  .drawer{margin-top:12px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:14px;padding:10px}
+  .tabs{display:flex;gap:4px;margin-bottom:10px}
+  .tab{flex:1;text-align:center;padding:6px 4px;font-size:12px;border-radius:8px;cursor:pointer;
+    border:1px solid transparent;color:var(--dim)}
+  .tab.on{background:rgba(255,148,71,.15);border-color:rgba(255,148,71,.4);color:var(--accent2)}
+  .pane{display:none}
+  .pane.on{display:block}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;font-size:12px}
+  .row .lbl{color:var(--dim);white-space:nowrap}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;cursor:pointer;color:var(--dim)}
+  .chip.on{background:rgba(255,148,71,.16);border-color:var(--accent);color:var(--accent2)}
+  .tracklist{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+  .track{display:flex;align-items:center;justify-content:space-between;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:11px;cursor:pointer}
+  .track.on{border-color:var(--accent);background:rgba(255,148,71,.12)}
+  .track .tag{color:var(--dim);font-size:10px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .slider-row{margin:7px 0;font-size:11px;color:var(--dim)}
+  .slider-row .v{float:right;color:var(--accent2)}
+  .inp{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:7px;color:var(--txt);
+    padding:5px 8px;font-size:11px;width:100%;outline:none}
+  .btn-primary{width:100%;margin-top:8px;background:linear-gradient(135deg,#ff9447,#ff6b35);
+    border:0;border-radius:8px;color:#1a0e06;font-weight:700;padding:7px;font-size:12px;cursor:pointer}
+  .note{font-size:10px;color:var(--off);margin-top:6px;line-height:1.45}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--txt)}
+  .card h3{font-size:13px;margin:14px 0 6px;color:var(--accent2)}
+  .badge{display:inline-block;font-size:10px;padding:2px 7px;border-radius:99px;border:1px solid;margin-right:5px}
+  .b-ok{color:var(--ok);border-color:rgba(79,211,154,.4);background:rgba(79,211,154,.09)}
+  .b-warn{color:var(--warn);border-color:rgba(255,208,107,.4);background:rgba(255,208,107,.09)}
+  .b-off{color:var(--off);border-color:rgba(100,113,130,.4);background:rgba(100,113,130,.09)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:11px}
+  td code{color:var(--accent2);font-family:ui-monospace,Consolas,monospace;font-size:11px}
+  .spec{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+    font:11.5px/1.6 ui-monospace,Consolas,monospace;color:#b8c6d8;white-space:pre-wrap;overflow-x:auto}
+  ul{margin:6px 0;padding-left:18px}
+  li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>F10–F23 音轨与字幕 · 交互确认稿</h1>
+  <p class="sub">基准：<code>design-demos/vidhub-player/feature-menu.md</code> · 内核：<code>react-native-video@6.20.0</code>（Android ExoPlayer/Media3）· 数据源：本机 WebDAV <code>/dav</code>。本页仅作交互与边界确认，确认后再落 RN 代码。</p>
+
+  <div class="grid">
+    <!-- 左：交互原型 -->
+    <div class="phone">
+      <div class="phone-bar"><span>‹ 返回</span><b>自研播放器 · 音轨/字幕</b><span>F10–F23</span></div>
+      <div class="stage ratio-default" id="stage">
+        <div class="scene">INCEPTION</div>
+        <div class="eq-tint" id="eqTint"></div>
+        <div class="sub-osd" id="osd"></div>
+        <div class="sub-box" id="sub-box">
+          <div class="sub-main" id="subMain">You mustn't be afraid to dream a little bigger, darling.</div>
+          <div class="sub-second" id="subSecond">别怕，把梦做得再大一点，亲爱的。</div>
+        </div>
+      </div>
+      <div class="mini-track"><div class="mini-fill"></div></div>
+      <div class="times"><span>34:12</span><span>-1:48:22</span></div>
+      <div class="ctrl">
+        <button class="cbtn" data-tab="ratio">◱ 比例</button>
+        <button class="cbtn" data-tab="audio">♫ 音轨</button>
+        <button class="cbtn on" data-tab="sub">字 字幕</button>
+        <button class="cbtn" data-tab="more">⋯ 更多</button>
+        <button class="cbtn" id="btnF16">⌕ 在线字幕</button>
+      </div>
+
+      <div class="drawer">
+        <div class="tabs">
+          <div class="tab on" data-tab="ratio">F10 画面</div>
+          <div class="tab" data-tab="audio">F13 音轨</div>
+          <div class="tab" data-tab="sub">F14/F15 字幕</div>
+          <div class="tab" data-tab="more">F11/F12/其余</div>
+        </div>
+
+        <!-- F10 -->
+        <div class="pane on" id="pane-ratio">
+          <div class="row"><span class="lbl">F10 画面比例</span><div class="chips">
+            <span class="chip on" data-ratio="default">默认 contain</span>
+            <span class="chip" data-ratio="stretch">拉伸 stretch</span>
+            <span class="chip" data-ratio="filling">填充 cover</span>
+          </div></div>
+          <div class="note">映射 <code>resizeMode</code>：默认=contain（保持比例完整）、拉伸=stretch、填充=cover（裁切铺满）；落 AsyncStorage 持久化，切换即时生效。</div>
+        </div>
+
+        <!-- F13 -->
+        <div class="pane" id="pane-audio">
+          <div class="row"><span class="lbl">F13 音轨选择（内核枚举）</span></div>
+          <div class="tracklist" id="audioTracks"></div>
+          <div class="slider-row">音频延迟 <span class="v" id="delayVal">0 ms</span></div>
+          <input type="range" id="delay" min="-5000" max="5000" step="50" value="0" />
+          <div class="row"><span class="lbl">声道</span><div class="chips">
+            <span class="chip on" data-ch="default">跟随片源</span>
+            <span class="chip" data-ch="stereo">立体声</span>
+            <span class="chip" data-ch="mono">单声道</span>
+          </div></div>
+          <div class="note"><b>可闭环：</b>多音轨切换（<code>selectedAudioTrack</code> via <code>onAudioTracks</code>）、延迟与声道偏好持久化。<b>边界：</b>ExoPlayer 无统一「音频直通 / 位深透传」JS API，F13 的直通项仅保留开关与能力提示，不伪实现。</div>
+        </div>
+
+        <!-- F14 / F15 -->
+        <div class="pane" id="pane-sub">
+          <div class="row"><span class="lbl">F14 外置字幕自动加载</span><div class="chips">
+            <span class="chip on" data-auto="same">同名</span>
+            <span class="chip" data-auto="all">全部</span>
+            <span class="chip" data-auto="off">关闭</span>
+          </div></div>
+          <div class="row"><span class="lbl">字幕轨道（内嵌 + 旁加载）</span></div>
+          <div class="tracklist" id="textTracks"></div>
+          <div class="row"><span class="lbl">F15 副字幕</span><div class="chips">
+            <span class="chip on" data-second="on">显示</span>
+            <span class="chip" data-second="off">关闭</span>
+          </div></div>
+          <div class="slider-row">字号 <span class="v" id="sizeVal">16 px</span></div>
+          <input type="range" id="size" min="10" max="30" step="1" value="16" />
+          <div class="slider-row">底部位置 <span class="v" id="padVal">14 px</span></div>
+          <input type="range" id="pad" min="0" max="80" step="2" value="14" />
+          <div class="slider-row">不透明度 <span class="v" id="opacityVal">100%</span></div>
+          <input type="range" id="opacity" min="30" max="100" step="5" value="100" />
+          <div class="row"><span class="lbl">主字幕颜色</span><div class="chips">
+            <span class="chip on" data-color="#ffffff">白</span>
+            <span class="chip" data-color="#ffd06b">暖黄</span>
+            <span class="chip" data-color="#7fe3ff">冰蓝</span>
+          </div></div>
+          <div class="note"><b>可闭环：</b>内嵌字幕选择、同名/全部/关闭挂载 WebDAV 同名 <code>.srt/.vtt</code>（Basic 认证头由 ExoPlayer DataSource 沿用）、<code>subtitleStyle</code> 字号/边距/透明度、双字幕分层预览。<b>边界：</b><code>react-native-video</code> 仅支持单 <code>selectedTextTrack</code>；「副字幕」在 RN 层用第二条轨道文本 + 自绘层实现（依赖 <code>onTextTrackDataChanged</code> 或外置 SRT 解析），ASS 样式覆盖与字幕延迟需原生/解析扩展。</div>
+        </div>
+
+        <!-- F11 / F12 / 其余 -->
+        <div class="pane" id="pane-more">
+          <div class="slider-row">F11 亮度 <span class="v" id="bVal">0</span></div><input type="range" id="b" min="-100" max="100" value="0" />
+          <div class="slider-row">F11 对比度 <span class="v" id="cVal">0</span></div><input type="range" id="c" min="-100" max="100" value="0" />
+          <div class="slider-row">F11 饱和度 <span class="v" id="sVal">0</span></div><input type="range" id="s" min="-100" max="100" value="0" />
+          <div class="note">F11 色彩均衡 5 项：RN 侧 <code>filter</code> 主要为 iOS Core Image 滤镜，Android 需自定义 ExoPlayer 视频效果或 GL 渲染，<b>本期仅做 UI 与参数持久化，标注「需原生扩展」，不伪调色</b>。</div>
+          <div class="row"><span class="lbl">F12 硬件加速</span><div class="chips">
+            <span class="chip on" data-hw="auto">自动</span><span class="chip" data-hw="on">硬解</span><span class="chip" data-hw="off">软解</span>
+          </div></div>
+          <div class="note">F12 需 Android 原生 <code>MediaCodec</code> 首选项与杜比视界能力探测；本期仅保留设置项与状态说明。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：规格与边界 -->
+    <div>
+      <div class="card">
+        <h2>本轮交付边界（建议按 A 方案落地）</h2>
+        <p style="margin:0 0 10px;color:var(--dim);font-size:12px">F10–F23 共 14 项，按「内核 API 可闭环」与「需原生 / 后端扩展」分层，避免伪实现。</p>
+        <table>
+          <tr><th>编号</th><th>功能</th><th>本轮</th><th>依据 / 处理</th></tr>
+          <tr><td><b>F10</b></td><td>画面比例</td><td><span class="badge b-ok">RN 闭环</span></td><td><code>resizeMode</code> 三档 + 持久化</td></tr>
+          <tr><td><b>F13</b></td><td>音轨 / 声道 / 音频延迟</td><td><span class="badge b-ok">RN 闭环</span></td><td><code>onAudioTracks</code> + <code>selectedAudioTrack</code>；音频直通仅标注</td></tr>
+          <tr><td><b>F14</b></td><td>内嵌 / 外置字幕自动加载</td><td><span class="badge b-ok">RN 闭环</span></td><td>WebDAV 目录同名扫描 + <code>source.textTracks</code>（SRT/VTT）</td></tr>
+          <tr><td><b>F15</b></td><td>主字幕 + 副字幕 + 样式</td><td><span class="badge b-warn">部分闭环</span></td><td>字号/位置/不透明度走 <code>subtitleStyle</code>；副字幕与颜色叠层需自绘；ASS 覆盖暂不支持</td></tr>
+          <tr><td><b>F16</b></td><td>在线字幕搜索</td><td><span class="badge b-warn">可预留入口</span></td><td>Assrt/OpenSubtitles/SubHD 需后端抓取与凭证，本期仅留搜索 UI 与扩展位</td></tr>
+          <tr><td><b>F11</b></td><td>色彩均衡 5 项</td><td><span class="badge b-off">后续原生</span></td><td>Android 需 ExoPlayer GL/Effect 管线</td></tr>
+          <tr><td><b>F12</b></td><td>硬解 / 杜比视界</td><td><span class="badge b-off">后续原生</span></td><td>需 Kotlin 层 MediaCodec 能力探测</td></tr>
+          <tr><td><b>F17</b></td><td>磁盘缓存</td><td><span class="badge b-off">后续原生/后端</span></td><td>ExoPlayer CacheDataSource 或后端代理</td></tr>
+          <tr><td><b>F18</b></td><td>画质切换 / 302 转码</td><td><span class="badge b-off">后续后端</span></td><td>WebDAV 当前为单文件原流</td></tr>
+          <tr><td><b>F19</b></td><td>蜂窝提醒 + 失败细分</td><td><span class="badge b-ok">可顺带补</span></td><td>基于 <code>onError</code> 文案分类 + 网络类型</td></tr>
+          <tr><td><b>F20</b></td><td>播放队列</td><td><span class="badge b-off">后续</span></td><td>选集已由媒体库详情提供，连播/保活另期</td></tr>
+          <tr><td><b>F21</b></td><td>截图 / GIF</td><td><span class="badge b-off">后续原生</span></td><td>需帧抓取接口</td></tr>
+          <tr><td><b>F22</b></td><td>投屏</td><td><span class="badge b-off">后续原生</span></td><td>需 DLNA/Cast SDK</td></tr>
+          <tr><td><b>F23</b></td><td>章节 / 分季分集</td><td><span class="badge b-ok">已有</span></td><td><code>MediaDetailSheet.tsx</code> 已实现分季选集</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>拟落码文件与关键实现</h2>
+        <div class="spec">新增 RN 纯逻辑（可单测）
+  app/src/player/avSettings.ts
+    normalizeAvPrefs / clampAudioDelay / ratioToResizeMode
+    audioTrackSelection / textTrackSelection / matchSiblingSubtitles
+    classifyPlaybackError (F19)
+  app/src/player/avSettingsStore.ts  (AsyncStorage: @cloudsaver/player/av/v1)
+  app/src/player/__tests__/avSettings.test.ts
+
+扩展既有模块
+  app/src/player/preferences.ts / prefsStore.ts  → 合并或并列 AV 偏好
+  app/src/api.ts → mediaSubtitles(path): GET /api/media/subtitles?path=
+  csw/web/app.py → 扫描同目录同名 .srt/.vtt/.ass，返回带 /dav 完整 URL 与 Basic 认证提示
+  app/src/screens/PlayerScreen.tsx
+    &lt;Video source={{uri, headers, textTracks}} resizeMode={...}
+      selectedAudioTrack={...} selectedTextTrack={...} subtitleStyle={...}
+      onAudioTracks={...} onTextTracks={...} onTextTrackDataChanged={...} /&gt;
+    控制栏新增：◱ 比例 / ♫ 音轨 / 字 字幕 三个入口 + 设置抽屉
+  app/android/app/src/main/python/csw/web/app.py → 同步新路由
+  H:/CSAppBuild/ 对应硬链接镜像同步</div>
+        <h3>关键契约</h3>
+        <ul>
+          <li>外置字幕 URL 使用与视频一致的 WebDAV 主机/端口与 <code>Authorization: Basic ...</code>；已核实 Android <code>buildDataSourceFactory</code> 会沿用 <code>source.getHeaders()</code> 加载 <code>MediaItem.SubtitleConfiguration</code>。</li>
+          <li>内嵌/外置字幕轨道在 <code>onTextTracks</code> 回调中统一编号，<code>selectedTextTrack</code> 采用 <code>{type:'index', value}</code> 或 <code>{type:'disabled'}</code>。</li>
+          <li>音频轨道同理采用 <code>{type:'index', value}</code>；无多音轨时显示「仅单音轨」而不给空列表。</li>
+          <li>AV 偏好与现有 F01–F09 偏好分离存储，避免影响既有 <code>normalizePrefs</code> 与 66 项 Jest。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>确认点</h2>
+        <ul>
+          <li><b>A（推荐）</b>：按上表落 F10 + F13 + F14 + F15 基础样式 + F19 失败分类；F11/F12/F16/F17/F18/F20/F21/F22 保留入口或明确不支持，不做伪实现。</li>
+          <li><b>B</b>：仅落 F13–F16 音轨与字幕，暂不动 F10 画面比例。</li>
+          <li><b>C</b>：在此基础上增加原生扩展（色彩均衡 / 音频直通 / 磁盘缓存），改动 Android Kotlin 层并重建 APK。</li>
+        </ul>
+        <p class="note">按项目铁律：本页确认后才经 dsh 落 RN 与后端，独立复验 <code>tsc</code>、Jest、后端单测、Metro；不擅自推真机、不 commit/push、不发包。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var osdTimer=null;
+  function osd(msg){
+    var el=document.getElementById('osd');
+    el.textContent=msg;el.classList.add('show');
+    if(osdTimer)clearTimeout(osdTimer);
+    osdTimer=setTimeout(function(){el.classList.remove('show');},1200);
+  }
+  function activate(sel, on){document.querySelectorAll(sel).forEach(function(e){e.classList.toggle('on',on);});}
+
+  // Tab switch
+  function showTab(name){
+    document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.tab===name);});
+    document.querySelectorAll('.pane').forEach(function(p){p.classList.toggle('on',p.id==='pane-'+name);});
+    document.querySelectorAll('.cbtn[data-tab]').forEach(function(b){b.classList.toggle('on',b.dataset.tab===name);});
+  }
+  document.querySelectorAll('[data-tab]').forEach(function(e){e.addEventListener('click',function(){showTab(e.dataset.tab);});});
+
+  // F10 ratio
+  document.querySelectorAll('[data-ratio]').forEach(function(e){e.addEventListener('click',function(){
+    activate('[data-ratio]',false);e.classList.add('on');
+    var stage=document.getElementById('stage');
+    stage.className='stage ratio-'+e.dataset.ratio;
+    osd('画面比例 · '+e.textContent);
+  });});
+
+  // F13 audio
+  var audioTracks=[
+    {i:0,t:'日语 · 原声 5.1',tag:'DTS-HD MA / 1510 kbps'},
+    {i:1,t:'英语 · 杜比全景声',tag:'TrueHD Atmos / 3840 kbps'},
+    {i:2,t:'国语 · 配音 2.0',tag:'AAC / 192 kbps'}
+  ];
+  function renderAudio(sel){
+    var box=document.getElementById('audioTracks');box.innerHTML='';
+    audioTracks.forEach(function(t){
+      var d=document.createElement('div');
+      d.className='track'+(sel===t.i?' on':'');
+      d.innerHTML='<span>'+t.t+'</span><span class="tag">'+t.tag+'</span>';
+      d.onclick=function(){renderAudio(t.i);osd('音轨 · '+t.t);};
+      box.appendChild(d);
+    });
+  }
+  renderAudio(0);
+  document.getElementById('delay').oninput=function(e){
+    var v=Number(e.target.value);document.getElementById('delayVal').textContent=(v>0?'+':'')+v+' ms';
+  };
+  document.querySelectorAll('[data-ch]').forEach(function(e){e.onclick=function(){activate('[data-ch]',false);e.classList.add('on');osd('声道 · '+e.textContent);};});
+
+  // F14/F15 subtitles
+  var textTracks=[
+    {i:0,t:'内嵌 · 简体中文',tag:'SRT / 内嵌'},
+    {i:1,t:'内嵌 ·  English',tag:'SRT / 内嵌'},
+    {i:2,t:'外置 · Inception.zh.srt',tag:'WebDAV 同名旁加载'},
+    {i:3,t:'外置 · Inception.en.vtt',tag:'WebDAV 同名旁加载'}
+  ];
+  var currentText=0;
+  function renderText(){
+    var box=document.getElementById('textTracks');box.innerHTML='';
+    textTracks.forEach(function(t){
+      var d=document.createElement('div');
+      d.className='track'+(currentText===t.i?' on':'');
+      d.innerHTML='<span>'+t.t+'</span><span class="tag">'+t.tag+'</span>';
+      d.onclick=function(){currentText=t.i;renderText();osd('主字幕 · '+t.t);};
+      box.appendChild(d);
+    });
+  }
+  renderText();
+  document.querySelectorAll('[data-auto]').forEach(function(e){e.onclick=function(){
+    activate('[data-auto]',false);e.classList.add('on');
+    var mode=e.dataset.auto;
+    renderText();
+    osd('外置字幕 · '+e.textContent);
+  };});
+  document.querySelectorAll('[data-second]').forEach(function(e){e.onclick=function(){
+    activate('[data-second]',false);e.classList.add('on');
+    document.getElementById('subSecond').style.display=e.dataset.second==='on'?'block':'none';
+    osd('副字幕 · '+e.textContent);
+  };});
+  function syncStyle(){
+    var size=Number(document.getElementById('size').value);
+    var pad=Number(document.getElementById('pad').value);
+    var op=Number(document.getElementById('opacity').value);
+    document.getElementById('sizeVal').textContent=size+' px';
+    document.getElementById('padVal').textContent=pad+' px';
+    document.getElementById('opacityVal').textContent=op+'%';
+    var main=document.getElementById('subMain');
+    main.style.fontSize=size+'px';
+    document.getElementById('sub-box').style.bottom=pad+'px';
+    main.style.opacity=String(op/100);
+  }
+  ['size','pad','opacity'].forEach(function(id){document.getElementById(id).oninput=syncStyle;});
+  document.querySelectorAll('[data-color]').forEach(function(e){e.onclick=function(){
+    activate('[data-color]',false);e.classList.add('on');
+    document.getElementById('subMain').style.color=e.dataset.color;
+    osd('字幕颜色 · '+e.textContent);
+  };});
+  document.getElementById('btnF16').onclick=function(){showTab('sub');osd('F16 在线字幕 · 本期预留后端扩展位');};
+
+  // F11 eq preview
+  function syncEq(){
+    var b=Number(document.getElementById('b').value);
+    var c=Number(document.getElementById('c').value);
+    var s=Number(document.getElementById('s').value);
+    document.getElementById('bVal').textContent=b;
+    document.getElementById('cVal').textContent=c;
+    document.getElementById('sVal').textContent=s;
+    document.getElementById('eqTint').style.background='rgba('+(b>0?255:0)+','+(c>0?255:0)+','+(s>0?255:0)+','+(Math.min(60,(Math.abs(b)+Math.abs(c)+Math.abs(s))/600))+')';
+  }
+  ['b','c','s'].forEach(function(id){document.getElementById(id).oninput=syncEq;});
+  document.querySelectorAll('[data-hw]').forEach(function(e){e.onclick=function(){activate('[data-hw]',false);e.classList.add('on');osd('F12 硬解 · '+e.textContent+'（需原生扩展）');};});
+})();
+</script>
+</body>
+</html>

@@ -14,6 +14,8 @@ import {LiquidBackdrop} from './liquid';
 import {Btn, Field, Toggle, ToastBridge, CompactSheet} from './components';
 import ActionProgressButton from './ActionProgressButton';
 import GlassDock from './GlassDock';
+import MediaLibraryScreen from './screens/MediaLibraryScreen';
+import PlayerScreen from './screens/PlayerScreen';
 import GlassSelectMenu from './GlassSelectMenu';
 import SwipeDeleteRow from './SwipeDeleteRow';
 import HoldConfirm from './HoldConfirm';
@@ -32,7 +34,9 @@ export default function GlassNavShell() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'ios' ? insets.top : 0;
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(2);
+  const [immersive, setImmersive] = useState(false);
+  const [playerSource, setPlayerSource] = useState<string | null>(null);
   // 追更
   const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
   const [addWatchOpen, setAddWatchOpen] = useState(false);
@@ -68,8 +72,13 @@ export default function GlassNavShell() {
   const flash = (m: string, tt: 'info' | 'ok' | 'err' = 'info') => { setMsg(m); setTone(tt); };
 
   const switchTab = (j: number) => {
-    if (j === tab) return;
+    if (j === tab) {
+      // 再次点击中间项：从嵌入播放器回到媒体库列表
+      if (j === 2) { setImmersive(false); setPlayerSource(null); }
+      return;
+    }
     tick(8);
+    setImmersive(false);
     // 直接切页 + 原生驱动 120ms 淡入；不再串行等 JS 动画回调，避免切换顿挫与空帧
     setTab(j);
     scrollRef.current?.scrollTo?.({y: 0, animated: false});
@@ -209,7 +218,7 @@ export default function GlassNavShell() {
     <View style={[s.root, {backgroundColor: t.bg}]}>
       <LiquidBackdrop />
 
-      {tab === 2 ? (
+      {tab === 3 ? (
         <FlatList
           style={{flex: 1}}
           contentContainerStyle={{paddingTop: topPad + 18, paddingHorizontal: 18, paddingBottom: 170}}
@@ -269,7 +278,7 @@ export default function GlassNavShell() {
             );
           }}
         />
-      ) : (
+      ) : tab !== 2 ? (
         <Animated.ScrollView
           ref={scrollRef as any}
           style={{flex: 1}}
@@ -367,7 +376,7 @@ export default function GlassNavShell() {
             </View>
           ) : null}
 
-          {tab === 3 ? (
+          {tab === 4 ? (
             <View>
               <Text style={[s.kicker, {color: '#E86A0C'}]}>SYSTEM</Text>
               <Text style={[s.pageTitle, {color: t.text}]}>设置</Text>
@@ -384,9 +393,17 @@ export default function GlassNavShell() {
           <Text style={[s.honest, {color: t.muted}]}>CloudSaver · 极光玻璃 · 暖橙强调</Text>
         </View>
         </Animated.ScrollView>
-      )}
+      ) : null}
 
-      <GlassDock tab={tab} onChange={switchTab} />
+      {tab === 2 ? (
+        playerSource !== null ? (
+          <PlayerScreen embedded sourcePath={playerSource} onFullscreenChange={setImmersive} />
+        ) : (
+          <MediaLibraryScreen onPlay={p => { tick(8); setPlayerSource(p); }} />
+        )
+      ) : null}
+
+      {!immersive ? <GlassDock tab={tab} onChange={switchTab} /> : null}
       {busy && tab === 0 ? <SearchLoading visible /> : null}
       <GlassSelectMenu />
       <ToastBridge text={msg} tone={tone} />

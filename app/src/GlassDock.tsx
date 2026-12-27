@@ -1,4 +1,4 @@
-// GlassDock.tsx —— 底部半透明玻璃底栏 + 四图标 + 首项上的玻璃镜片
+// GlassDock.tsx —— 底部半透明玻璃底栏 + 五项 + 玻璃镜片（媒体库位于中间项）
 // 行为对齐 design-demos/v3/glass-dock-nav.html：
 //   · 镜片初始叠在第一项；点击其它项会拉长滑过去并带一点过冲回弹
 //   · 按住底栏横向拖动：镜片跟手，越快越宽越扁；停手速度衰减 → 镜片在指下收窄回 1×1
@@ -15,6 +15,7 @@ export interface DockItem { label: string; icon: string; }
 export const DOCK_ITEMS: DockItem[] = [
   {label: '片库', icon: '⌂'},
   {label: '追更', icon: '▤'},
+  {label: '媒体库', icon: '▶'},
   {label: '网盘', icon: '◫'},
   {label: '设置', icon: '◎'},
 ];
@@ -33,7 +34,7 @@ export default function GlassDock({tab, onChange}: Props) {
   const [barW, setBarW] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
 
-  const itemW = barW > 0 ? (barW - PAD * 2) / 4 : 0;
+  const itemW = barW > 0 ? (barW - PAD * 2) / DOCK_ITEMS.length : 0;
   const itemWRef = useRef(0);
   itemWRef.current = itemW;
   const tabRef = useRef(tab);
@@ -64,12 +65,12 @@ export default function GlassDock({tab, onChange}: Props) {
 
   const clampPos = useCallback((v: number) => {
     const iw = itemWRef.current || 1;
-    return Math.max(0, Math.min(iw * 3, v));
+    return Math.max(0, Math.min(iw * (DOCK_ITEMS.length - 1), v));
   }, []);
 
   const nearestIdx = useCallback((pos: number) => {
     const iw = itemWRef.current;
-    return iw > 0 ? Math.max(0, Math.min(3, Math.round(pos / iw))) : 0;
+    return iw > 0 ? Math.max(0, Math.min(DOCK_ITEMS.length - 1, Math.round(pos / iw))) : 0;
   }, []);
 
   const setHoverIdx = useCallback((idx: number | null) => {
@@ -166,7 +167,7 @@ export default function GlassDock({tab, onChange}: Props) {
     const w = e.nativeEvent.layout.width;
     if (w <= 0) return;
     setBarW(w);
-    const iw = (w - PAD * 2) / 4;
+    const iw = (w - PAD * 2) / DOCK_ITEMS.length;
     itemWRef.current = iw;
     const target = tabRef.current * iw;
     posRef.current = target;

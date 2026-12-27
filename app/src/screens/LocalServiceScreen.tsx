@@ -1,4 +1,5 @@
 import React, {useRef} from 'react';
+import {useNavigation} from '@react-navigation/native';
 import {View, Text, StyleSheet, Platform, Linking, Clipboard, Modal, TouchableOpacity, Image} from 'react-native';
 import {useTheme} from '../ThemeContext';
 import {api} from '../api';
@@ -11,6 +12,7 @@ import {BootSetting} from '../native/BootSetting';
 /** 本机服务：把手机当服务器，独立成一个主导航页 */
 export default function LocalServiceScreen() {
   const {theme: t} = useTheme();
+  const navigation = useNavigation();
   const local = useLocalService();
   const [msg, setMsg] = React.useState('');
   const [tone, setTone] = React.useState<'info' | 'ok' | 'err'>('info');
@@ -118,6 +120,8 @@ export default function LocalServiceScreen() {
     <Screen bottomPad={112}>
       <PanelHead eyebrow="Local Engine" title="本机服务"
         desc="把手机变成服务器，局域网内其他设备也能访问。" />
+
+      <Btn title="▶ 自研播放器 · F06 跳过片头片尾（实验）" kind="glass" onPress={() => (navigation as any).push?.('Player')} />
 
       <View style={s.statRow}>
         <View style={s.statCell}>

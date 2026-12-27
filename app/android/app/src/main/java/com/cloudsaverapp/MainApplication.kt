@@ -27,6 +27,8 @@ class MainApplication : Application(), ReactApplication {
               add(UpdatePackage())
               // 开机自启开关：本机后端 + WebDAV 随开机一起拉起
               add(BootSettingPackage())
+              // 播放器原生能力：窗口亮度 / 屏幕方向 / F09 设备状态（Wi-Fi·电量·流量）
+              add(PlayerNativePackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

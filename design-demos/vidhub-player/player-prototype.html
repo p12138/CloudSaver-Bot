@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CloudSaver 自研播放器 · 交互原型（借鉴 VidHub）</title>
+<style>
+:root{
+  --orange1:#FF9D3D; --orange2:#FF6F0F;
+  --glass:rgba(20,24,34,.58); --glass-strong:rgba(14,17,25,.78);
+  --stroke:rgba(255,255,255,.14); --txt:#f5f7fb; --sub:rgba(245,247,251,.62);
+  --blur:blur(22px) saturate(180%);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#07090e;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px}
+
+/* 外部工具条 */
+.toolbar{width:min(100%,1040px);display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--sub)}
+.toolbar .brand{font-weight:700;color:var(--txt);font-size:14px;letter-spacing:.3px}
+.toolbar .brand b{background:linear-gradient(90deg,var(--orange1),var(--orange2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.toolbar .spacer{flex:1}
+.toolbar button{cursor:pointer;border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--txt);padding:6px 11px;border-radius:10px;font-size:12px;transition:.2s}
+.toolbar button:hover{background:rgba(255,157,61,.18);border-color:rgba(255,157,61,.55)}
+.toolbar .tip{width:100%;line-height:1.7;font-size:11.5px;opacity:.78}
+
+/* 播放器舞台 */
+.stage{position:relative;width:min(100%,1040px);aspect-ratio:16/9;border-radius:20px;overflow:hidden;
+  background:#05070c;box-shadow:0 30px 80px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.09);user-select:none;touch-action:none}
+.stage.pip{position:fixed;right:24px;bottom:24px;width:300px;height:169px;z-index:99;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.8)}
+
+/* 模拟/真实画面 */
+.video-layer{position:absolute;inset:0;overflow:hidden}
+.fake{position:absolute;inset:0;background:
+  radial-gradient(120% 90% at 22% 28%,rgba(255,157,61,.42),transparent 55%),
+  radial-gradient(90% 80% at 82% 74%,rgba(111,177,255,.38),transparent 55%),
+  radial-gradient(70% 70% at 55% 50%,rgba(162,139,255,.25),transparent 60%),
+  linear-gradient(135deg,#10182b,#0a0d16 60%,#14121f);
+  animation:hue 18s ease-in-out infinite alternate}
+@keyframes hue{from{filter:hue-rotate(0deg) brightness(1)}to{filter:hue-rotate(26deg) brightness(1.12)}}
+.fake .orb{position:absolute;border-radius:50%;filter:blur(40px);opacity:.5;animation:float 9s ease-in-out infinite alternate}
+.fake .orb.a{width:38%;height:70%;left:12%;top:16%;background:rgba(255,157,61,.5)}
+.fake .orb.b{width:32%;height:60%;right:14%;bottom:12%;background:rgba(91,214,200,.45);animation-delay:-4s}
+@keyframes float{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(30px,-24px,0) scale(1.12)}}
+.fake .watermark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
+.fake .watermark .t{font-size:clamp(18px,3vw,34px);font-weight:700;letter-spacing:2px;font-family:"Songti SC","SimSun",serif;opacity:.9}
+.fake .watermark .s{margin-top:8px;font-size:12px;letter-spacing:3px;color:rgba(255,255,255,.55)}
+video.real{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;background:#000}
+/* 画面调色滤镜（色彩均衡模拟） */
+.video-layer{filter:brightness(var(--f-b,1)) contrast(var(--f-c,1)) saturate(var(--f-s,1)) hue-rotate(var(--f-h,0deg))}
+/* 亮度遮罩（手势调亮度） */
+.bright-mask{position:absolute;inset:0;background:#000;opacity:calc(1 - var(--bright,1));pointer-events:none;transition:opacity .12s}
+
+/* 手势捕获层 */
+.gesture{position:absolute;inset:0;z-index:5;cursor:pointer}
+
+/* 中央大播放键（暂停态） */
+.center-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.8);z-index:6;
+  width:74px;height:74px;border-radius:50%;background:var(--glass);backdrop-filter:var(--blur);
+  border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;transition:.25s cubic-bezier(.2,.9,.3,1.3);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.center-play.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.center-play svg{width:32px;height:32px;fill:#fff;margin-left:4px}
+
+/* OSD 居中胶囊 */
+.osd{position:absolute;left:50%;top:22%;transform:translate(-50%,-8px);z-index:12;
+  padding:8px 18px;border-radius:14px;background:var(--glass-strong);backdrop-filter:var(--blur);
+  border:1px solid var(--stroke);font-size:14px;font-weight:600;letter-spacing:.4px;
+  opacity:0;pointer-events:none;transition:.22s;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.osd.show{opacity:1;transform:translate(-50%,0)}
+.osd .em{color:var(--orange1)}
+
+/* 手势反馈面板（音量/亮度/进度） */
+.gpanel{position:absolute;left:50%;top:16%;transform:translateX(-50%) scale(.94);z-index:13;width:min(300px,62%);
+  padding:14px 16px;border-radius:16px;background:var(--glass-strong);backdrop-filter:var(--blur);
+  border:1px solid var(--stroke);box-shadow:0 16px 40px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.18s}
+.gpanel.show{opacity:1;transform:translateX(-50%) scale(1)}
+.gpanel .row{display:flex;align-items:center;justify-content:space-between;font-size:12px;margin-bottom:9px;color:var(--sub)}
+.gpanel .row b{color:var(--txt);font-size:13px}
+.gbar{height:6px;border-radius:6px;background:rgba(255,255,255,.16);overflow:hidden}
+.gbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--orange1),var(--orange2));width:50%;transition:width .08s}
+
+/* 顶栏（信息条 + 工具栏） */
+.top{position:absolute;left:0;right:0;top:0;z-index:10;
+  background:linear-gradient(180deg,rgba(8,10,16,.82),rgba(8,10,16,.36) 70%,transparent);
+  padding:10px 16px 26px;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .28s}
+.top.hidden{transform:translateY(-100%);opacity:0}
+.info{display:flex;align-items:center;gap:10px;font-size:11px;font-weight:600;color:rgba(255,255,255,.86);margin-bottom:8px}
+.info .net{display:flex;align-items:center;gap:5px}
+.info .net svg{width:14px;height:14px;fill:#fff}
+.info .badge{padding:2px 7px;border-radius:6px;background:rgba(255,157,61,.22);color:var(--orange1);font-size:10px}
+.info .right{margin-left:auto;display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.info .bat{display:inline-flex;align-items:center;gap:4px}
+.info .bat i{display:inline-block;width:18px;height:9px;border:1.5px solid #fff;border-radius:2px;position:relative}
+.info .bat i::after{content:"";position:absolute;right:-4px;top:2px;width:2px;height:3px;background:#fff;border-radius:0 1px 1px 0}
+.info .bat i b{display:block;height:100%;width:82%;background:#4caf50}
+.nav{display:flex;align-items:center;gap:8px}
+.iconbtn{width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.08);backdrop-filter:var(--blur);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;color:#fff;transition:.18s;flex:none}
+.iconbtn:hover{background:rgba(255,157,61,.26);border-color:rgba(255,157,61,.5);transform:scale(1.06)}
+.iconbtn svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn.on{background:linear-gradient(135deg,var(--orange1),var(--orange2));border-color:transparent}
+.iconbtn.on svg{stroke:#fff}
+.title{font-family:"Songti SC","SimSun",serif;font-size:15px;font-weight:700;letter-spacing:.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;margin:0 6px;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.title .ep{font-family:inherit;font-size:12px;color:var(--sub);margin-left:8px;font-weight:400}
+
+/* 侧边竖排按钮 */
+.side{position:absolute;top:50%;transform:translateY(-50%);z-index:10;display:flex;flex-direction:column;gap:10px;
+  transition:opacity .28s,transform .28s}
+.side.left{left:16px}.side.right{right:16px}
+.side.hidden{opacity:0;pointer-events:none}
+.side.left.hidden{transform:translate(-18px,-50%)}
+.side.right.hidden{transform:translate(18px,-50%)}
+
+/* 底部控制栏 */
+.bottom{position:absolute;left:0;right:0;bottom:0;z-index:10;
+  background:linear-gradient(0deg,rgba(8,10,16,.9),rgba(8,10,16,.45) 72%,transparent);
+  padding:34px 16px 14px;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .28s}
+.bottom.hidden{transform:translateY(100%);opacity:0}
+.seek-wrap{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.tm{font-size:11.5px;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.9);min-width:44px;text-align:center;cursor:pointer}
+.seek{position:relative;flex:1;height:22px;display:flex;align-items:center;cursor:pointer}
+.seek .track{width:100%;height:5px;border-radius:5px;background:rgba(255,255,255,.22);position:relative;overflow:visible}
+.seek .buf{position:absolute;left:0;top:0;height:100%;border-radius:5px;background:rgba(255,255,255,.28);width:70%}
+.seek .play{position:absolute;left:0;top:0;height:100%;border-radius:5px;background:linear-gradient(90deg,var(--orange1),var(--orange2));width:12%}
+.seek .mark-intro{position:absolute;top:-1px;height:7px;border-radius:3px;background:rgba(255,157,61,.55)}
+.seek .mark-end{position:absolute;top:-1px;height:7px;border-radius:3px;background:rgba(255,111,15,.55)}
+.seek .knob{position:absolute;top:50%;left:12%;width:14px;height:14px;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 0 0 4px rgba(255,157,61,.35),0 2px 8px rgba(0,0,0,.5);transition:transform .12s}
+.seek:hover .knob{transform:translate(-50%,-50%) scale(1.25)}
+.seek .preview{position:absolute;bottom:26px;left:12%;transform:translateX(-50%);padding:4px 9px;border-radius:8px;
+  background:var(--glass-strong);font-size:11px;font-variant-numeric:tabular-nums;opacity:0;pointer-events:none;transition:.12s;white-space:nowrap}
+.seek:hover .preview{opacity:1}
+.ctrls{display:flex;align-items:center;gap:4px}
+.ctrls .grp{display:flex;align-items:center;gap:3px}
+.ctrls .spacer{flex:1}
+.ctrls .txtbtn{height:38px;min-width:44px;padding:0 8px;border-radius:11px;border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.08);backdrop-filter:var(--blur);color:#fff;font-size:12px;font-weight:700;cursor:pointer;transition:.18s}
+.ctrls .txtbtn:hover{background:rgba(255,157,61,.26);border-color:rgba(255,157,61,.5)}
+.ctrls .playbtn{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,var(--orange1),var(--orange2));
+  border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(255,111,15,.4);transition:.18s}
+.ctrls .playbtn:hover{transform:scale(1.07)}
+.ctrls .playbtn svg{width:22px;height:22px;fill:#fff}
+.ctrls .playbtn.pause svg{margin:0}
+
+/* 跳过片头片尾按钮 */
+.skipbtn{position:absolute;bottom:96px;z-index:11;padding:8px 15px;border-radius:12px;
+  background:var(--glass-strong);backdrop-filter:var(--blur);border:1px solid rgba(255,157,61,.45);
+  color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;opacity:0;pointer-events:none;transition:.25s;
+  box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.skipbtn.show{opacity:1;pointer-events:auto}
+.skipbtn:hover{background:linear-gradient(135deg,var(--orange1),var(--orange2));border-color:transparent}
+.skipbtn.intro{left:20px}.skipbtn.end{right:20px}
+
+/* 锁定遮罩解锁按钮 */
+.unlock{position:absolute;left:16px;top:50%;transform:translateY(-50%);z-index:14;opacity:0;pointer-events:none;transition:.25s}
+.unlock.show{opacity:1;pointer-events:auto}
+
+/* 弹出面板（设置 / 倍速） */
+.sheet{position:absolute;right:14px;bottom:14px;z-index:20;width:min(370px,90%);max-height:82%;overflow:auto;
+  border-radius:18px;background:rgba(16,20,30,.86);backdrop-filter:var(--blur);
+  border:1px solid var(--stroke);box-shadow:0 24px 60px rgba(0,0,0,.65);
+  transform:translateY(16px) scale(.97);opacity:0;pointer-events:none;transition:.24s cubic-bezier(.2,.9,.3,1.1)}
+.sheet.show{transform:none;opacity:1;pointer-events:auto}
+.sheet .hd{display:flex;align-items:center;padding:14px 16px 10px;font-size:14px;font-weight:700}
+.sheet .hd .x{margin-left:auto;cursor:pointer;width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.1);
+  display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--sub)}
+.tabs{display:flex;gap:4px;padding:0 14px 10px;border-bottom:1px solid var(--stroke)}
+.tabs button{flex:1;padding:7px 0;border:none;background:transparent;color:var(--sub);font-size:12.5px;cursor:pointer;
+  border-radius:9px;position:relative;transition:.18s}
+.tabs button.act{color:#fff;font-weight:700;background:rgba(255,157,61,.16)}
+.tabs button.act::after{content:"";position:absolute;left:24%;right:24%;bottom:-10px;height:3px;border-radius:3px;
+  background:linear-gradient(90deg,var(--orange1),var(--orange2))}
+.tabpane{display:none;padding:14px 16px 18px}
+.tabpane.act{display:block}
+.line{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:12.5px}
+.line label{color:var(--sub);min-width:66px}
+.line .val{margin-left:auto;color:var(--txt);font-variant-numeric:tabular-nums;font-size:12px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{padding:6px 12px;border-radius:9px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);
+  color:var(--sub);font-size:12px;cursor:pointer;transition:.18s}
+.seg button.on{background:linear-gradient(135deg,var(--orange1),var(--orange2));border-color:transparent;color:#fff;font-weight:700}
+input[type=range]{-webkit-appearance:none;flex:1;height:5px;border-radius:5px;background:rgba(255,255,255,.2);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;
+  box-shadow:0 0 0 3px rgba(255,157,61,.4);cursor:pointer}
+.switch{width:38px;height:22px;border-radius:22px;background:rgba(255,255,255,.2);position:relative;cursor:pointer;transition:.2s;flex:none}
+.switch::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on{background:linear-gradient(135deg,var(--orange1),var(--orange2))}
+.switch.on::after{transform:translateX(16px)}
+.sub{font-size:11px;color:var(--sub);line-height:1.6;margin-top:-6px;margin-bottom:14px}
+.mini{font-size:11px;color:var(--orange1);cursor:pointer}
+
+/* 倍速弹窗 */
+.speedbox{padding:16px}
+.speedbox .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.speedbox .grid button{padding:10px 0;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);
+  color:var(--txt);font-size:13px;font-weight:700;cursor:pointer}
+.speedbox .grid button.on{background:linear-gradient(135deg,var(--orange1),var(--orange2));border-color:transparent}
+.speedbox .custom{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
+.speedbox input{width:80px;padding:6px 8px;border-radius:8px;border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:#fff;font-size:13px}
+.speedbox .confirm{margin-left:auto;padding:7px 14px;border-radius:9px;border:none;background:linear-gradient(135deg,var(--orange1),var(--orange2));color:#fff;cursor:pointer;font-weight:700;font-size:12px}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="brand">CloudSaver <b>自研播放器</b> · 交互原型</div>
+  <div class="spacer"></div>
+  <button id="loadBtn">载入本地视频</button>
+  <button id="demoEndBtn">跳到片尾演示</button>
+  <input type="file" id="fileInput" accept="video/*" style="display:none">
+  <div class="tip">手势（借鉴 VidHub 3.0.5）：单击显隐控制栏 · 双击中央暂停 · 双击左/右侧快退/快进 10s · 左半屏上下滑调亮度 · 右半屏上下滑调音量 · 横向滑动调进度 · 长按临时 2x 倍速 · 锁定屏屏蔽手势 · 片头片尾自动/手动跳过</div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="video-layer" id="videoLayer">
+    <div class="fake" id="fake">
+      <div class="orb a"></div><div class="orb b"></div>
+      <div class="watermark">
+        <div class="t">云端影库 · 4K HDR</div>
+        <div class="s">WEBDAV CONCURRENT 3 · DEMO FRAME</div>
+      </div>
+    </div>
+    <video class="real" id="video" playsinline></video>
+    <div class="bright-mask" id="brightMask"></div>
+  </div>
+
+  <div class="gesture" id="gesture"></div>
+  <div class="center-play" id="centerPlay"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+  <div class="osd" id="osd"></div>
+
+  <div class="gpanel" id="gpanel">
+    <div class="row"><span id="gpLabel">音量</span><b id="gpVal">80%</b></div>
+    <div class="gbar"><i id="gpBar"></i></div>
+  </div>
+
+  <!-- 顶栏 -->
+  <div class="top" id="top">
+    <div class="info">
+      <span class="net"><svg viewBox="0 0 24 24"><path d="M2 22h20v-2H2v2zm2.4-4.6 1.4-1.4a7 7 0 0 1 9.9 0l1.4 1.4a9 9 0 0 0-12.7 0zM6 14.8l1.4-1.4a4.2 4.2 0 0 1 5.9 0l1.4 1.4a6.1 6.1 0 0 0-8.7 0zM9.2 11.6l1.4-1.4a1.4 1.4 0 0 1 2 0l1.4 1.4a3.3 3.3 0 0 0-4.8 0z"/></svg><span id="speedNet">5.4 MB/s</span></span>
+      <span class="badge">并发3分片 · 302 待命</span>
+      <span class="right">
+        <span id="clock">21:48</span>
+        <span class="bat"><i><b id="batFill"></b></i><span>82%</span></span>
+      </span>
+    </div>
+    <div class="nav">
+      <div class="iconbtn" id="backBtn" title="返回"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="title">爱乐之城 <span class="ep">S1 · E03 · 蓝光原盘 REMUX</span></div>
+      <div class="iconbtn" id="castBtn" title="投屏"><svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z"/></svg></div>
+      <div class="iconbtn" id="moreBtn" title="更多设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="#fff" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="#fff" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="#fff" stroke="none"/></svg></div>
+    </div>
+  </div>
+
+  <!-- 左侧竖排 -->
+  <div class="side left" id="sideLeft">
+    <div class="iconbtn" id="lockBtn" title="锁定手势"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+    <div class="iconbtn" id="rotateBtn" title="屏幕旋转"><svg viewBox="0 0 24 24"><path d="M16 4h4v4M20 4l-5 5M8 20H4v-4M4 20l5-5"/></svg></div>
+  </div>
+  <!-- 右侧竖排 -->
+  <div class="side right" id="sideRight">
+    <div class="iconbtn" id="shotBtn" title="截图"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
+    <div class="iconbtn" id="gifBtn" title="GIF 录屏"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9v6M14 9h3v3h-2v3"/></svg></div>
+    <div class="iconbtn" id="pipBtn" title="画中画"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="7" height="6" rx="1" fill="#fff" stroke="none"/></svg></div>
+  </div>
+  <!-- 锁定态解锁按钮 -->
+  <div class="unlock" id="unlockBtn"><div class="iconbtn on" title="解锁"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></div></div>
+
+  <!-- 跳过片头 / 片尾 -->
+  <button class="skipbtn intro" id="skipIntro">跳过片头</button>
+  <button class="skipbtn end" id="skipEnd">跳过片尾</button>
+
+  <!-- 底部控制栏 -->
+  <div class="bottom" id="bottom">
+    <div class="seek-wrap">
+      <span class="tm" id="leftTime">00:00</span>
+      <div class="seek" id="seek">
+        <div class="track"><div class="buf"></div><div class="mark-intro" id="markIntro"></div><div class="mark-end" id="markEnd"></div><div class="play" id="seekPlay"></div><div class="knob" id="seekKnob"></div></div>
+        <div class="preview" id="seekPreview">00:00</div>
+      </div>
+      <span class="tm" id="rightTime">-03:00</span>
+    </div>
+    <div class="ctrls">
+      <div class="grp">
+        <div class="iconbtn" id="plBtn" title="播放列表"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h8M17 13v7l5-3.5z"/></svg></div>
+        <div class="iconbtn" id="chapterBtn" title="章节"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 6l5 6-5 6z"/></svg></div>
+        <button class="txtbtn" id="versionBtn">原画</button>
+      </div>
+      <div class="spacer"></div>
+      <div class="grp">
+        <div class="iconbtn" id="prevBtn" title="上一集"><svg viewBox="0 0 24 24"><path d="M6 6v12M19 6l-10 6 10 6z"/></svg></div>
+        <div class="iconbtn" id="rewindBtn" title="快退 10s"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/><text x="12" y="17" font-size="6" fill="#fff" stroke="none" text-anchor="middle">10</text></svg></div>
+        <button class="playbtn" id="playBtn"><svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+        <div class="iconbtn" id="forwardBtn" title="快进 10s"><svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a5 5 0 1 0 5 5h2a7 7 0 1 1-7-7z"/><text x="12" y="17" font-size="6" fill="#fff" stroke="none" text-anchor="middle">10</text></svg></div>
+        <div class="iconbtn" id="nextBtn" title="下一集"><svg viewBox="0 0 24 24"><path d="M18 6v12M5 6l10 6L5 18z"/></svg></div>
+      </div>
+      <div class="spacer"></div>
+      <div class="grp">
+        <button class="txtbtn" id="speedBtn">1.0x</button>
+        <div class="iconbtn" id="subBtn" title="字幕"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 13h4M14 13h3M7 16h7"/></svg></div>
+        <div class="iconbtn" id="scaleBtn" title="画面比例"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置面板 -->
+  <div class="sheet" id="settings">
+    <div class="hd">播放设置 · Player Settings <span class="x" id="closeSettings">×</span></div>
+    <div class="tabs">
+      <button class="act" data-tab="video">画面</button>
+      <button data-tab="audio">音频</button>
+      <button data-tab="subtitle">字幕</button>
+    </div>
+    <div class="tabpane act" id="pane-video">
+      <div class="line"><label>画面比例</label><div class="seg" id="ratioSeg">
+        <button class="on" data-v="contain">默认</button><button data-v="fill">拉伸</button><button data-v="cover">填充</button>
+      </div></div>
+      <div class="line"><label>自动跳过片头片尾</label><div class="switch" id="autoSkipSw"></div></div>
+      <div class="sub">片头 0:00–0:12、片尾末 12s；开启后到点自动跳过，亦可手动点「跳过片头 / 跳过片尾」。</div>
+      <div class="line"><label>硬件加速</label><div class="switch on" id="hwSw"></div></div>
+      <div class="line"><label>自动画中画</label><div class="switch" id="autoPipSw"></div></div>
+      <div class="sub" style="margin-top:-8px;margin-bottom:16px;color:var(--orange1)">色彩均衡（亮度 / 对比度 / 饱和度 / 色相）</div>
+      <div class="line"><label>亮度</label><input type="range" id="eqB" min="60" max="140" value="100"><span class="val" id="eqBv">100%</span></div>
+      <div class="line"><label>对比度</label><input type="range" id="eqC" min="60" max="140" value="100"><span class="val" id="eqCv">100%</span></div>
+      <div class="line"><label>饱和度</label><input type="range" id="eqS" min="0" max="200" value="100"><span class="val" id="eqSv">100%</span></div>
+      <div class="line"><label>色相</label><input type="range" id="eqH" min="-60" max="60" value="0"><span class="val" id="eqHv">0°</span></div>
+      <div style="text-align:right"><span class="mini" id="eqReset">重置色彩均衡</span></div>
+    </div>
+    <div class="tabpane" id="pane-audio">
+      <div class="line"><label>音轨</label><div class="seg"><button class="on">国语 · 杜比 Atmos</button><button>英语 · 原声</button></div></div>
+      <div class="line"><label>声道</label><div class="seg"><button class="on">立体声</button><button>单声道</button></div></div>
+      <div class="line"><label>音频延迟</label><input type="range" min="-500" max="500" value="0"><span class="val">0 ms</span></div>
+      <div class="line"><label>音频直通</label><div class="switch" id="passthroughSw"></div></div>
+      <div class="sub">音频直通将把解码交给外部功放/电视，受硬件能力限制。</div>
+    </div>
+    <div class="tabpane" id="pane-subtitle">
+      <div class="line"><label>主字幕</label><div class="seg"><button class="on">简体中文 · 内置</button><button>English</button><button>关闭</button></div></div>
+      <div class="line"><label>副字幕</label><div class="seg"><button class="on">关闭</button><button>English</button></div></div>
+      <div class="line"><label>字幕大小</label><input type="range" min="70" max="160" value="100"><span class="val">100%</span></div>
+      <div class="line"><label>字幕延迟</label><input type="range" min="-500" max="500" value="0"><span class="val">0 ms</span></div>
+      <div class="line"><label>在线字幕搜索</label><span class="mini">Assrt / OpenSubtitles / SubHD →</span></div>
+    </div>
+  </div>
+
+  <!-- 倍速弹窗 -->
+  <div class="sheet speedbox" id="speedSheet">
+    <div class="hd">播放倍速 <span class="x" id="closeSpeed">×</span></div>
+    <div class="grid" id="speedGrid">
+      <button data-v="0.5">0.5x</button><button data-v="0.75">0.75x</button><button data-v="1.0" class="on">1.0x</button><button data-v="1.25">1.25x</button>
+      <button data-v="1.5">1.5x</button><button data-v="2.0">2.0x</button><button data-v="3.0">3.0x</button><button data-v="4.0">4.0x</button>
+    </div>
+    <div class="custom">自定义 <input type="number" id="speedInput" min="0.25" max="8" step="0.1" value="1.0"> x <button class="confirm" id="speedConfirm">确定</button></div>
+    <div class="line" style="margin:14px 0 0"><label>始终记住倍速</label><div class="switch on" id="rememberSpeed"></div></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const stage=$('stage'),video=$('video'),fake=$('fake'),gesture=$('gesture');
+  const top=$('top'),bottom=$('bottom'),sideLeft=$('sideLeft'),sideRight=$('sideRight');
+  const centerPlay=$('centerPlay'),osd=$('osd'),gpanel=$('gpanel');
+  const state={playing:true,time:4,duration:180,speed:1.0,volume:.8,brightness:1,
+    locked:false,controls:true,autoHide:null,osdT:null,gpT:null,
+    realVideo:false,autoSkip:false,timeMode:'rem',pressSpeed:false,seeking:false};
+  const INTRO_END=12, END_START=168;
+
+  function fmt(s){s=Math.max(0,Math.floor(s));const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')}
+  function showOsd(html,ms=1100){osd.innerHTML=html;osd.classList.add('show');clearTimeout(state.osdT);state.osdT=setTimeout(()=>osd.classList.remove('show'),ms)}
+  function showGPanel(label,val,pct,ms=900){$('gpLabel').textContent=label;$('gpVal').textContent=val;$('gpBar').style.width=pct+'%';gpanel.classList.add('show');clearTimeout(state.gpT);state.gpT=setTimeout(()=>gpanel.classList.remove('show'),ms)}
+
+  function setControls(v){
+    state.controls=v;
+    top.classList.toggle('hidden',!v);bottom.classList.toggle('hidden',!v);
+    sideLeft.classList.toggle('hidden',!v);sideRight.classList.toggle('hidden',!v);
+    centerPlay.classList.toggle('show',!v&&!state.playing);
+    clearTimeout(state.autoHide);
+    if(v&&state.playing)state.autoHide=setTimeout(()=>setControls(false),3200);
+  }
+  function touchControls(){setControls(true)}
+
+  function setPlaying(p){
+    state.playing=p;
+    video.playbackRate=state.speed*(state.pressSpeed?2:1);
+    if(state.realVideo){p?video.play().catch(()=>{}):video.pause()}
+    $('playIcon').innerHTML=p?'<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>':'<path d="M8 5v14l11-7z"/>';
+    $('playBtn').classList.toggle('pause',p);
+    centerPlay.classList.toggle('show',!p&&!state.controls);
+    if(p&&state.controls)setControls(true);
+    if(!p)showOsd('已暂停',900);
+  }
+  function seekTo(t){
+    t=Math.max(0,Math.min(state.duration,t));state.time=t;
+    if(state.realVideo)video.currentTime=t;
+    renderProgress();
+  }
+  function jump(d){seekTo(state.time+d);showOsd(d>0?'<span class="em">+'+d+'s</span>':'<span class="em">'+d+'s</span>',800)}
+  function setSpeed(v){state.speed=v;$('speedBtn').textContent=v.toFixed(1).replace(/\.0$/,'')+'x';
+    video.playbackRate=state.speed*(state.pressSpeed?2:1);
+    document.querySelectorAll('#speedGrid button').forEach(b=>b.classList.toggle('on',parseFloat(b.dataset.v)===v));
+    showOsd('倍速 <span class="em">'+v.toFixed(1)+'x</span>',900)}
+
+  function renderProgress(){
+    const pct=state.duration?state.time/state.duration*100:0;
+    $('seekPlay').style.width=pct+'%';$('seekKnob').style.left=pct+'%';
+    $('leftTime').textContent=fmt(state.time);
+    $('rightTime').textContent=state.duration?
+      (state.timeMode==='rem'?'-'+fmt(state.duration-state.time):fmt(state.duration)):'--:--';
+    $('markIntro').style.width=(INTRO_END/state.duration*100)+'%';
+    $('markEnd').style.left=(END_START/state.duration*100)+'%';
+    $('markEnd').style.width=((state.duration-END_START)/state.duration*100)+'%';
+    const si=state.controls&&state.time<INTRO_END&&state.time>0.5;
+    const se=state.controls&&state.time>=END_START;
+    $('skipIntro').classList.toggle('show',si);$('skipEnd').classList.toggle('show',se);
+    // 自动跳过片头片尾
+    if(state.autoSkip&&state.playing){
+      if(state.time>0.6&&state.time<INTRO_END){seekTo(INTRO_END);showOsd('已自动跳过片头',1200)}
+      else if(state.time>=END_START&&state.time<END_START+0.8){seekTo(state.duration);showOsd('已自动跳过片尾',1200)}
+    }
+  }
+
+  // 主循环
+  let last=performance.now(),acc=0;
+  function loop(now){
+    const dt=(now-last)/1000;last=now;
+    if(!state.realVideo&&state.playing&&!state.seeking){state.time+=dt*state.speed*(state.pressSpeed?2:1);
+      if(state.time>=state.duration){state.time=state.duration;setPlaying(false)}}
+    if(state.realVideo){state.time=video.currentTime;state.duration=video.duration||0}
+    renderProgress();
+    // 模拟网速波动
+    if(Math.random()<.04)$('speedNet').textContent=(4.8+Math.random()*1.4).toFixed(1)+' MB/s';
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // 时钟
+  function clock(){const d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+  clock();setInterval(clock,15000);
+
+  // ---- 手势引擎 ----
+  let pd=null,tapTimer=null,lastTap=0,longTimer=null;
+  gesture.addEventListener('pointerdown',e=>{
+    if(state.locked)return;
+    touchControls();
+    const r=stage.getBoundingClientRect();
+    pd={x:e.clientX,y:e.clientY,t:performance.now(),w:r.width,h:r.height,mode:null,startVol:state.volume,startBri:state.brightness,startTime:state.time};
+    gesture.setPointerCapture(e.pointerId);
+    longTimer=setTimeout(()=>{
+      if(pd&&!pd.mode){state.pressSpeed=true;video.playbackRate=state.speed*2;showOsd('长按倍速 <span class="em">'+(state.speed*2).toFixed(1)+'x</span>',5000)}
+    },450);
+  });
+  gesture.addEventListener('pointermove',e=>{
+    if(!pd||state.locked)return;
+    const dx=e.clientX-pd.x,dy=e.clientY-pd.y;
+    if(!pd.mode&&Math.hypot(dx,dy)>12){clearTimeout(longTimer);state.pressSpeed=false;video.playbackRate=state.speed;
+      if(Math.abs(dx)>Math.abs(dy)*1.15)pd.mode='seek';
+      else pd.mode=((pd.x-stage.getBoundingClientRect().left)<pd.w/2)?'bright':'volume';
+    }
+    if(pd.mode==='seek'){
+      const dt=dx/pd.w*state.duration;seekTo(pd.startTime+dt);
+      showGPanel('进度 '+fmt(state.time),fmt(state.time),state.duration?state.time/state.duration*100:0,600);
+    }else if(pd.mode==='bright'){
+      const b=Math.max(.15,Math.min(1,pd.startBri-dy/220));state.brightness=b;
+      document.documentElement.style.setProperty('--bright',b);
+      showGPanel('亮度',Math.round(b*100)+'%',b*100,600);
+    }else if(pd.mode==='volume'){
+      const v=Math.max(0,Math.min(1,pd.startVol-dy/180));state.volume=v;video.volume=v;
+      showGPanel('音量',Math.round(v*100)+'%',v*100,600);
+    }
+  });
+  function endPointer(e){
+    clearTimeout(longTimer);
+    if(state.pressSpeed){state.pressSpeed=false;video.playbackRate=state.speed;showOsd('恢复 '+state.speed.toFixed(1)+'x',700)}
+    if(!pd||state.locked){pd=null;return}
+    const p=pd;pd=null;
+    if(p.mode){touchControls();return}
+    const now=performance.now();
+    if(now-lastTap<300){
+      clearTimeout(tapTimer);lastTap=0;
+      const rel=(p.x-stage.getBoundingClientRect().left)/p.w;
+      if(rel<.33)jump(-10);else if(rel>.67)jump(10);else setPlaying(!state.playing);
+    }else{lastTap=now;tapTimer=setTimeout(()=>{touchControls();lastTap=0},280)}
+  }
+  gesture.addEventListener('pointerup',endPointer);
+  gesture.addEventListener('pointercancel',endPointer);
+
+  // 进度条
+  $('seek').addEventListener('pointermove',e=>{
+    if(state.seeking)return;
+    const r=$('seek').getBoundingClientRect();const p=(e.clientX-r.left)/r.width;
+    $('seekPreview').style.left=(p*100)+'%';$('seekPreview').textContent=fmt(p*state.duration);
+  });
+  $('seek').addEventListener('pointerdown',e=>{
+    state.seeking=true;const r=$('seek').getBoundingClientRect();
+    seekTo((e.clientX-r.left)/r.width*state.duration);
+    const mv=ev=>seekTo((ev.clientX-r.left)/r.width*state.duration);
+    const up=()=>{state.seeking=false;window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up)};
+    window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);
+  });
+  $('leftTime').onclick=$('rightTime').onclick=()=>{
+    state.timeMode=state.timeMode==='rem'?'total':'rem';renderProgress();
+    setTimeout(()=>{state.timeMode='rem';renderProgress()},3000);
+  };
+
+  // 按钮
+  $('playBtn').onclick=()=>setPlaying(!state.playing);
+  $('rewindBtn').onclick=()=>jump(-10);$('forwardBtn').onclick=()=>jump(10);
+  $('skipIntro').onclick=()=>{seekTo(INTRO_END);showOsd('已跳过片头',900)};
+  $('skipEnd').onclick=()=>{seekTo(state.duration);showOsd('已跳过片尾',900)};
+  $('demoEndBtn').onclick=()=>{seekTo(END_START-1);setControls(true)};
+  $('speedBtn').onclick=()=>{closeSheets();$('speedSheet').classList.add('show')};
+  $('closeSpeed').onclick=()=>$('speedSheet').classList.remove('show');
+  document.querySelectorAll('#speedGrid button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.v)));
+  $('speedConfirm').onclick=()=>{const v=parseFloat($('speedInput').value);if(v>=.25&&v<=8)setSpeed(v)};
+  $('moreBtn').onclick=()=>{closeSheets();$('settings').classList.add('show')};
+  $('subBtn').onclick=()=>{closeSheets();$('settings').classList.add('show');switchTab('subtitle')};
+  $('scaleBtn').onclick=()=>{closeSheets();$('settings').classList.add('show');switchTab('video')};
+  $('closeSettings').onclick=()=>$('settings').classList.remove('show');
+  function closeSheets(){$('settings').classList.remove('show');$('speedSheet').classList.remove('show')}
+  function switchTab(n){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('act',b.dataset.tab===n));
+    ['video','audio','subtitle'].forEach(k=>$('pane-'+k).classList.toggle('act',k===n))}
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+
+  $('lockBtn').onclick=()=>{state.locked=true;setControls(false);$('unlockBtn').classList.add('show');showOsd('已锁定手势',900)};
+  $('unlockBtn').onclick=()=>{state.locked=false;$('unlockBtn').classList.remove('show');setControls(true);showOsd('已解锁',900)};
+  $('pipBtn').onclick=()=>{stage.classList.toggle('pip');showOsd(stage.classList.contains('pip')?'画中画':'还原屏幕',900)};
+  $('castBtn').onclick=()=>showOsd('搜索投屏设备…（DLNA / AirPlay）',1400);
+  $('backBtn').onclick=()=>showOsd('返回片库',900);
+  $('shotBtn').onclick=()=>showOsd('已保存截图 📷',1100);
+  $('gifBtn').onclick=()=>showOsd('GIF 录屏已开始',1100);
+  $('rotateBtn').onclick=()=>showOsd('屏幕方向切换',900);
+  $('prevBtn').onclick=()=>showOsd('上一集',900);$('nextBtn').onclick=()=>showOsd('下一集 · 自动连播',900);
+  $('plBtn').onclick=()=>showOsd('播放列表',900);$('chapterBtn').onclick=()=>showOsd('章节',900);
+  $('versionBtn').onclick=()=>showOsd('画质：原画 / 最高分辨率流 / 302 转码',1400);
+
+  // 开关 / 比例 / 色彩均衡
+  document.querySelectorAll('.switch').forEach(sw=>sw.onclick=()=>sw.classList.toggle('on'));
+  $('autoSkipSw').onclick=function(){state.autoSkip=this.classList.contains('on')};
+  document.querySelectorAll('#ratioSeg button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#ratioSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+    video.style.objectFit=b.dataset.v;showOsd('画面比例：'+b.textContent,900)});
+  function eq(){
+    const B=+$('eqB').value,C=+$('eqC').value,S=+$('eqS').value,H=+$('eqH').value;
+    $('eqBv').textContent=B+'%';$('eqCv').textContent=C+'%';$('eqSv').textContent=S+'%';$('eqHv').textContent=H+'°';
+    const L=$('videoLayer').style;
+    L.setProperty('--f-b',B/100);L.setProperty('--f-c',C/100);L.setProperty('--f-s',S/100);L.setProperty('--f-h',H+'deg');
+  }
+  ['eqB','eqC','eqS','eqH'].forEach(id=>$(id).oninput=eq);
+  $('eqReset').onclick=()=>{$('eqB').value=100;$('eqC').value=100;$('eqS').value=100;$('eqH').value=0;eq()};
+
+  // 本地视频载入
+  $('loadBtn').onclick=()=>$('fileInput').click();
+  $('fileInput').onchange=e=>{
+    const f=e.target.files[0];if(!f)return;
+    video.src=URL.createObjectURL(f);state.realVideo=true;fake.style.display='none';video.style.display='block';
+    video.volume=state.volume;video.playbackRate=state.speed;video.play().catch(()=>setPlaying(false));
+    setPlaying(true);setControls(true);showOsd('已载入：'+f.name.slice(0,28),1600);
+  };
+
+  // 初始
+  video.volume=state.volume;renderProgress();setControls(true);
+})();
+</script>
+</body>
+</html>

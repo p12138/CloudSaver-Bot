@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>独立播放器 · 底部导航集成方案（HTML 确认稿）</title>
+<style>
+  :root{
+    --bg:#e9f0f8; --ink:#10243a; --muted:#647b93;
+    --bar-bg:rgba(255,255,255,.74); --bar-overlay:rgba(255,255,255,.50);
+    --bar-border:rgba(255,255,255,.96); --bar-hi:rgba(255,255,255,.78);
+    --lens-bg:rgba(255,255,255,1); --lens-border:#FFFFFF;
+    --lens-rim:rgba(28,34,44,.14); --lens-hi:#FFFFFF;
+    --inactive:#647b93; --orange:#FF8A33; --ul:#FF7A1A;
+    --card:rgba(255,255,255,.90); --card-border:transparent;
+    --shadow:#0D2B52;
+    --page-bg:linear-gradient(160deg,#dce8f6 0%,#eef4fb 46%,#d9e7f6 100%);
+  }
+  body.dark{
+    --bg:#0d1a28; --ink:#e8f1fa; --muted:#8fa6bd;
+    --bar-bg:rgba(16,30,46,.72); --bar-overlay:rgba(16,30,46,.58);
+    --bar-border:rgba(255,214,176,.30); --bar-hi:rgba(255,255,255,.20);
+    --lens-bg:rgba(66,92,120,.98); --lens-border:rgba(255,214,176,.46);
+    --lens-rim:rgba(0,0,0,.40); --lens-hi:rgba(255,255,255,.38);
+    --inactive:#8FA6BD;
+    --card:rgba(26,44,62,.86); --card-border:transparent;
+    --page-bg:linear-gradient(160deg,#0a1826 0%,#12253a 55%,#0c1b2b 100%);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);transition:background .25s}
+  .layout{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:28px 24px 40px;flex-wrap:wrap}
+  .stage{display:flex;flex-direction:column;align-items:center;gap:12px}
+  .hint{font-size:12px;color:var(--muted);text-align:center;max-width:420px}
+  .phone{position:relative;width:390px;height:844px;border-radius:42px;overflow:hidden;
+    background:var(--page-bg);box-shadow:0 26px 70px rgba(9,30,58,.28),0 0 0 8px rgba(255,255,255,.36);
+    user-select:none}
+  body.dark .phone{box-shadow:0 26px 70px rgba(0,0,0,.6),0 0 0 8px rgba(255,255,255,.07)}
+  .phone::before{content:"";position:absolute;inset:-20% -30%;pointer-events:none;
+    background:radial-gradient(circle at 22% 16%,rgba(255,178,112,.28),transparent 42%),
+               radial-gradient(circle at 80% 32%,rgba(106,174,240,.30),transparent 46%),
+               radial-gradient(circle at 45% 88%,rgba(120,196,236,.24),transparent 48%)}
+  body.dark .phone::before{opacity:.55}
+  .status{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 24px;font-size:12px;font-weight:700;color:var(--ink);z-index:8;pointer-events:none}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:104px;height:24px;border-radius:14px;background:#0b1220;z-index:9}
+  .content{position:absolute;inset:0;z-index:2}
+  .page{position:absolute;inset:0;display:none;flex-direction:column;padding:52px 18px 100px;overflow-y:auto}
+  .page.active{display:flex}
+  .page.player-page{padding:44px 0 96px;overflow:hidden;background:#000;color:#fff}
+  .kicker{font-size:10px;font-weight:800;letter-spacing:1.8px;color:#E86A0C}
+  .title{font-size:28px;font-weight:900;letter-spacing:-.8px;margin:2px 0 6px}
+  .desc{font-size:12px;color:var(--muted);margin-bottom:12px}
+  .card{background:var(--card);border:1px solid var(--card-border);border-radius:18px;padding:14px;
+    box-shadow:0 5px 12px rgba(13,43,82,.22);color:var(--ink)}
+  .btn{border:0;border-radius:12px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;
+    background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(236,242,249,.92));color:#10243a;
+    box-shadow:0 4px 10px rgba(13,43,82,.16)}
+  .btn.orange{background:linear-gradient(180deg,#FF9C4D,#F07B26);color:#fff}
+  .row{display:flex;align-items:center;gap:8px}
+
+  /* ---------- 播放器页（与 PlayerScreen.tsx 基线一致，底部留白给 Dock） ---------- */
+  .p-top{display:flex;align-items:center;justify-content:space-between;padding:0 14px 8px;background:rgba(255,255,255,.04);min-height:44px}
+  .p-title{font-size:15px;font-weight:600;color:#fff;flex:1;text-align:center}
+  .p-side{min-width:64px;display:flex;justify-content:flex-end;gap:6px}
+  .p-empty{min-width:64px}
+  .p-ico{width:30px;height:30px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.05);
+    color:#9aa3af;font-size:13px;display:grid;place-items:center;cursor:pointer}
+  .p-ico.on{border-color:rgba(255,157,61,.45);background:rgba(255,157,61,.16);color:#FF9D3D}
+  .p-info{display:flex;justify-content:space-between;padding:2px 14px 8px;background:rgba(255,255,255,.04);color:#9aa3af;font-size:10.5px}
+  .p-info b{color:#cfd8e3;font-weight:600}
+  .p-stage{height:200px;margin:10px 14px 0;border-radius:14px;background:#0b0f14;border:1px solid rgba(255,255,255,.08);
+    position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+  .p-stage .big{font-size:22px;font-weight:700;color:#fff}
+  .p-stage .sub{font-size:12px;color:#8a93a0;margin-top:8px;text-align:center}
+  .p-play{width:58px;height:58px;border-radius:29px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.26);
+    color:#fff;font-size:20px;display:grid;place-items:center;margin-top:12px;cursor:pointer}
+  .p-f06{margin:10px 14px 0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
+    display:flex;align-items:center;justify-content:space-between;color:#cfd8e3;font-size:11px}
+  .p-f06 .tag{color:#FF9D3D;font-weight:700}
+  .p-prog{margin:10px 14px 0}
+  .p-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.14);position:relative;cursor:pointer}
+  .p-fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#FF7A1A,#FFAE5C);width:36%}
+  .p-knob{position:absolute;left:36%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+  .p-times{display:flex;justify-content:space-between;color:#8a93a0;font-size:10px;margin-top:5px}
+  .p-ctrl{display:flex;align-items:center;justify-content:space-around;padding:10px 14px 4px;color:#cfd8e3}
+  .p-ctrl span{font-size:18px;cursor:pointer}
+  .p-ctrl .main{font-size:22px;color:#fff}
+  .p-rows{margin:4px 14px 0;color:#9aa3af;font-size:11px}
+  .p-row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+  .p-row b{color:#cfd8e3;font-weight:600}
+
+  /* ---------- GlassDock（与 GlassDock.tsx 视觉常量逐项一致） ---------- */
+  .dock{position:absolute;left:16px;right:16px;bottom:14px;height:64px;border-radius:25px;border:1px solid var(--bar-border);
+    z-index:25;overflow:hidden;box-shadow:0 10px 22px rgba(13,43,82,.32);cursor:grab;touch-action:none}
+  .dock.dragging{cursor:grabbing}
+  .dock-glass{position:absolute;inset:0;background:var(--bar-bg)}
+  .dock-overlay{position:absolute;inset:0;background:var(--bar-overlay)}
+  .dock-hi{position:absolute;top:0;left:12px;right:12px;height:1px;background:var(--bar-hi)}
+  .lens{position:absolute;left:6px;top:5px;height:54px;border-radius:20px;border:1px solid var(--lens-border);
+    background:var(--lens-bg);box-shadow:inset 0 0 0 1px var(--lens-rim),0 7px 12px rgba(16,26,42,.34);
+    will-change:transform;pointer-events:none}
+  .lens-hi{position:absolute;top:0;left:10px;right:10px;height:1px;background:var(--lens-hi)}
+  .lens-edge{position:absolute;top:10px;bottom:10px;left:0;width:1px;background:rgba(255,255,255,.6)}
+  body.dark .lens-edge{background:rgba(255,255,255,.26)}
+  .ul{position:absolute;bottom:3px;left:6px;width:36px;height:3px;border-radius:2px;background:var(--ul);pointer-events:none}
+  .dock-row{position:absolute;inset:0;display:flex;align-items:stretch}
+  .dock-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0;cursor:pointer}
+  .dock-ico{font-size:17px;font-weight:700;line-height:22px;color:var(--inactive);transition:color .14s,transform .14s,font-size .14s}
+  .dock-lbl{font-size:10px;font-weight:700;line-height:14px;letter-spacing:.3px;color:var(--inactive);margin-top:1px;transition:color .14s}
+  .dock-item.lit .dock-ico,.dock-item.lit .dock-lbl{color:var(--orange);font-weight:800;text-shadow:0 0 8px rgba(255,138,51,.55)}
+  .dock-item.lit .dock-ico{font-size:19px;transform:scale(1.22)}
+
+  /* ---------- 右侧说明 ---------- */
+  .spec{width:430px;background:var(--card);border:1px solid var(--card-border);border-radius:20px;padding:20px 22px;
+    box-shadow:0 8px 22px rgba(13,43,82,.14);color:var(--ink)}
+  .spec h2{margin:0 0 6px;font-size:18px}
+  .spec h3{margin:18px 0 8px;font-size:13px;letter-spacing:.4px;color:#E86A0C}
+  .spec p{margin:6px 0;font-size:12.5px;color:var(--muted)}
+  .spec ul{margin:6px 0;padding-left:18px;font-size:12.5px;color:var(--muted)}
+  .spec li{margin:4px 0}
+  code{font:11.5px/1.5 Consolas,"Cascadia Mono",monospace;background:rgba(120,150,190,.14);padding:1px 5px;border-radius:5px;color:var(--ink)}
+  .pill{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px;background:rgba(255,138,51,.14);color:#E86A0C;margin-right:6px}
+  .toc{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+  .toc button{font-size:11.5px;padding:5px 10px;border-radius:99px;border:1px solid rgba(120,150,190,.28);background:transparent;color:var(--muted);cursor:pointer}
+  .toc button.on{border-color:#FF8A33;color:#E86A0C;background:rgba(255,138,51,.1);font-weight:700}
+  .diff{font-size:11.5px;color:var(--muted);border-left:2px solid rgba(255,138,51,.5);padding-left:10px;margin:8px 0}
+  .switch{border:1px solid rgba(120,150,190,.3);background:transparent;color:var(--ink);border-radius:10px;padding:6px 12px;font-size:12px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="stage">
+    <div class="row" style="width:390px;justify-content:space-between">
+      <strong style="font-size:14px">底部导航集成 · 可交互原型</strong>
+      <button class="switch" id="themeBtn">切换深色 / 浅色</button>
+    </div>
+    <div class="phone" id="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span>●●● ▰</span></div>
+      <div class="content">
+        <!-- tab 0：播放器（默认页） -->
+        <div class="page player-page active" data-page="0">
+          <div class="p-top">
+            <div class="p-empty" id="pBackSlot"></div>
+            <div class="p-title" id="pTitle">自研播放器 · ExoPlayer</div>
+            <div class="p-side">
+              <div class="p-ico" id="lockBtn" title="手势锁定">锁</div>
+              <div class="p-ico" id="rotBtn" title="屏幕方向">↻</div>
+            </div>
+          </div>
+          <div class="p-info">
+            <span>Wi-Fi <b>CloudSaver_5G</b></span>
+            <span>网速 <b>2.4 MB/s</b></span>
+            <span>时钟 <b>09:41</b></span>
+            <span>电量 <b>82%</b></span>
+          </div>
+          <div class="p-stage">
+            <div class="big" id="stageTime">12:34</div>
+            <div class="sub" id="stageHint">本机 WebDAV 测试片 · 点击片源面板选择视频</div>
+            <div class="p-play" id="playBtn">▶</div>
+          </div>
+          <div class="p-f06"><span>F06 跳过片头片尾</span><span class="tag" id="skipTag">片头 00:00–00:90 · 自动跳过 开</span></div>
+          <div class="p-prog">
+            <div class="p-bar" id="pBar"><div class="p-fill" id="pFill"></div><div class="p-knob" id="pKnob"></div></div>
+            <div class="p-times"><span id="curTxt">12:34</span><span>45:00</span></div>
+          </div>
+          <div class="p-ctrl"><span>⟲ 15</span><span>▼ 亮度</span><span class="main" id="ctrlPlay">❚❚</span><span>▲ 音量</span><span>15 ⟳</span></div>
+          <div class="p-rows">
+            <div class="p-row"><span>手势层 F01–F05 / F07–F09</span><b>全量已接入</b></div>
+            <div class="p-row"><span>片源面板 · 本机 WebDAV Basic Auth</span><b>打开</b></div>
+            <div class="p-row"><span>全屏沉浸（保留 push('Player')）</span><b><a href="#" id="fullBtn" style="color:#FF9D3D;text-decoration:none">进入全屏 →</a></b></div>
+          </div>
+        </div>
+        <!-- tab 1：片库 -->
+        <div class="page" data-page="1">
+          <div class="kicker">LIBRARY</div><div class="title">片库</div>
+          <div class="desc">原 tab 0，索引整体后移一位，内容与搜索逻辑不变。</div>
+          <div class="card" style="margin-bottom:10px"><div class="row"><input id="kw" placeholder="搜索片名 / 关键词" style="flex:1;border:0;background:transparent;outline:none;color:var(--ink)"><button class="btn orange" id="searchBtn">搜索</button></div></div>
+          <div class="card"><strong>搜索结果 / 海报卡片</strong><p style="margin:6px 0 0;font-size:12px;color:var(--muted)">沿用 LibraryPosters 与 glassLensStyle(t.dark)，无样式改动。</p></div>
+        </div>
+        <!-- tab 2：追更 -->
+        <div class="page" data-page="2">
+          <div class="kicker">WATCHLIST</div><div class="title">追更</div>
+          <div class="desc">原 tab 1，规则增删改与「立即追更」行为不变。</div>
+          <div class="card"><strong>＋ 新增追更</strong><p style="margin:6px 0 0;font-size:12px;color:var(--muted)">共 0 条规则 · 沿用 glassLensStyle 卡片</p></div>
+        </div>
+        <!-- tab 3：网盘 -->
+        <div class="page" data-page="3">
+          <div class="kicker">QUARK DRIVE</div><div class="title">网盘</div>
+          <div class="desc">原 tab 2（FlatList 分支），左滑删除与路径栏逻辑不变。</div>
+          <div class="card"><strong>📂 /来自：分享/影视</strong><div class="row" style="margin-top:10px"><button class="btn">上一级</button><button class="btn">刷新</button><button class="btn">Cookie / 根目录</button></div></div>
+        </div>
+        <!-- tab 4：设置 -->
+        <div class="page" data-page="4">
+          <div class="kicker">SYSTEM</div><div class="title">设置</div>
+          <div class="desc">原 tab 3，手风琴设置项与 GlassBottomBar 底栏样式不变。</div>
+          <div class="card"><strong>播放偏好 · WebDAV · 外观</strong><p style="margin:6px 0 0;font-size:12px;color:var(--muted)">设置页二级入口照旧使用 GlassBottomBar。</p></div>
+        </div>
+      </div>
+      <!-- 独立玻璃 Dock：5 项，第一项为播放器 -->
+      <div class="dock" id="dock">
+        <div class="dock-glass"></div><div class="dock-overlay"></div><div class="dock-hi"></div>
+        <div class="lens" id="lens"><div class="lens-hi"></div><div class="lens-edge"></div></div>
+        <div class="ul" id="ul"></div>
+        <div class="dock-row" id="dockRow"></div>
+      </div>
+    </div>
+    <div class="hint">点按或按住底栏横向拖动切换（与 GlassDock 相同的镜片跟手 / 速度形变 / 吸附规则）。启动默认落在第 1 项「播放器」。</div>
+  </div>
+
+  <aside class="spec">
+    <h2>独立播放器 · 底部导航集成</h2>
+    <p><span class="pill">默认进入播放器</span><span class="pill">沿用现有 GlassDock</span><span class="pill">不推真机</span></p>
+    <p>不改变底栏材质、镜片层次、橙色高亮与手势物理，只把 <code>DOCK_ITEMS</code> 从 4 项扩为 5 项，并把默认 <code>tab</code> 设为播放器。</p>
+
+    <h3>一、导航结构</h3>
+    <div class="toc" id="toc">
+      <button class="on" data-j="0">0 播放器（默认）</button>
+      <button data-j="1">1 片库</button>
+      <button data-j="2">2 追更</button>
+      <button data-j="3">3 网盘</button>
+      <button data-j="4">4 设置</button>
+    </div>
+    <ul>
+      <li>播放器置于<strong>第一项</strong>：镜片初始本就叠在第一项，启动无横向扫动；同时 <code>useState(0)</code> 无需改动即可默认打开播放器。</li>
+      <li>原 4 个 tab 索引统一 <code>+1</code>：<code>tab===2</code> FlatList → <code>3</code>；搜索页 <code>0</code> → <code>1</code>；追更 <code>1</code> → <code>2</code>；设置 <code>3</code> → <code>4</code>；<code>doSearch</code> 内 <code>setTab(0)</code> → <code>setTab(1)</code>；<code>busy &amp;&amp; tab===0</code> → <code>1</code>。</li>
+      <li>保留 <code>AppStack</code> 的 <code>Player</code> 全屏 push 入口，用于沉浸播放与既有测试入口；两种形态共用同一个 <code>PlayerScreen</code>。</li>
+    </ul>
+
+    <h3>二、播放器嵌入方式</h3>
+    <ul>
+      <li><code>GlassNavShell</code> 在播放器 tab 直接渲染 <code>&lt;PlayerScreen embedded /&gt;</code>，<code>flex:1</code> 占满 Dock 之上的区域；Dock 为 <code>zIndex:25</code> 浮层，覆盖在播放器底部。</li>
+      <li><code>PlayerScreen</code> 新增可选属性 <code>embedded?: boolean</code>：嵌入态隐藏「‹ 返回」按钮（保留左右占位对齐），底部控件/滚动区预留 <code>paddingBottom: 96</code> 避免被 Dock 遮挡；全屏 push 态保持现有「‹ 返回」与行为完全不变。</li>
+      <li>播放器页保持深色 <code>#000</code> 舞台与 F01–F09 全量能力；Dock 使用现有深色玻璃配色，两者层次不冲突。</li>
+    </ul>
+
+    <h3>三、GlassDock 纯参数化（不改视觉）</h3>
+    <div class="diff">硬编码 <code>/4</code>、<code>iw * 3</code>、<code>Math.min(3, …)</code> 改为 <code>/DOCK_ITEMS.length</code>、<code>iw * (N-1)</code>、<code>Math.min(N-1, …)</code>；PAD=6、LENS_H=54、ORANGE=#FF8A33、弹簧参数、速度形变与所有玻璃色值<strong>逐项原样保留</strong>。</div>
+
+    <h3>四、涉及文件（落地任务书范围）</h3>
+    <ul>
+      <li><code>app/src/GlassDock.tsx</code>：新增 <code>{label:'播放器', icon:'▶'}</code> 到 <code>DOCK_ITEMS</code> 首位 + 项数参数化。</li>
+      <li><code>app/src/GlassNavShell.tsx</code>：默认 tab 0 渲染 <code>&lt;PlayerScreen embedded /&gt;</code>；其余 tab 索引 +1。</li>
+      <li><code>app/src/screens/PlayerScreen.tsx</code>：支持 <code>embedded</code> 属性，底部留白与返回键显隐。</li>
+      <li><code>app/src/AppStack.tsx</code> / 其它入口：保持 <code>push('Player')</code> 全屏路径不变。</li>
+      <li>单测：Dock 5 项索引/吸附函数与 tab 映射断言；本地 <code>tsc</code> / Jest 验证。</li>
+    </ul>
+
+    <h3>五、边界与待确认</h3>
+    <ul>
+      <li>本轮只出 HTML 确认稿；确认后再经 Hermesh → Codex 落 RN，本地 tsc / Jest / 打包验证。</li>
+      <li>不推真机、不 commit/push、不发包。</li>
+      <li>请确认：<strong>① 播放器放第 1 项（推荐）</strong>还是末位？<strong>② 嵌入态是否隐藏「‹ 返回」</strong>（推荐隐藏）？</li>
+    </ul>
+  </aside>
+</div>
+<script>
+(function(){
+  var ITEMS=[{label:'播放器',icon:'▶'},{label:'片库',icon:'⌂'},{label:'追更',icon:'▤'},{label:'网盘',icon:'◫'},{label:'设置',icon:'◎'}];
+  var N=ITEMS.length, PAD=6, LENS_H=54;
+  var tab=0, hover=null, barW=0, itemW=0, pos=0, dragging=false, dragStart=0, lastX=0, lastT=0, vel=0;
+  var dock=document.getElementById('dock'), lens=document.getElementById('lens'), ul=document.getElementById('ul'), row=document.getElementById('dockRow');
+  var pages=[].slice.call(document.querySelectorAll('.page'));
+  var tocBtns=[].slice.call(document.querySelectorAll('#toc button'));
+  var cells=[];
+
+  ITEMS.forEach(function(it,i){
+    var d=document.createElement('div'); d.className='dock-item';
+    d.innerHTML='<div class="dock-ico">'+it.icon+'</div><div class="dock-lbl">'+it.label+'</div>';
+    d.addEventListener('click',function(e){ if(dragging) {e.preventDefault();return;} select(i,true); });
+    row.appendChild(d); cells.push(d);
+  });
+
+  function setLens(x,sx,sy){
+    lens.style.transform='translateX('+x+'px) scale('+sx+','+sy+')';
+    ul.style.transform='translateX('+(x+itemW/2-18)+'px) scaleX('+(1+(sx-1)*1.8)+')';
+  }
+  function render(){
+    var active=hover!=null?hover:tab;
+    cells.forEach(function(c,i){ c.classList.toggle('lit',i===active); });
+    tocBtns.forEach(function(b,i){ b.classList.toggle('on',i===tab); });
+    pages.forEach(function(p,i){ p.classList.toggle('active',i===tab); });
+    setLens(pos,1,1);
+  }
+  function select(i,animate){
+    if(i===tab){ hover=null; render(); return; }
+    tab=i; hover=null;
+    var target=i*itemW;
+    if(animate){
+      var t0=performance.now(), from=pos, dur=260;
+      function step(now){
+        var p=Math.min(1,(now-t0)/dur);
+        var e=1-Math.pow(1-p,3);
+        pos=from+(target-from)*e;
+        var sx=1+0.22*Math.sin(p*Math.PI), sy=1-0.12*Math.sin(p*Math.PI);
+        setLens(pos,sx,sy);
+        if(p<1) requestAnimationFrame(step); else { pos=target; setLens(pos,1,1); }
+      }
+      requestAnimationFrame(step);
+    } else { pos=target; }
+    render();
+  }
+  function measure(){
+    barW=dock.clientWidth; itemW=(barW-PAD*2)/N;
+    lens.style.width=itemW+'px';
+    pos=tab*itemW; setLens(pos,1,1);
+  }
+  window.addEventListener('resize',measure); measure(); render();
+
+  var down=false, startClientX=0, dragStartPos=0, moved=false;
+  dock.addEventListener('pointerdown',function(e){
+    down=true; moved=false; dragging=true; dock.classList.add('dragging');
+    startClientX=e.clientX; dragStartPos=pos; lastX=e.clientX; lastT=Date.now(); vel=0;
+    dock.setPointerCapture(e.pointerId);
+  });
+  dock.addEventListener('pointermove',function(e){
+    if(!down) return;
+    var dx=e.clientX-startClientX;
+    if(Math.abs(dx)>3) moved=true;
+    pos=Math.max(0,Math.min(itemW*(N-1),dragStartPos+dx));
+    var now=Date.now(), dt=Math.max(1,now-lastT), dxx=e.clientX-lastX;
+    var v=(dxx/dt)*16.67;
+    vel=Math.max(-18,Math.min(18,vel*0.55+v*0.45));
+    lastX=e.clientX; lastT=now;
+    var tx=1+Math.min(0.42,Math.abs(vel)*60/2200), ty=1-(tx-1)*0.55;
+    setLens(pos,tx,ty);
+    hover=Math.max(0,Math.min(N-1,Math.round(pos/itemW)));
+    cells.forEach(function(c,i){ c.classList.toggle('lit',i===hover); });
+  });
+  function endDrag(){
+    if(!down) return;
+    down=false; dragging=false; dock.classList.remove('dragging');
+    var idx=Math.max(0,Math.min(N-1,Math.round(pos/itemW)));
+    hover=null;
+    if(moved && idx!==tab){ tab=idx; pos=idx*itemW; setLens(pos,1,1); render(); }
+    else { pos=tab*itemW; setLens(pos,1,1); render(); }
+  }
+  dock.addEventListener('pointerup',endDrag);
+  dock.addEventListener('pointercancel',endDrag);
+
+  tocBtns.forEach(function(b){ b.addEventListener('click',function(){ select(Number(b.dataset.j),true); }); });
+  document.getElementById('themeBtn').addEventListener('click',function(){ document.body.classList.toggle('dark'); });
+
+  var playing=true;
+  var playBtn=document.getElementById('playBtn'), ctrlPlay=document.getElementById('ctrlPlay'), stageTime=document.getElementById('stageTime');
+  playBtn.addEventListener('click',function(){ playing=!playing; playBtn.textContent=playing?'▶':'❚❚'; ctrlPlay.textContent=playing?'❚❚':'▶'; });
+  document.getElementById('pBar').addEventListener('click',function(e){
+    var r=this.getBoundingClientRect(), pct=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+    document.getElementById('pFill').style.width=(pct*100)+'%';
+    document.getElementById('pKnob').style.left=(pct*100)+'%';
+    var sec=Math.round(pct*2700);
+    stageTime.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+    document.getElementById('curTxt').textContent=stageTime.textContent;
+  });
+  document.getElementById('lockBtn').addEventListener('click',function(){ this.classList.toggle('on'); });
+  document.getElementById('rotBtn').addEventListener('click',function(){ this.classList.toggle('on'); });
+  document.getElementById('searchBtn').addEventListener('click',function(){ select(1,true); });
+  var fullscreen=false;
+  document.getElementById('fullBtn').addEventListener('click',function(e){
+    e.preventDefault(); fullscreen=!fullscreen;
+    document.getElementById('pBackSlot').innerHTML=fullscreen?'<span style="color:#fff;font-size:15px;cursor:pointer" id="fakeBack">‹ 返回</span>':'';
+    document.getElementById('pTitle').textContent=fullscreen?'全屏播放 · push("Player")':'自研播放器 · ExoPlayer';
+    if(fullscreen) document.getElementById('fakeBack').addEventListener('click',function(){ fullscreen=false; document.getElementById('pBackSlot').innerHTML=''; document.getElementById('pTitle').textContent='自研播放器 · ExoPlayer'; });
+  });
+})();
+</script>
+</body>
+</html>

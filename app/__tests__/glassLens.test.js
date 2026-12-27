@@ -41,23 +41,25 @@ jest.mock('../src/ThemeContext', () => ({
 jest.mock('../src/haptics', () => ({tick: jest.fn()}));
 
 test('Btn 使用锐利玻璃镜片样式，不依赖羽化 PNG', () => {
-  const tree = renderer.create(React.createElement(Btn, {title: '搜索', onPress: () => {}})).root;
-  const pressable = tree.findByType(Pressable);
+  const tree = renderer.create(React.createElement(Btn, {title: '搜索', onPress: () => {}}));
+  const root = tree.root;
+  const pressable = root.findByType(Pressable);
   const animatedView = pressable.findAllByType(Animated.View)[0];
   const flat = JSON.stringify(pressable.findAllByType(View).map(n => n.props.style));
-  // 中性细描边 + .96→.84 渐变底（无羽化 PNG、无孤立白线）
-  expect(flat).toContain('rgba(15,32,56,.08)');
-  expect(flat).toContain('rgba(255,255,255,.96)');
-  expect(flat).toContain('rgba(240,245,250,.72)');
-  expect(flat).toContain('0.45');
-  expect(flat).toContain('0.2');
+  // 中性细描边 + 纯白玻璃底 + 水滴涟漪（无羽化 PNG、无孤立白线）
+  expect(flat).toContain('rgba(28,34,44,.16)');
+  expect(flat).toContain('rgba(255,255,255,.97)');
+  expect(flat).toContain('rgba(255,255,255,.22)');
+  expect(flat).toContain('0.55');
+  expect(flat).toContain('0.34');
   const animStyle = JSON.stringify(animatedView.props.style);
   expect(animStyle).toContain('"scale"');
   expect(flat).not.toContain('btn-glass');
-  expect(tree.findAll(n => String(n.type) === 'Image').length).toBe(0);
+  expect(root.findAll(n => String(n.type) === 'Image').length).toBe(0);
+  tree.unmount();
 });
 
-test('Btn 按下缩到 0.90、松手弹到 1.10 变橙 #D95F08', () => {
+test('Btn 按下缩到 0.91、松手最小停留 130ms 后变橙 #D95F08 并回落', () => {
   jest.useFakeTimers();
   const tree = renderer.create(React.createElement(Btn, {title: '搜索', onPress: () => {}}));
   const pressable = tree.root.findByType(Pressable);
@@ -65,13 +67,17 @@ test('Btn 按下缩到 0.90、松手弹到 1.10 变橙 #D95F08', () => {
   act(() => pressable.props.onPressIn());
   expect(label().props.style[1].color).toBe('#111C29');
   act(() => pressable.props.onPressOut());
+  act(() => { jest.advanceTimersByTime(130); });
   expect(label().props.style[1].color).toBe('#D95F08');
   act(() => { jest.advanceTimersByTime(700); });
   expect(label().props.style[1].color).toBe('#111C29');
+  act(() => { jest.clearAllTimers(); });
+  tree.unmount();
   jest.useRealTimers();
 });
 
 test('GlassDock 拖动时速度形变写回原生值且起手不跳位', () => {
+  jest.useFakeTimers();
   const setValue = jest.spyOn(Animated.Value.prototype, 'setValue');
   const stopAnimation = jest.spyOn(Animated.Value.prototype, 'stopAnimation');
   const tree = renderer.create(React.createElement(GlassDock, {tab: 0, onChange: () => {}}));
@@ -86,6 +92,11 @@ test('GlassDock 拖动时速度形变写回原生值且起手不跳位', () => {
   // 位置、scaleX、scaleY 均通过 setValue 写回原生驱动值（原来只算不写回）
   expect(setValue.mock.calls.filter(c => typeof c[0] === 'number' && Number.isFinite(c[0])).length).toBeGreaterThanOrEqual(3);
   act(() => cfg.onPanResponderRelease({}, {}));
+  // 排空 SpringAnimation 后清定时器并卸载，避免 teardown 后仍回调 RN raf
+  act(() => { jest.advanceTimersByTime(3000); });
+  act(() => { jest.clearAllTimers(); });
+  tree.unmount();
   setValue.mockRestore();
   stopAnimation.mockRestore();
+  jest.useRealTimers();
 });

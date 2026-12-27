@@ -13,8 +13,9 @@ import ModelScreen from './screens/ModelScreen';
 import LocalServiceScreen from './screens/LocalServiceScreen';
 import WechatScreen from './screens/WechatScreen';
 import HeroScreen from './screens/HeroScreen';
+import PlayerScreen from './screens/PlayerScreen';
 
-export type AppScreenName = 'Main' | 'SettingsDetail' | 'Model' | 'Local' | 'Wechat' | 'Hero';
+export type AppScreenName = 'Main' | 'SettingsDetail' | 'Model' | 'Local' | 'Wechat' | 'Hero' | 'Player';
 
 const SCREENS: Record<AppScreenName, React.ComponentType<any>> = {
   Main: GlassNavShell,
@@ -23,6 +24,7 @@ const SCREENS: Record<AppScreenName, React.ComponentType<any>> = {
   Local: LocalServiceScreen,
   Wechat: WechatScreen,
   Hero: HeroScreen,
+  Player: PlayerScreen,
 };
 
 type RouteAnim = {x: Animated.Value; op: Animated.Value; dim: Animated.Value};
