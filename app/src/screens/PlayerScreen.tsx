@@ -134,6 +134,7 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
   const primaryCuesRef = useRef<SubtitleCue[]>([]);
   const secondaryCuesRef = useRef<SubtitleCue[]>([]);
   const cfgRef = useRef<SkipConfig>({introEnd: 0, outroStart: 0, autoSkip: true});
+  const reloadOverlayRef = useRef<() => void>(() => {});
 
   const gestureRef = useRef({
     startX: 0,
@@ -861,11 +862,14 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
       if (alt) picks.push(alt);
     }
     const texts = await Promise.all(picks.map(async tr => {
+      const u = buildWebdavUrl(tr.path || tr.url, host, port);
       try {
-        const res = await fetch(buildWebdavUrl(tr.url, host, port), {headers});
+        // tr.url 已带 /dav 前缀(后端 dav_url)，buildWebdavUrl 会再拼一次 /dav，
+        // 所以这里必须传不带前缀的 tr.path，避免 /dav/dav/... 404。
+        const res = await fetch(u, {headers});
         if (!res.ok) return '';
         return await res.text();
-      } catch (e) {
+      } catch {
         return '';
       }
     }));
@@ -899,7 +903,22 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
       });
   }, [sourcePath, loadOverlayCues]);
 
-  const allTextTracks = buildTextTracks(externalSubs);
+  // source.textTracks 的 uri 需要完整地址(ExoPlayer 侧加载外挂字幕)，
+  // 后端返回的 url 只是 /dav 相对路径，这里统一补成 http://host:port/dav/...
+  const allTextTracks = buildTextTracks(externalSubs.map(s => ({
+    ...s,
+    url: buildWebdavUrl(
+      s.path || s.url,
+      resolveWebdavHost(wdStatus, wdHost) || '127.0.0.1',
+      resolveWebdavPort(wdStatus, wdPort),
+    ),
+  })));
+  // avPrefs 异步恢复晚于 onLoad 时(重启后副字幕/彩色设置已开但未加载叠层)，恢复后再补一次
+  reloadOverlayRef.current = () => {
+    if (!externalSubs.length || !subtitleOverlayEnabled(avPrefsRef.current)) return;
+    const sub = pickOverlaySub(selectedTextIndex, embeddedTextTracks, externalSubs) || externalSubs[0];
+    loadOverlayCues(externalSubs, sub);
+  };
   const textTrackOptions = embeddedTextTracks.length > 0
     ? embeddedTextTracks.map((t, i) => ({
         index: typeof t.index === 'number' ? t.index : i,
@@ -1050,6 +1069,7 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
       }
       avPrefsRef.current = av;
       setAvPrefs(av);
+      reloadOverlayRef.current();
     });
     api.webdavStatus()
       .then((d: any) => {
