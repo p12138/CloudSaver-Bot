@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>F22 投屏入口与设备发现骨架 · 交互确认稿</title>
+<style>
+  :root{
+    --bg:#080b10; --panel:rgba(255,255,255,.055); --panel2:rgba(255,255,255,.09);
+    --line:rgba(255,255,255,.11); --txt:#eef2f8; --dim:#8e9aab; --accent:#ff9447;
+    --accent2:#ffb37a; --ok:#4fd39a; --warn:#ffd06b; --bad:#ff7b7b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 18% -10%,#182334 0%,var(--bg) 60%);
+    color:var(--txt);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1320px;margin:0 auto;padding:26px 22px 60px}
+  h1{font-size:22px;margin:0 0 6px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:13px;margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:420px 1fr;gap:22px;align-items:start}
+  @media(max-width:1000px){.grid{grid-template-columns:1fr}}
+  .phone{background:linear-gradient(160deg,#151b26,#0d121a);border:1px solid var(--line);
+    border-radius:24px;padding:14px;box-shadow:0 24px 70px rgba(0,0,0,.55);position:relative}
+  .phone-bar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px;font-size:12px;color:var(--dim)}
+  .phone-bar b{color:var(--txt);font-weight:600}
+  .stage{position:relative;height:260px;border-radius:14px;overflow:hidden;
+    background:linear-gradient(135deg,#1d3a5c 0%,#0e1b2c 45%,#301f2b 100%);
+    border:1px solid rgba(255,255,255,.08)}
+  .stage .scene{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:rgba(255,255,255,.20);font-size:38px;letter-spacing:5px}
+  .cast-badge{position:absolute;top:10px;left:10px;border-radius:8px;padding:4px 9px;font-size:11px;
+    background:rgba(0,0,0,.62);border:1px solid var(--line);color:var(--dim);display:none}
+  .cast-badge.on{display:block;color:var(--accent2);border-color:rgba(255,148,71,.45)}
+  .toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);
+    border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:11px;color:var(--accent2);
+    opacity:0;transition:opacity .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+  .toast.show{opacity:1}
+  .ctrl{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .cbtn{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:9px;
+    padding:6px 10px;font-size:12px;cursor:pointer;transition:.15s}
+  .cbtn:hover{background:var(--panel2)}
+  .cbtn.on{border-color:var(--accent);color:var(--accent2);background:rgba(255,148,71,.14)}
+  .mini-track{height:4px;border-radius:3px;background:rgba(255,255,255,.14);margin-top:10px;position:relative}
+  .mini-fill{height:100%;width:42%;border-radius:3px;background:var(--accent)}
+  .times{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:4px}
+  .hint{margin:10px 4px 0;font-size:11px;color:var(--dim)}
+  /* Cast sheet overlay inside phone */
+  .sheet-mask{position:absolute;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:14px;border-radius:24px}
+  .sheet-mask.on{display:flex}
+  .sheet{width:100%;background:rgba(17,25,38,.98);border:1px solid rgba(255,255,255,.12);
+    border-radius:16px;padding:13px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+  .sheet-title{font-size:14px;font-weight:800;color:#eef2f8}
+  .sheet-sub{font-size:10px;color:#8e9aab;margin:2px 0 9px}
+  .status-row{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:8px}
+  .status-val{color:var(--accent2);font-weight:600}
+  .status-val.ok{color:var(--ok)} .status-val.bad{color:var(--bad)} .status-val.warn{color:var(--warn)}
+  .spin{display:inline-block;width:10px;height:10px;border:2px solid rgba(255,148,71,.25);
+    border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:5px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .dev-list{max-height:210px;overflow:auto}
+  .dev{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:10px;margin-bottom:6px}
+  .dev.on{border-color:rgba(255,148,71,.55);background:rgba(255,148,71,.10)}
+  .dev-name{font-size:12px;font-weight:700;color:#eef2f8}
+  .dev-meta{font-size:10px;color:#8e9aab;margin-top:2px}
+  .dev-act{font-size:11px;font-weight:700;color:#ff9d3d;white-space:nowrap;cursor:pointer}
+  .dev.on .dev-act{color:var(--ok)}
+  .empty{font-size:11px;color:var(--warn);padding:14px 6px;text-align:center}
+  .sheet-note{font-size:10px;color:#8e9aab;margin-top:8px;line-height:1.5}
+  .sheet-btns{display:flex;gap:6px;margin-top:9px}
+  .sbtn{flex:1;text-align:center;padding:8px;border-radius:9px;font-size:11px;font-weight:700;cursor:pointer;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);color:#eef2f8}
+  .sbtn.primary{background:rgba(255,148,71,.18);border-color:rgba(255,148,71,.5);color:var(--accent2)}
+  /* Right spec panel */
+  .card{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:14px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--txt)}
+  .card h3{font-size:12px;margin:14px 0 6px;color:var(--accent2)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  td,th{text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.07);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:11px}
+  .pill{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10px;font-weight:700}
+  .p-do{background:rgba(79,211,154,.14);color:var(--ok);border:1px solid rgba(79,211,154,.35)}
+  .p-no{background:rgba(255,123,123,.12);color:var(--bad);border:1px solid rgba(255,123,123,.3)}
+  .p-next{background:rgba(255,208,107,.12);color:var(--warn);border:1px solid rgba(255,208,107,.3)}
+  .scenarios{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .sc{flex:1;min-width:110px;padding:8px 10px;border-radius:9px;font-size:11px;cursor:pointer;
+    background:var(--panel);border:1px solid var(--line);color:var(--dim);text-align:center}
+  .sc.on{background:rgba(255,148,71,.16);border-color:var(--accent);color:var(--accent2);font-weight:700}
+  code{background:rgba(255,255,255,.07);border-radius:5px;padding:1px 5px;font-size:11px;color:var(--accent2)}
+  ul{margin:6px 0;padding-left:18px;font-size:12px;color:#c6ced9}
+  li{margin:4px 0}
+  .flow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px;margin-top:8px}
+  .node{padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:#c6ced9}
+  .node.hi{border-color:rgba(255,148,71,.5);color:var(--accent2);background:rgba(255,148,71,.12)}
+  .arrow{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>F22 投屏 · 入口与设备发现骨架（交互确认稿）</h1>
+  <p class="sub">路线 2：仅做投屏入口、局域网设备发现与连接/状态 UI；不推送播放直链、不处理 WebDAV Basic 鉴权。左侧可点击体验；下方场景按钮可切换发现态。</p>
+  <div class="grid">
+    <div>
+      <div class="phone" id="phone">
+        <div class="phone-bar"><b>CloudSaver · 播放器</b><span>暗色玻璃</span></div>
+        <div class="stage">
+          <div class="scene">4K(1).mp4</div>
+          <div class="cast-badge" id="castBadge">▣ 已连接 · 骨架态</div>
+          <div class="toast" id="toast"></div>
+        </div>
+        <div class="ctrl">
+          <button class="cbtn" type="button">◱ 比例</button>
+          <button class="cbtn" type="button">♫ 音轨1</button>
+          <button class="cbtn" type="button">字 字幕</button>
+          <button class="cbtn" id="btnCast" type="button">▣ 投屏</button>
+          <button class="cbtn" type="button">PiP</button>
+        </div>
+        <div class="mini-track"><div class="mini-fill"></div></div>
+        <div class="times"><span>0:13</span><span>91:29</span></div>
+        <p class="hint">控制栏新增「▣ 投屏」按钮；已连接时按钮高亮，角标显示骨架态。</p>
+        <div class="sheet-mask" id="mask">
+          <div class="sheet">
+            <div class="sheet-title">F22 投屏 · 设备发现</div>
+            <div class="sheet-sub" id="sheetSub">视频：/0000temp/4K(1).mp4</div>
+            <div class="status-row">
+              <span>发现状态</span>
+              <span class="status-val" id="status">扫描中…</span>
+            </div>
+            <div class="dev-list" id="devList"></div>
+            <p class="sheet-note">本阶段仅展示发现到的设备与连接状态；点「连接」不会推送视频流，后续确认接收端鉴权与直链可达性后再接播放。</p>
+            <div class="sheet-btns">
+              <div class="sbtn" id="btnRescan" role="button" tabindex="0">重新扫描</div>
+              <div class="sbtn primary" id="btnClose" role="button" tabindex="0">关闭</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>发现状态场景（点击切换，实时驱动左侧弹窗）</h2>
+        <div class="scenarios" id="scenarios">
+          <div class="sc on" data-sc="found" role="button" tabindex="0">发现 2 台设备</div>
+          <div class="sc" data-sc="empty" role="button" tabindex="0">未发现设备</div>
+          <div class="sc" data-sc="permission" role="button" tabindex="0">权限未授予</div>
+          <div class="sc" data-sc="timeout" role="button" tabindex="0">发现超时</div>
+        </div>
+        <div class="flow">
+          <span class="node hi">空闲</span><span class="arrow">→</span>
+          <span class="node">扫描中（SSDP M-SEARCH）</span><span class="arrow">→</span>
+          <span class="node">设备列表 / 空态 / 权限 / 超时</span><span class="arrow">→</span>
+          <span class="node hi">已连接（骨架，不推流）</span><span class="arrow">→</span>
+          <span class="node">断开</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>本轮范围（路线 2）</h2>
+        <table>
+          <tr><th style="width:90px">分类</th><th>内容</th></tr>
+          <tr><td><span class="pill p-do">本轮做</span></td><td>播放器控制栏「▣ 投屏」入口；投屏弹窗；DLNA/SSDP 局域网设备发现（名称、类型、IP/型号）；连接中 / 已连接（骨架） / 断开状态；扫描中、空态、权限拒绝、超时四种状态反馈</td></tr>
+          <tr><td><span class="pill p-next">下一阶段</span></td><td>接收端播放直链推送、WebDAV Basic 鉴权传递、播放/暂停/进度同步、Chromecast mDNS 发现与接收端兼容验证</td></tr>
+          <tr><td><span class="pill p-no">本轮不做</span></td><td>不修改播放内核、不暂停本机解码、不上传/下载任何媒体数据、不接后端新接口、不推真机</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>落码报备（HTML 确认后才执行）</h2>
+        <h3>Android 原生骨架</h3>
+        <ul>
+          <li>新增 <code>CastModule.kt</code> + <code>CastPackage.kt</code>（沿用现有 <code>*Module/*Package</code> 注册模式，在 <code>MainApplication.kt</code> 注册）</li>
+          <li>SSDP 组播 <code>239.255.255.250:1900</code> 发 <code>M-SEARCH</code>，解析 <code>LOCATION</code> XML 提取 friendlyName / modelName / 服务类型；返回设备数组与错误码</li>
+          <li>新增权限：<code>INTERNET</code>、<code>ACCESS_WIFI_STATE</code>、<code>ACCESS_NETWORK_STATE</code>、<code>CHANGE_WIFI_MULTICAST_STATE</code>（均无需运行时弹窗）</li>
+          <li>连接动作仅记录当前设备与状态（<code>connect(device)</code> / <code>disconnect()</code> / <code>state()</code>），不发送 AVTransport 指令</li>
+        </ul>
+        <h3>RN 层</h3>
+        <ul>
+          <li>新增 <code>app/src/screens/CastSheet.tsx</code>：与 <code>OnlineSubtitleSheet</code> 同风格弹窗，状态机与左侧原型一致</li>
+          <li>修改 <code>app/src/screens/PlayerScreen.tsx</code>：控制栏加「▣ 投屏」按钮与角标，挂载 <code>CastSheet</code>，顺带更正 F11/F12 说明中「F22 属后续分期」文案</li>
+          <li>新增纯逻辑 <code>app/src/player/castLogic.ts</code>（设备去重、状态映射）+ Jest 单测</li>
+        </ul>
+        <h3>本地验收</h3>
+        <ul>
+          <li>Hermesh→deepseek 执行我方补丁脚本；<code>tsc --noEmit</code>、<code>jest --silent</code>、<code>deploy/sync_build_mirror.py</code></li>
+          <li>不 commit / push / 打包 / 发版 / 推真机；SSDP 真机发现效果待你明确下「推真机」后再验</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var DEVICES = [
+    {id:'d1', name:'客厅电视 · 小米 DLNA', meta:'DLNA · 192.168.1.23 · MediaRenderer', type:'DLNA'},
+    {id:'d2', name:'卧室投影 · 极米', meta:'DLNA · 192.168.1.47 · MediaRenderer', type:'DLNA'}
+  ];
+  var state = {scenario:'found', open:false, scanning:false, connected:null, devices:[]};
+  var $ = function(id){return document.getElementById(id);};
+  var toastTimer = null;
+  function toast(msg){
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function(){t.classList.remove('show');}, 2200);
+  }
+  function setStatus(text, cls, spinning){
+    var el = $('status');
+    el.className = 'status-val' + (cls ? ' ' + cls : '');
+    el.innerHTML = (spinning ? '<span class="spin"></span>' : '') + text;
+  }
+  function render(){
+    $('mask').classList.toggle('on', state.open);
+    $('btnCast').classList.toggle('on', state.open || !!state.connected);
+    $('castBadge').classList.toggle('on', !!state.connected);
+    if(state.connected) $('castBadge').textContent = '▣ 已连接 · ' + state.connected.name + '（骨架）';
+    var list = $('devList');
+    if(state.scanning){
+      setStatus('扫描中…', '', true);
+      list.innerHTML = '<div class="empty">正在发送 SSDP M-SEARCH…</div>';
+      return;
+    }
+    if(state.scenario === 'permission'){
+      setStatus('权限未授予', 'bad', false);
+      list.innerHTML = '<div class="empty">需 Wi-Fi 与组播权限才能发现设备（AndroidManifest 已声明，无需运行时弹窗）。</div>';
+      return;
+    }
+    if(state.scenario === 'timeout'){
+      setStatus('发现超时', 'warn', false);
+      list.innerHTML = '<div class="empty">3 秒内未收到 SSDP 响应，可点「重新扫描」或检查路由器组播/AP 隔离。</div>';
+      return;
+    }
+    if(state.scenario === 'empty' || !state.devices.length){
+      setStatus('未发现设备', 'warn', false);
+      list.innerHTML = '<div class="empty">同一局域网内未发现 DLNA 接收端。</div>';
+      return;
+    }
+    setStatus('发现 ' + state.devices.length + ' 台设备', 'ok', false);
+    list.innerHTML = state.devices.map(function(d){
+      var isConn = state.connected && state.connected.id === d.id;
+      return '<div class="dev' + (isConn ? ' on' : '') + '" data-id="' + d.id + '">'
+        + '<div><div class="dev-name">' + d.name + '</div><div class="dev-meta">' + d.meta + '</div></div>'
+        + '<span class="dev-act">' + (isConn ? '已连接 · 断开' : '连接') + '</span></div>';
+    }).join('');
+    Array.prototype.forEach.call(list.querySelectorAll('.dev'), function(el){
+      el.onclick = function(){ onDevice(el.getAttribute('data-id')); };
+    });
+  }
+  function scan(){
+    state.scanning = true; state.devices = []; render();
+    setTimeout(function(){
+      state.scanning = false;
+      state.devices = state.scenario === 'found' ? DEVICES.slice() : [];
+      render();
+    }, 650);
+  }
+  function onDevice(id){
+    var d = state.devices.filter(function(x){return x.id === id;})[0];
+    if(!d) return;
+    if(state.connected && state.connected.id === id){
+      state.connected = null; toast('已断开 · ' + d.name);
+    } else {
+      state.connected = d; toast('已连接（骨架态，暂不推流） · ' + d.name);
+    }
+    render();
+  }
+  $('btnCast').onclick = function(){
+    state.open = true; render(); scan();
+  };
+  $('btnClose').onclick = function(){ state.open = false; render(); };
+  $('btnRescan').onclick = function(){ scan(); };
+  Array.prototype.forEach.call(document.querySelectorAll('#scenarios .sc'), function(el){
+    el.onclick = function(){
+      Array.prototype.forEach.call(document.querySelectorAll('#scenarios .sc'), function(x){x.classList.remove('on');});
+      el.classList.add('on');
+      state.scenario = el.getAttribute('data-sc');
+      state.connected = null;
+      if(state.open){ scan(); } else { render(); }
+    };
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -23,6 +23,17 @@ interface Props {
 
 const PROGRESS_PREFIX = '@cloudsaver/player/progress/v1/';
 
+// 夸克云共享目录偶发同名重复条目，按 path 去重兜底，避免 React key 冲突告警。
+function dedupeByPath<T extends {path?: string}>(rows?: T[] | null): T[] {
+  const seen = new Set<string>();
+  return (rows || []).filter(x => {
+    const k = String(x && x.path ? x.path : '');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 export default function MediaLibraryScreen({onPlay}: Props) {
   const {theme: t} = useTheme();
   const [mode, setMode] = useState<'wall' | 'files'>('wall');
@@ -90,8 +101,8 @@ export default function MediaLibraryScreen({onPlay}: Props) {
     setMsg('');
     try {
       const d = await api.mediaFiles(p, rec);
-      setFiles(d.items || []);
-      setDirs(d.dirs || []);
+      setFiles(dedupeByPath(d.items));
+      setDirs(dedupeByPath(d.dirs));
       if (d.error) setMsg(d.error);
     } catch (e: any) {
       setMsg(e.message || String(e));
@@ -242,8 +253,8 @@ export default function MediaLibraryScreen({onPlay}: Props) {
             {dirs.length > 0 && !fileFilter.trim() ? (
               <View>
                 <Text style={[st.section, {color: t.muted}]}>目录</Text>
-                {dirs.map(d => (
-                  <Pressable key={'d_' + d.path} style={[st.row, glassLensStyle(t.dark)]}
+                {dirs.map((d, i) => (
+                  <Pressable key={'d_' + d.path + '_' + i} style={[st.row, glassLensStyle(t.dark)]}
                     onPress={() => { setFileFilter(''); setPath(d.path); }}>
                     <Text style={[st.ico, {color: '#E86A0C'}]}>◫</Text>
                     <Text style={[st.rowTitle, {color: t.text}]} numberOfLines={1}>{d.name}</Text>

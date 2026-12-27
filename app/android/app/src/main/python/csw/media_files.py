@@ -69,15 +69,28 @@ def scan_webdav_videos(service, path: str = '/', recursive: bool = True,
     videos = []
     dirs = []
     pending = []
+    seen_videos = set()
+    seen_dirs = set()
+    seen_fids = {str(getattr(item, 'fid', '0') or '0')}
 
     def add_children(parent_path: str, kids):
         for child in kids:
             cp = posixpath.join(parent_path, child.name)
             if getattr(child, 'is_dir', False):
+                # 夸克云共享目录可能返回同名重复条目；按路径与 fid 去重，
+                # 避免前端 React key 冲突及重复递归列目录。
+                if cp in seen_dirs:
+                    continue
+                seen_dirs.add(cp)
                 dirs.append(_entry_dict(child, cp))
-                if recursive:
+                fid = str(getattr(child, 'fid', '0') or '0')
+                if recursive and fid and fid not in seen_fids:
+                    seen_fids.add(fid)
                     pending.append((cp, child))
             elif is_video_file(child.name):
+                if cp in seen_videos:
+                    continue
+                seen_videos.add(cp)
                 videos.append(_entry_dict(child, cp))
             if len(videos) + len(dirs) >= limit:
                 return False

@@ -90,6 +90,20 @@ class MediaFilesTest(unittest.TestCase):
         self.assertEqual(miss['count'], 0)
         self.assertIn('error', miss)
 
+    def test_scan_dedup_duplicate_names(self):
+        """夸克共享目录同名重复条目只保留一份，避免前端 React key 冲突与重复列目录。"""
+        tree = {
+            '0': [FakeItem('1', '壁纸', True), FakeItem('1b', '壁纸', True),
+                  FakeItem('a1', 'A.mp4', False, 10), FakeItem('a2', 'A.mp4', False, 20)],
+            '1': [FakeItem('2', '子目录', True)],
+            '1b': [FakeItem('2', '子目录', True)],
+            '2': [FakeItem('3', 'B.mkv', False, 30), FakeItem('3', 'B.mkv', False, 30)],
+        }
+        res = scan_webdav_videos(FakeService(tree), '/', True)
+        self.assertEqual([d['path'] for d in res['dirs']], ['/壁纸', '/壁纸/子目录'])
+        self.assertEqual([x['path'] for x in res['items']], ['/A.mp4', '/壁纸/子目录/B.mkv'])
+        self.assertEqual(len(res['items']), 2)
+
     def test_scan_single_video_file(self):
         tree = {'0': [FakeItem('1', 'a.mp4', False, 2048)]}
         res = scan_webdav_videos(FakeService(tree), '/a.mp4')

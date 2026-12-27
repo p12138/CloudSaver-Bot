@@ -81,6 +81,10 @@ import {
   resolveWebdavPort,
   WebDAVStatus,
 } from '../player/videoSource';
+import OnlineSubtitleSheet from './OnlineSubtitleSheet';
+import CastSheet from './CastSheet';
+import {CastNative} from '../native/CastNative';
+import type {CastDevice} from '../player/castLogic';
 
 function fmt(sec: number): string {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -191,6 +195,15 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
   const [speedModal, setSpeedModal] = useState(false);
   const [avPrefs, setAvPrefs] = useState<AvPrefs>({...DEFAULT_AV_PREFS, eq: {...DEFAULT_AV_PREFS.eq}});
   const [avModal, setAvModal] = useState(false);
+  const [onlineSubVisible, setOnlineSubVisible] = useState(false);
+  const [castModal, setCastModal] = useState(false);
+  const [castDevice, setCastDevice] = useState<CastDevice | null>(null);
+
+  useEffect(() => {
+    CastNative.current().then(st => {
+      if (st?.connected && st.device) setCastDevice(st.device);
+    }).catch(() => {});
+  }, []);
   const [avTab, setAvTab] = useState<'ratio' | 'audio' | 'sub' | 'more'>('sub');
   const [audioTracks, setAudioTracks] = useState<Array<{index: number; title?: string; language?: string}>>([]);
   const [embeddedTextTracks, setEmbeddedTextTracks] = useState<Array<{index: number; title?: string; language?: string}>>([]);
@@ -1302,6 +1315,14 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
         </Text>
       </View>
 
+      {!!castDevice && (
+        <View style={st.castBadge} pointerEvents="none">
+          <Text style={st.castBadgeTxt} numberOfLines={1}>
+            ▣ 已连接 · {castDevice.name}（骨架）
+          </Text>
+        </View>
+      )}
+
       {/* 视频画面区(200px 基线) + 手势层 */}
       <View
         style={st.stage}
@@ -1477,6 +1498,14 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
             <Pressable style={st.ctrlBtn} onPress={() => openAv('sub')} accessibilityLabel="字幕">
               <Text style={[st.ctrlBtnTxt, externalSubs.length > 0 ? st.ctrlBtnTxtOn : null]}>
                 字 字幕{externalSubs.length > 0 ? externalSubs.length : ''}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[st.ctrlBtn, castDevice ? st.ctrlBtnOn : null]}
+              onPress={() => setCastModal(true)}
+              accessibilityLabel="投屏">
+              <Text style={[st.ctrlBtnTxt, castDevice ? st.ctrlBtnTxtOn : null]}>
+                ▣ 投屏{castDevice ? ' · 已连' : ''}
               </Text>
             </Pressable>
             <Pressable
@@ -1937,8 +1966,11 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
                     ))}
                   </View>
                 </View>
+                <Pressable style={st.loadBtn} onPress={() => setOnlineSubVisible(true)}>
+                  <Text style={st.loadTxt}>F16 在线字幕搜索（中文源优先）</Text>
+                </Pressable>
                 <Text style={st.hint}>
-                  彩色主字幕与副字幕自动切换为 SRT/VTT 自绘叠层；ASS 样式覆盖与 F16 在线字幕搜索需后续扩展。
+                  彩色主字幕与副字幕自动切换为 SRT/VTT 自绘叠层；ASS 样式覆盖需后续扩展。
                 </Text>
               </ScrollView>
             )}
@@ -1954,7 +1986,7 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
                 ))}
                 <Text style={st.hint}>
                   F11 需 Android ExoPlayer 视频效果管线；F12 需 Kotlin MediaCodec 能力探测；
-                  F16 在线字幕、F17 磁盘缓存、F18 画质/302、F20 队列、F21 截图/GIF、F22 投屏均属后续分期。
+                  F16 在线字幕与 F22 设备发现骨架已提供；F17 磁盘缓存、F18 画质/302、F20 队列、F21 截图/GIF 属后续分期。
                   F23 分季选集已在媒体库详情页提供。
                 </Text>
               </ScrollView>
@@ -1990,6 +2022,25 @@ export default function PlayerScreen({embedded = false, sourcePath = '',
           </View>
         </View>
       </Modal>
+
+      {/* F16 在线字幕搜索弹窗 */}
+      <OnlineSubtitleSheet
+        visible={onlineSubVisible}
+        videoPath={normalizeStatePath(sourcePath || uriRef.current)}
+        onClose={() => setOnlineSubVisible(false)}
+        onMounted={name => {
+          refreshExternalSubtitles('same');
+          showOsd('在线字幕已挂载 · ' + name);
+        }}
+      />
+
+      {/* F22 投屏入口与设备发现骨架 */}
+      <CastSheet
+        visible={castModal}
+        videoPath={normalizeStatePath(sourcePath || uriRef.current)}
+        onClose={() => setCastModal(false)}
+        onConnected={d => setCastDevice(d)}
+      />
     </View>
   );
 }
@@ -2008,6 +2059,10 @@ const st = StyleSheet.create({
   backTxt: {color: '#fff', fontSize: 15},
   title: {flex: 1, textAlign: 'center', color: '#fff', fontSize: 15, fontWeight: '600'},
   topActions: {flexDirection: 'row', alignItems: 'center', minWidth: 64, justifyContent: 'flex-end'},
+  castBadge: {position: 'absolute', top: 108, left: 14, right: 14, alignSelf: 'flex-start',
+    backgroundColor: 'rgba(0,0,0,0.62)', borderWidth: 1, borderColor: 'rgba(255,148,71,0.45)',
+    borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, maxWidth: 260},
+  castBadgeTxt: {color: '#ffb37a', fontSize: 11},
   iconBtn: {
     width: 30,
     height: 30,

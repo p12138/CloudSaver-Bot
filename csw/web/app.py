@@ -17,6 +17,7 @@ from uuid import uuid4
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
+import posixpath
 from pydantic import BaseModel
 
 from csw.commands.search import search_items
@@ -27,6 +28,10 @@ from csw.web.auth import AuthError, AuthStore
 from csw.quark_tv import QuarkTV
 from csw.media_files import scan_webdav_videos
 from csw.media_subtitles import list_webdav_subtitles
+from csw.media_online_subs import (
+    download_subtitle, search_online_subtitles, subtitle_filename,
+)
+from csw.quark_upload import upload_subtitle_for_video
 from csw.media_state import (
     clear_skip, load_state, merge_progress, merge_skip, save_state,
     set_progress, set_skip, state_path, state_summary,
@@ -1808,6 +1813,31 @@ def create_app(runtime, token: str = "", auth_path=None) -> FastAPI:
             return await asyncio.to_thread(list_webdav_subtitles, webdav_service, path, mode)
         except Exception as exc:
             raise ApiError(f"字幕扫描失败：{exc}") from exc
+
+    @app.get("/api/media/online-subtitles/search")
+    async def online_subtitles_search(q: str = "", path: str = "", size: int = 0):
+        """F16 中文源优先的在线字幕检索；上游不可达时返回 sources 状态而非 500。"""
+        try:
+            return await asyncio.to_thread(search_online_subtitles, q, path, size)
+        except Exception as exc:
+            raise ApiError(f"在线字幕搜索失败：{exc}") from exc
+
+    @app.post("/api/media/online-subtitles/download")
+    async def online_subtitles_download(payload: dict):
+        """F16 下载在线字幕并上传到视频同目录，随后刷新 F14 同名挂载。"""
+        url = str((payload or {}).get("url") or "").strip()
+        vpath = str((payload or {}).get("path") or "").strip()
+        item = (payload or {}).get("item") or {}
+        if not url.startswith(("http://", "https://")) or not vpath:
+            raise ApiError("缺少合法字幕地址或视频路径", 400)
+        try:
+            raw = await asyncio.to_thread(download_subtitle, url)
+            name = subtitle_filename(vpath, item)
+            res = await asyncio.to_thread(upload_subtitle_for_video, webdav_service, vpath, name, raw)
+            return {"ok": True, "name": name, "path": posixpath.join(posixpath.dirname(vpath), name),
+                    "size": res.get("size") or len(raw)}
+        except Exception as exc:
+            raise ApiError(f"在线字幕下载失败：{exc}") from exc
 
     @app.get("/api/media/state")
     async def media_state_get():

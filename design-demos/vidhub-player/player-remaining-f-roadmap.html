@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>剩余 F 功能 · 交互确认稿（F11/F12/F16/F17/F18/F20/F21/F22）</title>
+<style>
+  :root{
+    --bg:#080b10; --panel:rgba(255,255,255,.055); --panel2:rgba(255,255,255,.085);
+    --line:rgba(255,255,255,.10); --txt:#eef2f8; --dim:#8e9aab; --accent:#ff9447;
+    --accent2:#ffb37a; --ok:#4fd39a; --warn:#ffd06b; --off:#647182;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 20% -10%,#182334 0%,var(--bg) 60%);
+    color:var(--txt);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1360px;margin:0 auto;padding:26px 22px 60px}
+  h1{font-size:22px;margin:0 0 6px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:13px;margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:420px 1fr;gap:22px;align-items:start}
+  @media(max-width:1000px){.grid{grid-template-columns:1fr}}
+  .phone{background:linear-gradient(160deg,#151b26,#0d121a);border:1px solid var(--line);
+    border-radius:24px;padding:14px;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .phone-bar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px;font-size:12px;color:var(--dim)}
+  .phone-bar b{color:var(--txt);font-weight:600}
+  .stage{position:relative;height:230px;border-radius:14px;overflow:hidden;
+    background:linear-gradient(135deg,#1d3a5c 0%,#0e1b2c 45%,#301f2b 100%);
+    border:1px solid rgba(255,255,255,.08);transition:filter .2s}
+  .stage .scene{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:rgba(255,255,255,.22);font-size:40px;letter-spacing:5px}
+  .eq-tint{position:absolute;inset:0;pointer-events:none;background:#ff9447;mix-blend-mode:overlay;opacity:0;transition:opacity .2s}
+  .sub-box{position:absolute;left:8%;right:8%;bottom:14px;text-align:center;pointer-events:none}
+  .sub-main{font-size:15px;font-weight:600;color:#ffd9a0;text-shadow:0 1px 3px #000}
+  .sub-second{font-size:12px;color:#ffe0a8;text-shadow:0 1px 3px #000;margin-top:3px}
+  .toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.76);
+    border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:11px;color:var(--accent2);
+    opacity:0;transition:opacity .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+  .toast.show{opacity:1}
+  .ctrl{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .cbtn{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:9px;
+    padding:6px 10px;font-size:12px;cursor:pointer;transition:.15s}
+  .cbtn:hover{background:var(--panel2)}
+  .cbtn.on{border-color:var(--accent);color:var(--accent2);background:rgba(255,148,71,.14)}
+  .mini-track{height:4px;border-radius:3px;background:rgba(255,255,255,.14);margin-top:10px;position:relative}
+  .mini-fill{height:100%;width:42%;border-radius:3px;background:var(--accent)}
+  .times{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:4px}
+  .drawer{margin-top:12px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:14px;padding:10px}
+  .tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+  .tab{flex:1;min-width:64px;text-align:center;padding:6px 4px;font-size:11px;border-radius:8px;cursor:pointer;
+    border:1px solid transparent;color:var(--dim)}
+  .tab.on{background:rgba(255,148,71,.15);border-color:rgba(255,148,71,.4);color:var(--accent2)}
+  .pane{display:none}
+  .pane.on{display:block}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;font-size:12px}
+  .row .lbl{color:var(--dim);white-space:nowrap}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;cursor:pointer;color:var(--dim)}
+  .chip.on{background:rgba(255,148,71,.16);border-color:var(--accent);color:var(--accent2)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .slider-row{margin:7px 0;font-size:11px;color:var(--dim)}
+  .slider-row .v{float:right;color:var(--accent2)}
+  .list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel);
+    border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12px;cursor:pointer}
+  .item.on{border-color:var(--accent);background:rgba(255,148,71,.12)}
+  .item .meta{color:var(--dim);font-size:10px}
+  .search{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:9px;
+    padding:7px 10px;color:var(--txt);font-size:12px;outline:none}
+  .note{font-size:11px;color:var(--dim);margin:8px 0 0}
+  .card{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+  .pill{font-size:10px;padding:2px 7px;border-radius:20px;border:1px solid var(--line);color:var(--dim)}
+  .pill.p1{color:var(--accent2);border-color:rgba(255,148,71,.4);background:rgba(255,148,71,.12)}
+  .pill.p2{color:#8fd3ff;border-color:rgba(143,211,255,.35);background:rgba(143,211,255,.1)}
+  .pill.p3{color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:11px}
+  td small{color:var(--dim);display:block;margin-top:2px}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .off{color:var(--off)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>剩余 F 功能 · 交互确认稿</h1>
+  <p class="sub">范围：F11 / F12 / F16 / F17 / F18 / F20 / F21 / F22（当前仅留入口与说明）。按「先 HTML 确认 → 再落 RN」流程，本页仅用于确认交互与分期，不修改 App。左侧可点击体验。</p>
+
+  <div class="grid">
+    <div>
+      <div class="phone">
+        <div class="phone-bar"><b>自研播放器 · 方案预览</b><span>交互原型</span></div>
+        <div class="stage" id="stage">
+          <div class="scene" id="scene">◱ 画面预览</div>
+          <div class="eq-tint" id="eqTint"></div>
+          <div class="sub-box" id="subBox">
+            <div class="sub-main" id="subMain">主字幕：F14 自动挂载 · F15 彩色叠层</div>
+            <div class="sub-second">Secondary subtitle · F15 overlay</div>
+          </div>
+          <div class="toast" id="toast"></div>
+        </div>
+        <div class="ctrl">
+          <button class="cbtn" data-open="f16">F16 在线字幕</button>
+          <button class="cbtn" data-open="f22">F22 投屏</button>
+          <button class="cbtn" data-open="f21">F21 截图/GIF</button>
+          <button class="cbtn" data-open="f11">F11 色彩均衡</button>
+          <button class="cbtn" data-open="f12">F12 解码</button>
+          <button class="cbtn" data-open="f20">F20 队列</button>
+        </div>
+        <div class="mini-track"><div class="mini-fill"></div></div>
+        <div class="times"><span>15:24</span><span id="rightTime">-76:05</span></div>
+
+        <div class="drawer">
+          <div class="tabs">
+            <div class="tab on" data-tab="f16">字幕搜索</div>
+            <div class="tab" data-tab="f22">投屏</div>
+            <div class="tab" data-tab="f21">截图</div>
+            <div class="tab" data-tab="f11">色彩</div>
+            <div class="tab" data-tab="f12">解码</div>
+            <div class="tab" data-tab="f20">队列</div>
+          </div>
+
+          <div class="pane on" id="pane-f16">
+            <input class="search" id="q" placeholder="按影片名 / 语言搜索在线字幕" />
+            <div class="list" id="subResults"></div>
+            <p class="note">选中后下载 SRT/VTT 到本机并走 F15 自绘叠层；仅匿名查询，不接账号。</p>
+          </div>
+
+          <div class="pane" id="pane-f22">
+            <div class="row"><span class="lbl">发现状态</span><span class="ok" id="castStatus">扫描中…</span></div>
+            <div class="list" id="castList"></div>
+            <p class="note">DLNA / Chromecast 局域网发现；连上后暂停本机解码、由接收端拉流。</p>
+          </div>
+
+          <div class="pane" id="pane-f21">
+            <div class="row"><span class="lbl">当前帧</span><button class="cbtn" id="shotBtn">截屏保存</button></div>
+            <div class="row"><span class="lbl">GIF 录制</span>
+              <div class="chips"><button class="chip" data-gif="3">3s</button><button class="chip" data-gif="5">5s</button><button class="chip" data-gif="10">10s</button></div>
+            </div>
+            <p class="note" id="shotNote">截图落相册；GIF 由帧采样合成，不依赖服务端。</p>
+          </div>
+
+          <div class="pane" id="pane-f11">
+            <div class="row"><span class="lbl">预设</span>
+              <div class="chips" id="eqPresets">
+                <button class="chip on" data-preset="0">原始</button>
+                <button class="chip" data-preset="1">电影</button>
+                <button class="chip" data-preset="2">明亮</button>
+                <button class="chip" data-preset="3">夜景</button>
+              </div>
+            </div>
+            <div class="slider-row">亮度 <span class="v" id="vBri">0</span><input type="range" id="bri" min="-100" max="100" value="0"></div>
+            <div class="slider-row">对比度 <span class="v" id="vCon">0</span><input type="range" id="con" min="-100" max="100" value="0"></div>
+            <div class="slider-row">饱和度 <span class="v" id="vSat">0</span><input type="range" id="sat" min="-100" max="100" value="0"></div>
+            <p class="note">ExoPlayer 侧可用 RenderEffect / ColorFilter 近似；精确 LUT 需原生滤镜，列为风险项。</p>
+          </div>
+
+          <div class="pane" id="pane-f12">
+            <div class="row"><span class="lbl">硬件解码</span><div class="chips"><button class="chip on" data-hw="on">优先</button><button class="chip" data-hw="off">软解</button></div></div>
+            <div class="row"><span class="lbl">杜比视界</span><span class="warn">设备能力检测：不支持</span></div>
+            <p class="note">仅暴露策略开关，不承诺 HDR/DV 硬解；需真机解码能力探测后灰显。</p>
+          </div>
+
+          <div class="pane" id="pane-f20">
+            <div class="list" id="queueList"></div>
+            <div class="row"><span class="lbl">播放完当前</span><div class="chips"><button class="chip on">顺序</button><button class="chip">单集循环</button><button class="chip">停止</button></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>分期建议 <span class="pill p1">待你确认</span></h2>
+        <table>
+          <thead><tr><th style="width:90px">优先级</th><th style="width:140px">功能</th><th>范围与前置条件</th></tr></thead>
+          <tbody>
+            <tr><td><span class="pill p1">P1 先做</span></td><td>F16 在线字幕搜索</td><td>匿名字幕检索 + SRT/VTT 下载 + 复用 F14/F15 挂载与叠层；数据源需先定（OpenSubtitles / 射手 / 字幕库）。<small>用户价值最高，与已跑通的字幕链路直接衔接。</small></td></tr>
+            <tr><td><span class="pill p1">P1 先做</span></td><td>F22 投屏</td><td>局域网 DLNA/Chromecast 设备发现、连接、播放/暂停/进度同步；WebDAV 直链需接收端可访问。<small>涉及局域网权限与接收端兼容，需真机验证。</small></td></tr>
+            <tr><td><span class="pill p2">P2</span></td><td>F21 截图 / GIF</td><td>截当前帧存相册 + 定时短片合成 GIF；无需后端。<small>实现简单、风险低。</small></td></tr>
+            <tr><td><span class="pill p2">P2</span></td><td>F11 色彩均衡</td><td>亮度/对比度/饱和度 + 4 预设；原生渲染管线能力需实测，精确色彩校正可能降级。<small>与 F10 画面比例共用「画面」弹窗 tab。</small></td></tr>
+            <tr><td><span class="pill p3">P3 / 受限</span></td><td>F12 硬解 / 杜比视界</td><td>仅暴露策略开关与设备能力探测，DV 依赖终端硬件。<small>不建议承诺效果。</small></td></tr>
+            <tr><td><span class="pill p3">P3 / 受限</span></td><td>F17 磁盘缓存 / F18 画质·302</td><td>302 已定论 <code>plf_invalid</code>，保留降级提示；缓存与当前并发分片拉流存在架构重叠，需先评估收益。<small>暂不建议投入。</small></td></tr>
+            <tr><td><span class="pill p3">P3</span></td><td>F20 播放队列</td><td>依赖媒体库选集数据，作为「选集连播」扩展。<small>可与媒体库 F23 分季分集联动。</small></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>本轮确认要点</h2>
+        <div class="row"><span class="lbl">分期</span><span>先 P1（F16 + F22），还是只先做 F16？</span></div>
+        <div class="row"><span class="lbl">F16 数据源</span><span>匿名公开源 / 暂不做（仅保留入口）</span></div>
+        <div class="row"><span class="lbl">落码方式</span><span>确认后再由 Hermesh→Codex 或明确指定的通道执行</span></div>
+        <p class="note">确认前不会修改 RN 源码、不打包、不推真机。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  let toastTimer;
+  function toast(msg){
+    const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>el.classList.remove('show'), 1800);
+  }
+  function setTab(tab){
+    $$('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===tab));
+    $$('.pane').forEach(x=>x.classList.toggle('on',x.id==='pane-'+tab));
+    $$('.cbtn[data-open]').forEach(x=>x.classList.toggle('on',x.dataset.open===tab));
+  }
+  $$('.tab').forEach(x=>x.onclick=()=>setTab(x.dataset.tab));
+  $$('.cbtn[data-open]').forEach(x=>x.onclick=()=>setTab(x.dataset.open));
+
+  const subs = [
+    {name:'4K(1).zh.srt', lang:'简体中文', by:'匿名源', fmt:'SRT'},
+    {name:'4K(1).en.srt', lang:'English', by:'匿名源', fmt:'SRT'},
+    {name:'4K(1).ja.vtt', lang:'日本語', by:'匿名源', fmt:'VTT'},
+  ];
+  function renderSubs(q=''){
+    const rows = subs.filter(s=>(s.name+s.lang).toLowerCase().includes(q.toLowerCase()));
+    $('#subResults').innerHTML = rows.length ? rows.map((s,i)=>
+      `<div class="item" data-sub="${s.name}"><span>${s.name}<div class="meta">${s.lang} · ${s.fmt} · ${s.by}</div></span><span class="pill">下载并挂载</span></div>`
+    ).join('') : '<p class="note">无匹配结果（原型数据）</p>';
+    $$('#subResults .item').forEach(el=>el.onclick=()=>{
+      $$('#subResults .item').forEach(x=>x.classList.remove('on'));
+      el.classList.add('on'); toast('已挂载 · ' + el.dataset.sub);
+    });
+  }
+  $('#q').oninput = e => renderSubs(e.target.value);
+  renderSubs();
+
+  const casts = [
+    {name:'客厅电视 · DLNA', status:'就绪'},
+    {name:'卧室投影 · Chromecast', status:'就绪'},
+  ];
+  $('#castStatus').textContent = '发现 ' + casts.length + ' 台设备';
+  $('#castList').innerHTML = casts.map(c=>
+    `<div class="item" data-cast="${c.name}"><span>${c.name}<div class="meta">${c.status}</div></span><span class="pill">连接</span></div>`
+  ).join('');
+  $$('#castList .item').forEach(el=>el.onclick=()=>{
+    $$('#castList .item').forEach(x=>x.classList.remove('on'));
+    el.classList.add('on'); toast('投屏已连接 · ' + el.dataset.cast);
+  });
+
+  $('#shotBtn').onclick = ()=>$('#shotNote').textContent='已保存当前帧截图（原型示意）';
+  $$('[data-gif]').forEach(b=>b.onclick=()=>{
+    $$('[data-gif]').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    toast('录制 ' + b.dataset.gif + 's GIF · 原型示意');
+  });
+
+  const presets = [[0,0,0],[12,18,-5],[18,-8,15],[-10,12,-10]];
+  const sliders = ['bri','con','sat'];
+  function applyEq(){
+    const v = sliders.map(k=>Number($('#'+k).value));
+    sliders.forEach((k,i)=>$('#v'+k[0].toUpperCase()+k.slice(1)).textContent=(v[i]>0?'+':'')+v[i]);
+    $('#eqTint').style.opacity = Math.min(.35, Math.abs(v[2])/400 + Math.abs(v[0])/600);
+    $('#stage').style.filter = `brightness(${1+v[0]/300}) contrast(${1+v[1]/300}) saturate(${1+v[2]/300})`;
+  }
+  sliders.forEach(k=>$('#'+k).oninput=()=>{
+    $$('#eqPresets .chip').forEach(x=>x.classList.remove('on')); applyEq();
+  });
+  $$('#eqPresets .chip').forEach(b=>b.onclick=()=>{
+    $$('#eqPresets .chip').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    const p = presets[Number(b.dataset.preset)];
+    sliders.forEach((k,i)=>$('#'+k).value=p[i]); applyEq();
+  });
+  applyEq();
+
+  $$('[data-hw]').forEach(b=>b.onclick=()=>{
+    $$('[data-hw]').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    toast('解码策略 · ' + (b.dataset.hw==='on'?'优先硬解':'强制软解'));
+  });
+  $('#queueList').innerHTML = [
+    '/0000temp/4K(1).mp4', '/影视/S01E01.mkv', '/影视/S01E02.mkv'
+  ].map((p,i)=>`<div class="item ${i===0?'on':''}"><span>${p}</span><span class="meta">${i===0?'正在播放':'待播'}</span></div>`).join('');
+</script>
+</body>
+</html>

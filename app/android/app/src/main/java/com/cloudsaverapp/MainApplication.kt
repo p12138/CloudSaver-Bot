@@ -29,6 +29,8 @@ class MainApplication : Application(), ReactApplication {
               add(BootSettingPackage())
               // 播放器原生能力：窗口亮度 / 屏幕方向 / F09 设备状态（Wi-Fi·电量·流量）
               add(PlayerNativePackage())
+              // F22 投屏骨架：DLNA/SSDP 设备发现与连接状态
+              add(CastPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

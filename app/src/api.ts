@@ -9,6 +9,15 @@ const KEY_THEME = 'csw.theme';
 // 不预置任何后端地址：首次打开必须由用户填写，避免把个人服务器地址打包分发
 export const DEFAULT_BASE = '';
 
+export interface OnlineSubtitleItem {
+  source: string;
+  source_name?: string;
+  title: string;
+  language: string;
+  format: string;
+  url: string;
+  detail?: boolean;
+}
 export interface MediaFileItem {
   name: string;
   path: string;
@@ -259,6 +268,21 @@ class Api {
   mediaSubtitles(path: string, mode: SubtitleAutoLoad = 'same') {
     return this.get<{path: string; mode: string; items: MediaSubtitleTrack[]; count: number}>(
       '/api/media/subtitles', {path, mode},
+    );
+  }
+  /** F16 中文源优先的在线字幕检索 */
+  onlineSubtitleSearch(q: string, path: string, size = 0) {
+    return this.get<{
+      query: string;
+      items: OnlineSubtitleItem[];
+      sources: Array<{id: string; name: string; ok: boolean; count: number; error?: string}>;
+      count: number;
+    }>('/api/media/online-subtitles/search', {q, path, size: String(size)});
+  }
+  /** F16 下载在线字幕并挂载到视频同目录 */
+  onlineSubtitleDownload(url: string, path: string, item: Record<string, any>) {
+    return this.post<{ok: boolean; name: string; path: string; size: number}>(
+      '/api/media/online-subtitles/download', {url, path, item},
     );
   }
   /** P3 后端媒体状态（进度 + 单片 F06） */
